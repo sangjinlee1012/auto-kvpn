@@ -60,6 +60,24 @@ class CommandTests(unittest.TestCase):
             kvpn.main(["status", "--json"])
         self.assertEqual(json.loads(output.getvalue())["status"], "disconnected")
 
+    def test_connect_reads_sms_when_messages_is_readable(self):
+        with patch.object(kvpn.SMSReader, "check_access"), \
+             patch.object(kvpn.SMSReader, "find_sender", return_value="KAIST-SENDER"), \
+             patch.object(kvpn.SMSReader, "mark", return_value=(0, time.time())), \
+             patch.object(kvpn.SMSReader, "wait_for_code", return_value="123456"), \
+             patch("builtins.input") as prompt, redirect_stdout(io.StringIO()):
+            send = Mock()
+            self.assertEqual(kvpn.sms_code_source()(send), "123456")
+        send.assert_called_once_with("sms")
+        prompt.assert_not_called()
+
+    def test_connect_falls_back_to_typing_the_sms_code(self):
+        with patch.object(kvpn.SMSReader, "check_access", side_effect=SMSError("blocked")), \
+             patch("builtins.input", return_value="123456"), redirect_stdout(io.StringIO()):
+            send = Mock()
+            self.assertEqual(kvpn.sms_code_source()(send), "123456")
+        send.assert_called_once_with("sms")
+
     def test_unattended_sign_in_reads_code_and_never_prints_secrets(self):
         reader = Mock()
         reader.mark.return_value = (0, time.time())

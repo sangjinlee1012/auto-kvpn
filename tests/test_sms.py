@@ -90,9 +90,9 @@ class SMSTests(unittest.TestCase):
         self.assertFalse(missing.exists())
 
     def test_permission_problem_names_the_terminal(self):
-        with patch.dict("os.environ", {"TERM_PROGRAM": "ghostty"}), \
+        with patch.dict("os.environ", {"TERM_PROGRAM": "iTerm.app"}), \
              patch("kvpn_sms.os.open", side_effect=PermissionError(1, "Operation not permitted")):
-            with self.assertRaisesRegex(SMSError, "Full Disk Access for Ghostty"):
+            with self.assertRaisesRegex(SMSError, "Full Disk Access for iTerm"):
                 self.reader.mark()
 
     def test_schema_problem_is_not_reported_as_permission(self):

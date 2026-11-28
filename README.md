@@ -8,7 +8,8 @@ This is a trimmed and reorganized version of [choidjkaist/kvpn](https://github.c
 
 | Command | What it does |
 |---|---|
-| `kvpn connect` | Sign in once, typing the code yourself, and start the tunnel in the background |
+| `kvpn connect` | Sign in once and start the tunnel in the background; the SMS code is read from Messages when possible, otherwise you type it |
+| `kvpn connect --email` | The same, with an email code that you type |
 | `kvpn auto` | Keep the VPN up; leave this terminal open |
 | `kvpn auto stop` | Stop automatic reconnection, keep the current tunnel |
 | `kvpn status` | Tunnel state, sign-in time and when the session ends (`--json` for scripts) |
@@ -17,13 +18,13 @@ This is a trimmed and reorganized version of [choidjkaist/kvpn](https://github.c
 | `kvpn logs` | OpenConnect output of the latest connection, secrets removed |
 | `kvpn forget` | Delete the saved account |
 
-`--sms-sender SENDER` (for `connect --sms-auto`, `auto` and `doctor`) names the Messages sender of KAIST codes when it cannot be found automatically.
+`--sms-sender SENDER` (for `connect`, `auto` and `doctor`) names the Messages sender of KAIST codes when it cannot be found automatically.
 
 ## First setup
 
 1. `brew install openconnect`
-2. In your terminal (Ghostty or iTerm), run `kvpn connect`. Enter your Mac password for sudo, then your KAIST ID, password and realm. Choose SMS and type the code. Answer `y` to save the password in the Keychain.
-3. For `kvpn auto`: check that KAIST texts reach this Mac's Messages app (iPhone > Settings > Messages > Text Message Forwarding). Then give the terminal app Full Disk Access (System Settings > Privacy & Security > Full Disk Access) and quit and reopen it. `kvpn doctor` should show `Messages access ok` and a `Code sender`.
+2. In your terminal (for example iTerm), run `kvpn connect`. Enter your Mac password for sudo, then your KAIST ID, password and realm, then the SMS code. Answer `y` to save the password in the Keychain. Later sign-ins use the saved account and ask nothing but the code (if it cannot be read from Messages); to change account or realm, run `kvpn forget` and `kvpn connect`.
+3. For `kvpn auto`: check that KAIST texts reach this Mac's Messages app (iPhone > Settings > Messages > Text Message Forwarding). Then give the terminal app Full Disk Access (System Settings > Privacy & Security > Full Disk Access) and quit and reopen it. This permission is broad: everything run in that app can also read Mail, Safari history and other private data, so a terminal kept only for kvpn (such as Terminal.app) contains it best. `kvpn doctor` should show `Messages access ok` and a `Code sender`.
 4. Run `kvpn auto`, enter your Mac password once, and leave the terminal open.
 
 ## What `kvpn auto` does and when it stops

@@ -75,10 +75,23 @@ def account_from_prompt():
 # --------------------------------------------------------------------------
 # Ways to obtain the verification code (see kvpn_gateway.sign_in)
 # --------------------------------------------------------------------------
-def typed_code(send):
-    delivery = "sms" if choose("Send the code by:", ["SMS", "Email"]) == "SMS" else "email"
-    send(delivery)
-    return input("Verification code: ").strip()
+def typed_code(delivery):
+    """Request the code by 'sms' or 'email' and let the user type it."""
+    def obtain(send):
+        send(delivery)
+        return input("Verification code (%s): " % delivery.upper()).strip()
+    return obtain
+
+
+def sms_code_source(sender=None):
+    """Read the SMS code from Messages when possible; otherwise let the user type it."""
+    reader = SMSReader()
+    try:
+        reader.check_access()
+        return code_from_messages(reader, sender or reader.find_sender(), lambda: False)
+    except SMSError as error:
+        print("Reading the code from Messages is not possible here (%s)\nType it instead." % error)
+        return typed_code("sms")
 
 
 def code_from_messages(reader, sender, cancelled):
@@ -117,13 +130,7 @@ def command_connect(tunnel, args):
         subprocess.run(["sudo", "-v"], check=True)
         saved = kvpn_credentials.load()
         account = saved or account_from_prompt()
-        if args.sms_auto:
-            if not saved:
-                raise CredentialError("--sms-auto needs a saved account; run kvpn connect once first.")
-            reader = SMSReader()
-            obtain_code = code_from_messages(reader, args.sms_sender or reader.find_sender(), lambda: False)
-        else:
-            obtain_code = typed_code
+        obtain_code = typed_code("email") if args.email else sms_code_source(args.sms_sender)
         connect_once(tunnel, account, obtain_code, unattended=False)
     print("VPN connected. The tunnel runs in the background; this terminal may be closed.")
     if not saved and ask_yes("Save the password in the macOS Keychain for automatic reconnection?"):
@@ -222,7 +229,7 @@ def parse(argv):
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
     sender_help = "exact Messages sender of KAIST codes (normally found automatically)"
     connect = commands.add_parser("connect", help="sign in once and start the tunnel")
-    connect.add_argument("--sms-auto", action="store_true", help="read the code from Messages")
+    connect.add_argument("--email", action="store_true", help="receive the code by email and type it")
     connect.add_argument("--sms-sender", help=sender_help)
     auto = commands.add_parser("auto", help="keep the VPN up with automatic SMS sign-in (`auto stop` to end it)")
     auto.add_argument("action", nargs="?", choices=["stop"], help="stop reconnection, keep the tunnel")
