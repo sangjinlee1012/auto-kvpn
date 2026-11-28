@@ -33,6 +33,9 @@ from kvpn_sms import SMSError, SMSReader
 from kvpn_supervisor import request_stop, supervise, supervisor_status
 from kvpn_tunnel import Tunnel, TunnelError, redact
 
+# Released versions and their changes: CHANGELOG.md.
+VERSION = "0.1.0"
+
 
 # --------------------------------------------------------------------------
 # Terminal input
@@ -226,6 +229,7 @@ COMMANDS = {"connect": command_connect, "auto": command_auto, "status": command_
 
 def parse(argv):
     parser = argparse.ArgumentParser(prog="kvpn", description=__doc__.split("\n\n")[0])
+    parser.add_argument("--version", action="version", version="kvpn " + VERSION)
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
     sender_help = "exact Messages sender of KAIST codes (normally found automatically)"
     connect = commands.add_parser("connect", help="sign in once and start the tunnel")

@@ -22,7 +22,13 @@ This is a trimmed and reorganized version of [choidjkaist/kvpn](https://github.c
 
 ## First setup
 
-1. `brew install openconnect`
+1. Install OpenConnect and kvpn, and put `kvpn` on your PATH:
+   ```bash
+   brew install openconnect
+   git clone https://github.com/sangjinlee1012/kvpn.git ~/projects/tools/kvpn
+   ln -s ~/projects/tools/kvpn/kvpn ~/.local/bin/kvpn
+   ```
+   To update later: `git -C ~/projects/tools/kvpn pull`. Releases are tagged `vX.Y.Z`; `CHANGELOG.md` says what each changed, and `kvpn --version` shows yours.
 2. In your terminal (for example iTerm), run `kvpn connect`. Enter your Mac password for sudo, then your KAIST ID, password and realm, then the SMS code. Answer `y` to save the password in the Keychain. Later sign-ins use the saved account and ask nothing but the code (if it cannot be read from Messages); to change account or realm, run `kvpn forget` and `kvpn connect`.
 3. For `kvpn auto`: check that KAIST texts reach this Mac's Messages app (iPhone > Settings > Messages > Text Message Forwarding). Then give the terminal app Full Disk Access (System Settings > Privacy & Security > Full Disk Access) and quit and reopen it. This permission is broad: everything run in that app can also read Mail, Safari history and other private data, so a terminal kept only for kvpn (such as Terminal.app) contains it best. `kvpn doctor` should show `Messages access ok` and a `Code sender`.
 4. Run `kvpn auto`, enter your Mac password once, and leave the terminal open.
@@ -75,4 +81,4 @@ python3 -m unittest discover -s tests
 
 ## Removing kvpn
 
-Run `kvpn disconnect` and `kvpn forget`, then delete `~/.local/bin/kvpn`, this folder, and `~/Library/Application Support/kvpn/`. Remove the terminal's Full Disk Access if nothing else needs it, and `brew uninstall openconnect` if wanted.
+Run `kvpn disconnect` and `kvpn forget`, then delete `~/.local/bin/kvpn`, the cloned folder, and `~/Library/Application Support/kvpn/`. Remove the terminal's Full Disk Access if nothing else needs it, and `brew uninstall openconnect` if wanted.
