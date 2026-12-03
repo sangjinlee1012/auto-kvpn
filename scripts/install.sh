@@ -16,8 +16,8 @@ fi
 launchctl bootout "gui/$uid/local.auto-kvpn.app" 2>/dev/null || true
 # Bootstrapping a job that is still unloading fails, so wait until the old app is gone.
 for _ in {1..40}; do launchctl print "gui/$uid/local.auto-kvpn.app" >/dev/null 2>&1 || break; sleep 0.5; done
-# Also close an app started directly from Applications, after its Disconnect request.
-pkill -u "$uid" -f '^/Applications/AutoKVPN.app/Contents/MacOS/AutoKVPN$' 2>/dev/null || true
+# Also close an app started directly from Applications, or by the Disconnect request above with --disconnect.
+pkill -u "$uid" -f '^/Applications/AutoKVPN.app/Contents/MacOS/AutoKVPN( |$)' 2>/dev/null || true
 # sudo prompts directly. KVPN does not read, save or receive the administrator password.
 sudo /bin/bash "$PWD/scripts/install-system.sh" "$PWD/build" "$uid"
 mkdir -p "$HOME/Library/LaunchAgents" "$HOME/.local/bin"

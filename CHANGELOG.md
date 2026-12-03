@@ -6,6 +6,8 @@
 - Connected is now reported only after the tunnel is configured. A failed network hook is shown as action needed.
 - The packaged-runtime checks now start the real network hook inside the sandbox.
 - Reinstalling no longer fails with "Bootstrap failed: 5" while the previous helper is still closing.
+- Installing or removing now also closes an app copy started by `auto-kvpn disconnect`, which previously kept the old version running.
+- `auto-kvpn --version` reports the installed version when started through the `~/.local/bin` link.
 
 ## 0.2.0 — 2026-12-03 (installation candidate)
 

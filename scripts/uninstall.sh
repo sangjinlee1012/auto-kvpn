@@ -9,7 +9,7 @@ if [[ -e /Applications/AutoKVPN.app ]]; then
 fi
 /Applications/AutoKVPN.app/Contents/MacOS/auto-kvpn disconnect 2>/dev/null || true
 launchctl bootout "gui/$uid/local.auto-kvpn.app" 2>/dev/null || true
-pkill -u "$uid" -f '^/Applications/AutoKVPN.app/Contents/MacOS/AutoKVPN$' 2>/dev/null || true
+pkill -u "$uid" -f '^/Applications/AutoKVPN.app/Contents/MacOS/AutoKVPN( |$)' 2>/dev/null || true
 sudo /bin/launchctl bootout system/local.auto-kvpn.helper 2>/dev/null || true
 sudo /bin/rm -rf /Applications/AutoKVPN.app /Library/PrivilegedHelperTools/local.auto-kvpn
 sudo /bin/rm -f /Library/LaunchDaemons/local.auto-kvpn.helper.plist

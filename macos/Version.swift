@@ -2,7 +2,8 @@
 import Foundation
 
 let applicationVersion: String = {
-    let executable = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+    // The command is usually started through the ~/.local/bin link by bare name, so argv[0] is not a path.
+    guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else { return "development" }
     let metadata = executable.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Info.plist")
     guard let data = try? Data(contentsOf: metadata),
           let value = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
