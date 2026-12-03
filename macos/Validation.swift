@@ -16,3 +16,13 @@ func validIPv4(_ value: String) -> Bool {
 func validTunnel(_ value: String) -> Bool {
     value.hasPrefix("utun") && (5...15).contains(value.utf8.count) && value.dropFirst(4).utf8.allSatisfy { (48...57).contains($0) }
 }
+
+/// A DNS name of letters, digits and hyphens, such as kaist.ac.kr.
+func validDomain(_ value: String) -> Bool {
+    let labels = value.split(separator: ".", omittingEmptySubsequences: false)
+    return (1...253).contains(value.utf8.count) && labels.allSatisfy { label in
+        (1...63).contains(label.utf8.count) && label.utf8.allSatisfy {
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45
+        }
+    }
+}

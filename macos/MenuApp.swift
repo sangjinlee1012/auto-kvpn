@@ -1,6 +1,12 @@
-// Native status-item interface. Closing the menu does not stop renewal.
+// The menu bar item, its menu and the windows it opens. Closing the menu does not stop renewal.
+//
+// launchd owns the running app: the login item `local.auto-kvpn.app` restarts it after any exit that the
+// person did not choose, such as a crash or the "Quit & Reopen" that System Settings sends after a privacy
+// change. Only Quit and Disconnect ends it until the next login. A copy opened from Finder or by `open`
+// hands over to launchd at once, so there is never a second, unmanaged copy.
 import AppKit
 import Darwin
+import SwiftUI
 import UserNotifications
 
 final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
@@ -11,19 +17,30 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     private let server = LocalServer()
     private var quitRequested = false
     private var instanceLock: Int32 = -1
+    private var settingsWindow: NSWindow?
+    private var setup: SetupModel!
+    private var card: NSHostingView<StatusCard>?
+
+    static let loginItem = "local.auto-kvpn.app"
+    static let loginItemPlist = NSHomeDirectory() + "/Library/LaunchAgents/local.auto-kvpn.app.plist"
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
             try FileManager.default.createDirectory(atPath: AccountSettings.directory, withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
             instanceLock = Darwin.open(AccountSettings.directory + "/app.lock", O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
-            guard instanceLock >= 0, flock(instanceLock, LOCK_EX | LOCK_NB) == 0 else { NSApp.terminate(nil); return }
+            // Another copy is running and serving: this one leaves without asking launchd to restart it.
+            guard instanceLock >= 0, flock(instanceLock, LOCK_EX | LOCK_NB) == 0 else { exit(0) }
             var account = AccountSettings.load()
             if CommandLine.arguments.contains("--disconnect") {
                 account.desired = false
                 try account.save()
             }
+            if ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] != Self.loginItem, handOverToLaunchd() { exit(0) }
             controller = Controller(settings: account)
+            setup = SetupModel(controller: controller)
+            setup.perform = { [weak self] fix in self?.perform(fix) }
+            setup.remove = { [weak self] in self?.remove() }
             notifier = Notifier(delegate: self)
             item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             let menu = NSMenu()
@@ -37,19 +54,38 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
                 DispatchQueue.main.sync { self?.controller.handle(body) ?? ["error": "App is stopping."] }
             }
             update()
+            // First use, or an account that went missing: open the Setup checklist instead of a silent icon.
+            if controller.settings.username.isEmpty { showSettings(tab: "setup") }
         } catch {
             let alert = NSAlert()
             alert.messageText = "Auto KVPN could not start"
             alert.informativeText = error.localizedDescription
             alert.runModal()
-            NSApp.terminate(nil)
+            exit(0)
         }
+    }
+
+    /// Starts the login item, loading it first if it was unloaded. Returns false when there is none to start,
+    /// for example in a build run from its folder, and this copy then keeps running by itself.
+    private func handOverToLaunchd() -> Bool {
+        guard FileManager.default.fileExists(atPath: Self.loginItemPlist) else { return false }
+        Darwin.close(instanceLock)
+        let domain = "gui/\(getuid())"
+        if (try? execute("/bin/launchctl", ["kickstart", "\(domain)/\(Self.loginItem)"]))?.0 == 0 { return true }
+        if (try? execute("/bin/launchctl", ["bootstrap", domain, Self.loginItemPlist]))?.0 == 0 { return true }
+        instanceLock = Darwin.open(AccountSettings.directory + "/app.lock", O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
+        return instanceLock < 0 || flock(instanceLock, LOCK_EX | LOCK_NB) != 0
+    }
+
+    /// Any end the person did not choose exits with EX_TEMPFAIL, so launchd starts the app again.
+    func applicationWillTerminate(_ notification: Notification) {
+        if !quitRequested { exit(EX_TEMPFAIL) }
     }
 
     func menuWillOpen(_ menu: NSMenu) { controller.refresh(); update() }
 
-    private func row(_ title: String, action: Selector? = nil) -> NSMenuItem {
-        let row = NSMenuItem(title: title, action: action, keyEquivalent: "")
+    private func row(_ title: String, action: Selector? = nil, key: String = "") -> NSMenuItem {
+        let row = NSMenuItem(title: title, action: action, keyEquivalent: key)
         row.target = action == nil ? nil : self
         row.isEnabled = action != nil
         return row
@@ -57,82 +93,103 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
 
     private func update() {
         guard let menu = item?.menu else { return }
-        let symbols = ["off": "network.slash", "connected": "checkmark.shield.fill", "waiting": "pause.circle",
-                       "attention": "exclamationmark.shield", "code": "message.badge", "authenticating": "key",
-                       "recovering": "arrow.triangle.2.circlepath", "stopping": "arrow.triangle.2.circlepath"]
-        let titles = ["off": "Disconnected", "connected": "Connected", "waiting": "Waiting", "attention": "Action needed",
-                      "code": "Verification code", "authenticating": "Signing in", "recovering": "Reconnecting", "stopping": "Disconnecting"]
-        let title = titles[controller.state] ?? "Auto KVPN"
-        item.button?.image = NSImage(systemSymbolName: symbols[controller.state] ?? "network", accessibilityDescription: "Auto KVPN: \(title)")
+        let state = controller.connection
+        item.button?.image = NSImage(systemSymbolName: state.symbol, accessibilityDescription: "Auto KVPN: \(state.title)")
         item.button?.image?.isTemplate = true
-        item.button?.toolTip = "Auto KVPN: \(title). \(controller.detail)"
+        item.button?.toolTip = "Auto KVPN: \(state.title). \(controller.message)"
+
+        let snapshot = StatusSnapshot(controller)
+        if let card { card.rootView = StatusCard(snapshot: snapshot) } else { card = NSHostingView(rootView: StatusCard(snapshot: snapshot)) }
+        card?.frame.size = card?.fittingSize ?? .zero
         menu.removeAllItems()
-        menu.addItem(row("Auto KVPN · \(title)"))
-        let explanation = row("")
-        let label = NSTextField(wrappingLabelWithString: controller.detail)
-        label.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-        label.textColor = .secondaryLabelColor
-        let textHeight = ceil(label.attributedStringValue.boundingRect(
-            with: NSSize(width: 306, height: CGFloat.greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading]).height) + 4
-        label.frame = NSRect(x: 14, y: 8, width: 306, height: textHeight)
-        let view = NSView(frame: NSRect(x: 0, y: 0, width: 334, height: textHeight + 16))
-        view.addSubview(label)
-        explanation.view = view
-        menu.addItem(explanation)
-        if let expiry = controller.tunnel["expires_at"] as? Double, expiry > Date().timeIntervalSince1970 {
-            let minutes = max(0, Int((expiry - Date().timeIntervalSince1970) / 60))
-            menu.addItem(row("Next renewal: \(minutes / 60)h \(minutes % 60)m"))
-        }
-        if let address = controller.tunnel["address"] as? String, !address.isEmpty { menu.addItem(row("VPN address: \(address)")) }
-        menu.addItem(row(controller.settings.desired ? "Automatic renewal: on" : "Automatic renewal: off"))
+        let header = NSMenuItem()
+        header.view = card
+        menu.addItem(header)
         menu.addItem(.separator())
-        if let action = controller.action { menu.addItem(row(Self.title(of: action), action: #selector(performAction))) }
-        menu.addItem(row(controller.needsDisconnect ? "Disconnect" : "Connect", action: #selector(toggle)))
-        if controller.state == "code" { menu.addItem(row("Enter Verification Code…", action: #selector(enterCode))) }
-        if controller.settings.desired && (["attention", "waiting", "recovering"].contains(controller.state)
-                                           || (controller.state == "code" && !controller.automaticCode)) {
+        if let fix = controller.finding?.fix { menu.addItem(row(fix.title, action: #selector(performFix))) }
+        if controller.awaitingCode && controller.finding?.fix != .enterCode {
+            menu.addItem(row(Fix.enterCode.title, action: #selector(enterCode)))
+        }
+        if controller.settings.desired && [.waiting, .needsYou].contains(state) {
             menu.addItem(row("Retry Now", action: #selector(retry)))
         }
+        menu.addItem(row(controller.needsDisconnect ? "Disconnect" : "Connect", action: #selector(toggle)))
         menu.addItem(.separator())
-        if controller.action != .account { menu.addItem(row("Account Settings…", action: #selector(settings))) }
-        menu.addItem(row("Recent Events…", action: #selector(events)))
-        menu.addItem(row("Help and Limitations", action: #selector(help)))
-        menu.addItem(.separator())
+        menu.addItem(row("Settings…", action: #selector(openSettings), key: ","))
+        menu.addItem(row("Auto KVPN Help", action: #selector(help)))
         menu.addItem(row("About Auto KVPN", action: #selector(about)))
-        menu.addItem(row("Quit and Disconnect", action: #selector(quit)))
-        let alert = notificationPolicy.alert(state: controller.state, detail: controller.detail,
-            automaticCode: controller.automaticCode, desired: controller.settings.desired,
-            online: controller.isOnline, now: Date())
-        notifier?.show(alert, resolved: controller.state == "connected" || !controller.settings.desired)
+        menu.addItem(.separator())
+        menu.addItem(row("Quit and Disconnect", action: #selector(quit), key: "q"))
+
+        let alert = notificationPolicy.alert(connection: state, message: controller.message, finding: controller.finding,
+                                             requested: controller.settings.desired, now: Date())
+        notifier?.show(alert, resolved: state == .connected || !controller.settings.desired)
+        if settingsWindow?.isVisible == true { setup.activity = controller.activity.reversed() }
     }
 
-    private static func title(of action: UserAction) -> String {
-        switch action {
-        case .fullDiskAccess: return "Open Full Disk Access Settings…"
-        case .messages: return "Open Messages"
-        case .account: return "Account Settings…"
-        }
-    }
+    // MARK: Fixes
 
-    @objc private func performAction() {
-        switch controller.action {
+    @objc private func performFix() { if let fix = controller.finding?.fix { perform(fix) } }
+
+    private func perform(_ fix: Fix) {
+        switch fix {
+        case .enterCode: enterCode()
         case .fullDiskAccess:
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
-        case .messages:
-            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Messages.app"))
-        case .account: settings()
-        case nil: break
+        case .messages: NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Messages.app"))
+        case .account: showSettings(tab: "account")
+        case .signInPage:
+            // A captive network answers this page with its own sign-in page.
+            NSWorkspace.shared.open(URL(string: "http://captive.apple.com/hotspot-detect.html")!)
+        case .networkSettings: NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Network-Settings.extension")!)
+        case .repairHelper: repairHelper()
         }
     }
 
-    /// A notification click does what the menu would offer first for the current state.
+    /// Restart the installed system helper. macOS asks for an administrator in its own dialog.
+    private func repairHelper() {
+        let commands = "/bin/launchctl bootstrap system /Library/LaunchDaemons/local.auto-kvpn.helper.plist 2>/dev/null; "
+            + "/bin/launchctl kickstart -k system/local.auto-kvpn.helper"
+        if administrator(commands, prompt: "Auto KVPN restarts its system helper.") {
+            controller.retryNow()
+        } else {
+            show("The system helper could not be restarted. Install Auto KVPN again with ./scripts/install.sh in its folder.")
+        }
+    }
+
+    /// Remove the app, its helper and its login item. The account and Keychain password stay.
+    private func remove() {
+        let alert = NSAlert()
+        alert.messageText = "Remove Auto KVPN?"
+        alert.informativeText = "This disconnects and removes the app, its system helper and its login item. Your KAIST account "
+            + "settings and the Keychain password stay, so a later installation needs no setup."
+        alert.addButton(withTitle: "Remove")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn, let script = Bundle.main.path(forResource: "uninstall-system", ofType: "sh") else { return }
+        controller.disconnect()
+        if administrator("/bin/bash '\(script)' \(getuid())", prompt: "Auto KVPN removes itself.") {
+            quitRequested = true
+            NSApp.terminate(nil)
+        }
+        else { show("Auto KVPN was not removed.") }
+    }
+
+    /// Runs fixed commands as root after macOS asks for an administrator. Returns whether they succeeded.
+    private func administrator(_ commands: String, prompt: String) -> Bool {
+        let escaped = commands.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        var error: NSDictionary?
+        NSApp.activate(ignoringOtherApps: true)
+        NSAppleScript(source: "do shell script \"\(escaped)\" with prompt \"\(prompt)\" with administrator privileges")?
+            .executeAndReturnError(&error)
+        return error == nil
+    }
+
+    /// A notification click does what the menu offers first for the current state.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         DispatchQueue.main.async { [self] in
-            if controller.action != nil { performAction() }
-            else if controller.state == "code" { enterCode() }
-            else { item.button?.performClick(nil) }
+            if let fix = controller.finding?.fix { perform(fix) } else { item.button?.performClick(nil) }
             completionHandler()
         }
     }
@@ -140,6 +197,44 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .sound])
+    }
+
+    // MARK: Commands
+
+    @objc private func toggle() { controller.needsDisconnect ? controller.disconnect() : controller.connect() }
+    @objc private func retry() { controller.retryNow() }
+    @objc private func openSettings() { showSettings(tab: nil) }
+
+    private func showSettings(tab: String?) {
+        if let tab { setup.tab = tab }
+        setup.refresh()
+        if settingsWindow == nil {
+            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: setup)))
+            window.title = "Auto KVPN Settings"
+            window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
+            window.center()
+            settingsWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func enterCode() {
+        let alert = NSAlert()
+        alert.messageText = "Enter the verification code"
+        alert.informativeText = "Type the six-digit code from the SMS that KAIST just sent to your phone."
+        let code = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 270, height: 26))
+        alert.accessoryView = code
+        alert.addButton(withTitle: "Submit")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        alert.window.initialFirstResponder = code
+        while alert.runModal() == .alertFirstButtonReturn {
+            do { try controller.submitCode(code.stringValue); break }
+            catch { show(error.localizedDescription) }
+        }
+        code.stringValue = ""
     }
 
     @objc private func about() {
@@ -157,82 +252,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
             .credits: credits])
     }
 
-    @objc private func toggle() { controller.needsDisconnect ? controller.disconnect() : controller.connect() }
-    @objc private func retry() { controller.retryNow() }
-
-    @objc private func enterCode() {
-        let alert = NSAlert()
-        alert.messageText = "Enter verification code"
-        alert.informativeText = "Use the fresh six-digit code sent for this sign-in."
-        let code = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 270, height: 26))
-        alert.accessoryView = code
-        alert.addButton(withTitle: "Submit")
-        alert.addButton(withTitle: "Cancel")
-        NSApp.activate(ignoringOtherApps: true)
-        while alert.runModal() == .alertFirstButtonReturn {
-            do { try controller.submitCode(code.stringValue); break }
-            catch { show(error.localizedDescription) }
-        }
-        code.stringValue = ""
-    }
-
-    @objc private func settings() {
-        let alert = NSAlert()
-        alert.messageText = "KAIST account"
-        alert.informativeText = "The password is saved in your login Keychain. Saving reconnects an active Auto KVPN connection. Never enter your Mac administrator password here."
-        let stack = NSStackView()
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 8
-        stack.frame = NSRect(x: 0, y: 0, width: 320, height: 175)
-        let username = NSTextField(string: controller.settings.username)
-        username.placeholderString = "KAIST ID"
-        let password = NSSecureTextField(string: "")
-        password.placeholderString = "KAIST password"
-        let realm = NSPopUpButton()
-        realm.addItems(withTitles: ["KAIST Members", "Visitors", "Graduates"])
-        realm.selectItem(withTitle: controller.settings.realm)
-        for (title, field) in [("KAIST ID", username as NSView), ("Password", password as NSView), ("Realm", realm as NSView)] {
-            stack.addArrangedSubview(NSTextField(labelWithString: title))
-            stack.addArrangedSubview(field)
-            field.widthAnchor.constraint(equalToConstant: 320).isActive = true
-        }
-        alert.accessoryView = stack
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Cancel")
-        NSApp.activate(ignoringOtherApps: true)
-        while alert.runModal() == .alertFirstButtonReturn {
-            do {
-                let name = username.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !name.isEmpty, !password.stringValue.isEmpty else { throw KVPNError.message("Enter both the KAIST ID and password.") }
-                try savePassword(password.stringValue, username: name)
-                try controller.updateAccount(username: name, realm: realm.titleOfSelectedItem ?? "KAIST Members")
-                break
-            } catch { show(error.localizedDescription) }
-        }
-        password.stringValue = ""
-    }
-
-    @objc private func events() {
-        let alert = NSAlert()
-        alert.messageText = "Recent Auto KVPN events"
-        alert.informativeText = "Up to 100 events from this app session. Passwords, cookies and SMS codes are excluded."
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 600, height: 300))
-        scroll.hasVerticalScroller = true
-        let text = NSTextView(frame: scroll.bounds)
-        text.isEditable = false
-        text.isVerticallyResizable = true
-        text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        text.textContainer?.widthTracksTextView = true
-        text.textContainer?.containerSize = NSSize(width: scroll.contentSize.width, height: CGFloat.greatestFiniteMagnitude)
-        text.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        text.string = controller.events.joined(separator: "\n")
-        scroll.documentView = text
-        alert.accessoryView = scroll
-        NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
-    }
-
     @objc private func help() {
         if let url = Bundle.main.url(forResource: "usage", withExtension: "html") { NSWorkspace.shared.open(url) }
     }
@@ -245,15 +264,18 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
 
     private func finishQuitIfPossible() {
         guard quitRequested else { return }
-        if controller.state == "off" { NSApp.terminate(nil) }
-        else if controller.state == "attention" {
+        if controller.connection == .off && controller.tunnel["running"] as? Bool != true { NSApp.terminate(nil) }
+        else if controller.connection == .needsYou {
             quitRequested = false
             let alert = NSAlert()
-            alert.messageText = "Connection shutdown needs attention"
-            alert.informativeText = controller.detail + " Quit anyway only if you accept that the tunnel may still be running."
+            alert.messageText = "The tunnel may still be running"
+            alert.informativeText = controller.message + " Quit anyway only if you accept that the tunnel may still be running."
             alert.addButton(withTitle: "Keep Open")
             alert.addButton(withTitle: "Quit Anyway")
-            if alert.runModal() == .alertSecondButtonReturn { NSApp.terminate(nil) }
+            if alert.runModal() == .alertSecondButtonReturn {
+                quitRequested = true
+                NSApp.terminate(nil)
+            }
         }
     }
 
@@ -261,6 +283,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         let alert = NSAlert()
         alert.messageText = "Auto KVPN"
         alert.informativeText = message
+        NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
     }
 }

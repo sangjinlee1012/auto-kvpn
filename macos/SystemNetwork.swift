@@ -4,7 +4,8 @@ import SystemConfiguration
 
 protocol NetworkSystem {
     func run(_ path: String, _ arguments: [String]) throws -> (Int32, String)
-    func setDNS(_ servers: [String]) throws
+    /// Use `servers` for names in `domains`, or for every name when `domains` is empty.
+    func setDNS(_ servers: [String], domains: [String]) throws
     func removeDNS()
     func loadRoutes() -> [[String: String]]
     func saveRoutes(_ routes: [[String: String]]) throws
@@ -17,9 +18,11 @@ final class MacNetworkSystem: NetworkSystem {
 
     func run(_ path: String, _ arguments: [String]) throws -> (Int32, String) { try execute(path, arguments) }
 
-    func setDNS(_ servers: [String]) throws {
-        let dns: [String: Any] = ["ServerAddresses": servers, "SupplementalMatchDomains": [""],
-            "SupplementalMatchOrders": [100_000], "SupplementalMatchDomainsNoSearch": 1]
+    func setDNS(_ servers: [String], domains: [String]) throws {
+        // A supplemental resolver: the empty domain matches every name.
+        let matches = domains.isEmpty ? [""] : domains
+        let dns: [String: Any] = ["ServerAddresses": servers, "SupplementalMatchDomains": matches,
+            "SupplementalMatchOrders": Array(repeating: 100_000, count: matches.count), "SupplementalMatchDomainsNoSearch": 1]
         guard SCDynamicStoreAddTemporaryValue(store, dnsKey, dns as CFDictionary) else {
             throw KVPNError.message("Could not install temporary VPN DNS.")
         }

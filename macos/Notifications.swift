@@ -10,26 +10,40 @@ struct Alert: Equatable {
 }
 
 struct NotificationPolicy {
-    /// How long a requested connection may stay down, while the Mac is online, before the person is told.
+    /// How long a requested connection may stay down without a known cause, while this Mac has a network.
     static let outageDelay: TimeInterval = 300
 
-    /// Start of the current stretch without a tunnel while online. Offline time does not count,
-    /// because no VPN can connect then and the menu already says so.
+    /// When the current finding first appeared. Each finding says how long it may last before a notification.
+    private(set) var findingSince: (key: String, time: Date)?
+    /// Start of the current stretch without a tunnel while this Mac has a network. Time without any network
+    /// does not count: no VPN can connect then, and the menu already says so.
     private(set) var troubleSince: Date?
 
-    mutating func alert(state: String, detail: String, automaticCode: Bool, desired: Bool,
-                        online: Bool, now: Date) -> Alert? {
-        guard desired, state != "connected", state != "off" else { troubleSince = nil; return nil }
-        if state == "attention" { return Alert(key: "attention:" + detail, title: "Auto KVPN needs you", body: detail) }
-        if state == "code" && !automaticCode {
-            return Alert(key: "code:" + detail, title: "Enter the KVPN SMS code", body: detail)
+    mutating func alert(connection: Connection, message: String, finding: Finding?, requested: Bool, now: Date) -> Alert? {
+        guard requested, connection != .connected, connection != .off else {
+            findingSince = nil
+            troubleSince = nil
+            return nil
         }
-        guard online else { troubleSince = nil; return nil }
+        if let finding {
+            guard let delay = finding.notifyAfter else {
+                findingSince = nil
+                troubleSince = nil
+                return nil
+            }
+            let key = finding.link.rawValue + ":" + finding.sentence
+            if findingSince?.key != key { findingSince = (key, now) }
+            if troubleSince == nil { troubleSince = now }
+            guard let since = findingSince?.time, now.timeIntervalSince(since) >= delay else { return nil }
+            let title = connection == .needsYou ? "Auto KVPN needs you" : "KVPN is not connected"
+            return Alert(key: key, title: title, body: finding.sentence)
+        }
+        findingSince = nil
         let since = troubleSince ?? now
         troubleSince = since
         guard now.timeIntervalSince(since) >= Self.outageDelay else { return nil }
-        return Alert(key: "outage", title: "Auto KVPN is still reconnecting",
-                     body: "The VPN has been down for 5 minutes although this Mac is online. " + detail)
+        return Alert(key: "outage", title: "KVPN is still not connected",
+                     body: "The VPN has been down for five minutes although this Mac has a network. " + message)
     }
 }
 

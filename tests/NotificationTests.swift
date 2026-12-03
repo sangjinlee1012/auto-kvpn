@@ -5,44 +5,48 @@ import Testing
 
 struct NotificationTests {
     let start = Date(timeIntervalSince1970: 10_000)
+    let account = Finding(link: .signIn, sentence: "Save the KAIST password.", fix: .account)
+    let noInternet = Finding(link: .internet, sentence: "Wi-Fi has no internet.", fix: .networkSettings, waiting: true, notifyAfter: 60)
+    let offline = Finding(link: .network, sentence: "No network.", waiting: true, notifyAfter: nil)
 
-    @Test func actionNeededIsShownImmediately() {
+    @Test func needsYouIsShownImmediately() {
         var policy = NotificationPolicy()
-        let alert = policy.alert(state: "attention", detail: "Open Account Settings.", automaticCode: false,
-                                 desired: true, online: true, now: start)
-        #expect(alert?.body == "Open Account Settings.")
+        let alert = policy.alert(connection: .needsYou, message: account.sentence, finding: account, requested: true, now: start)
+        #expect(alert?.body == "Save the KAIST password.")
+        #expect(alert?.title == "Auto KVPN needs you")
     }
 
-    @Test func automaticCodeWaitIsSilentButManualCodeIsNot() {
+    @Test func aNetworkFindingWaitsForItsDelay() {
         var policy = NotificationPolicy()
-        #expect(policy.alert(state: "code", detail: "Waiting.", automaticCode: true, desired: true, online: true, now: start) == nil)
-        #expect(policy.alert(state: "code", detail: "Enter it.", automaticCode: false, desired: true, online: true, now: start) != nil)
+        #expect(policy.alert(connection: .waiting, message: "", finding: noInternet, requested: true, now: start) == nil)
+        #expect(policy.alert(connection: .waiting, message: "", finding: noInternet, requested: true,
+                             now: start.addingTimeInterval(59)) == nil)
+        #expect(policy.alert(connection: .waiting, message: "", finding: noInternet, requested: true,
+                             now: start.addingTimeInterval(60))?.body == "Wi-Fi has no internet.")
     }
 
-    @Test func recoveryIsSilentForFiveMinutesWhileOnline() {
+    @Test func connectingWithoutACauseIsSilentForFiveMinutes() {
         var policy = NotificationPolicy()
-        #expect(policy.alert(state: "recovering", detail: "Reconnecting.", automaticCode: false, desired: true,
-                             online: true, now: start) == nil)
-        #expect(policy.alert(state: "recovering", detail: "Reconnecting.", automaticCode: false, desired: true,
-                             online: true, now: start.addingTimeInterval(299)) == nil)
-        #expect(policy.alert(state: "recovering", detail: "Reconnecting.", automaticCode: false, desired: true,
-                             online: true, now: start.addingTimeInterval(300))?.key == "outage")
+        #expect(policy.alert(connection: .connecting, message: "Reconnecting.", finding: nil, requested: true, now: start) == nil)
+        #expect(policy.alert(connection: .connecting, message: "Reconnecting.", finding: nil, requested: true,
+                             now: start.addingTimeInterval(299)) == nil)
+        #expect(policy.alert(connection: .connecting, message: "Reconnecting.", finding: nil, requested: true,
+                             now: start.addingTimeInterval(300))?.key == "outage")
     }
 
-    @Test func offlineTimeDoesNotCountTowardAnOutage() {
+    @Test func timeWithoutAnyNetworkIsNeverAnOutage() {
         var policy = NotificationPolicy()
-        _ = policy.alert(state: "waiting", detail: "Waiting for internet.", automaticCode: false, desired: true,
-                         online: false, now: start)
-        // Back online after an hour in a bag: the five minutes start now.
-        #expect(policy.alert(state: "recovering", detail: "Reconnecting.", automaticCode: false, desired: true,
-                             online: true, now: start.addingTimeInterval(3600)) == nil)
+        #expect(policy.alert(connection: .waiting, message: "", finding: offline, requested: true, now: start) == nil)
+        // Back on a network after an hour in a bag: the five minutes start now.
+        #expect(policy.alert(connection: .connecting, message: "", finding: nil, requested: true,
+                             now: start.addingTimeInterval(3600)) == nil)
     }
 
-    @Test func connectingOrDisconnectingClearsTheOutage() {
+    @Test func connectedOrDisconnectedClearsEverything() {
         var policy = NotificationPolicy()
-        _ = policy.alert(state: "recovering", detail: "", automaticCode: false, desired: true, online: true, now: start)
-        _ = policy.alert(state: "connected", detail: "", automaticCode: false, desired: true, online: true, now: start)
+        _ = policy.alert(connection: .connecting, message: "", finding: nil, requested: true, now: start)
+        _ = policy.alert(connection: .connected, message: "", finding: nil, requested: true, now: start)
         #expect(policy.troubleSince == nil)
-        #expect(policy.alert(state: "attention", detail: "x", automaticCode: false, desired: false, online: true, now: start) == nil)
+        #expect(policy.alert(connection: .needsYou, message: "", finding: account, requested: false, now: start) == nil)
     }
 }

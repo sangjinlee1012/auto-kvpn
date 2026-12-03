@@ -37,15 +37,23 @@ func passwordForAccount(_ username: String) throws -> String {
     var item: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &item)
     if status == errSecItemNotFound {
-        throw KVPNError.message("No KAIST password is saved. Open Account Settings and save it.")
+        throw KVPNError.message("No KAIST password is saved. Save it in Settings.")
     }
     // Other failures mean the item exists but this build may not read it without a prompt,
     // typically after an update signed differently. Saving again replaces the item.
     guard status == errSecSuccess, let data = item as? Data, let password = String(data: data, encoding: .utf8) else {
         throw KVPNError.message("This version of Auto KVPN is not yet allowed to use the saved KAIST password. "
-            + "Open Account Settings and save the password again.")
+            + "Save the password again in Settings.")
     }
     return password
+}
+
+/// Whether a password is saved for the account. Reads only the item's attributes, so it never prompts.
+func hasSavedPassword(username: String) -> Bool {
+    let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "local.auto-kvpn", kSecAttrAccount as String: username,
+        kSecReturnAttributes as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
+    return SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess
 }
 
 func savePassword(_ password: String, username: String) throws {

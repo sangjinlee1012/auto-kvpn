@@ -7,7 +7,15 @@ struct TunnelConfiguration {
     let gateway: String
     let dns: [String]
     let networks: [String]
+    /// True when KAIST sends no route list or a default route: then all IPv4 traffic uses the tunnel.
+    let full: Bool
+    /// Names the tunnel's DNS servers answer in a split tunnel. Other names keep using the network's own DNS,
+    /// which is faster and gives nearby content servers. A full tunnel sends every name to the tunnel's DNS.
+    let domains: [String]
     let mtu: Int
+
+    /// KAIST's own names and the reverse names of its 143.248.0.0/16 addresses.
+    static let kaistDomains = ["kaist.ac.kr", "248.143.in-addr.arpa"]
 
     init(_ values: [String: String]) throws {
         device = values["TUNDEV"] ?? ""
@@ -33,7 +41,17 @@ struct TunnelConfiguration {
             }
             routes.append("\(network)/\(length)")
         }
-        networks = count == 0 || routes.contains("0.0.0.0/0") ? ["0.0.0.0/1", "128.0.0.0/1"] : routes
+        full = count == 0 || routes.contains("0.0.0.0/0")
+        networks = full ? ["0.0.0.0/1", "128.0.0.0/1"] : routes
+        // OpenConnect passes the gateway's search domain and split-DNS domains when the gateway sends them.
+        let offered = ((values["CISCO_DEF_DOMAIN"] ?? "") + " " + (values["CISCO_SPLIT_DNS"] ?? ""))
+            .split(whereSeparator: { $0 == " " || $0 == "," }).map { $0.lowercased() }
+        guard offered.count <= 16, offered.allSatisfy(validDomain) else {
+            throw KVPNError.message("Invalid VPN DNS domain.")
+        }
+        var names = Self.kaistDomains
+        for name in offered where !names.contains(name) { names.append(name) }
+        domains = names
     }
 }
 
@@ -43,6 +61,8 @@ final class NetworkConfiguration {
     private(set) var cleanupIssue: String?
     private(set) var device: String?
     private(set) var address: String?
+    /// The applied tunnel, for status: its DNS servers and whether it carries all traffic.
+    private(set) var applied: TunnelConfiguration?
 
     init(system: NetworkSystem = MacNetworkSystem()) {
         self.system = system
@@ -89,7 +109,8 @@ final class NetworkConfiguration {
             }
             // An empty supplemental domain means all DNS queries while this tunnel exists.
             // A temporary Dynamic Store value disappears if this helper crashes.
-            try system.setDNS(configuration.dns)
+            try system.setDNS(configuration.dns, domains: configuration.full ? [] : configuration.domains)
+            applied = configuration
         } catch {
             cleanup()
             throw error
@@ -120,6 +141,7 @@ final class NetworkConfiguration {
         routes = remaining.reversed()
         device = nil
         address = nil
+        applied = nil
         try? persist()
     }
 }

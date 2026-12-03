@@ -6,6 +6,7 @@ import Testing
 final class FakeNetwork: NetworkSystem {
     var commands: [[String]] = []
     var dns: [String] = []
+    var dnsDomains: [String] = []
     var journal: [[String: String]] = []
     var failNetwork: String?
     var moved = false
@@ -31,7 +32,7 @@ final class FakeNetwork: NetworkSystem {
         }
         return (0, "")
     }
-    func setDNS(_ servers: [String]) throws { dns = servers }
+    func setDNS(_ servers: [String], domains: [String]) throws { dns = servers; dnsDomains = domains }
     func removeDNS() { dns = [] }
     func loadRoutes() -> [[String: String]] { journal }
     func saveRoutes(_ routes: [[String: String]]) throws { journal = routes }
@@ -72,6 +73,24 @@ struct NativeTests {
         #expect(system.installed == [])
         #expect(system.dns == [])
         #expect(system.journal == [])
+    }
+
+    @Test func splitTunnelSendsOnlyKAISTNamesToTheTunnelDNS() throws {
+        let system = FakeNetwork()
+        let network = NetworkConfiguration(system: system)
+        try network.apply(configuration(["CISCO_SPLIT_INC": "1", "CISCO_SPLIT_INC_0_ADDR": "143.248.0.0",
+                                         "CISCO_SPLIT_INC_0_MASKLEN": "16", "CISCO_DEF_DOMAIN": "Example.KAIST.ac.kr"]))
+        #expect(system.installed == ["143.248.0.0/16"])
+        #expect(system.dnsDomains == ["kaist.ac.kr", "248.143.in-addr.arpa", "example.kaist.ac.kr"])
+        #expect(network.applied?.full == false)
+    }
+
+    @Test func fullTunnelSendsEveryNameToTheTunnelDNS() throws {
+        let system = FakeNetwork()
+        let network = NetworkConfiguration(system: system)
+        try network.apply(configuration())
+        #expect(system.dnsDomains == [])
+        #expect(throws: (any Error).self) { try configuration(["CISCO_SPLIT_DNS": "kaist.ac.kr,bad_name.kaist.ac.kr"]) }
     }
 
     @Test func testRouteConflictRollsBackEarlierAdditions() throws {

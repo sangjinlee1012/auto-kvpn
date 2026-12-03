@@ -1,0 +1,28 @@
+#!/bin/bash
+# Remove the installed app, its system helper and the user's login item, as administrator.
+# Used by ./scripts/uninstall.sh and by Settings > Remove Auto KVPN in the app, which runs the copy inside
+# the installed app. The KAIST account settings and the Keychain password stay.
+set -euo pipefail
+if [[ $EUID != 0 || $# != 1 || ! $1 =~ ^[0-9]+$ || $1 -lt 501 ]]; then
+    echo 'Usage: uninstall-system.sh USER_UID (as administrator)' >&2
+    exit 1
+fi
+owner_uid=$1
+user=$(/usr/bin/id -un "$owner_uid")
+home=$(/usr/bin/dscl . -read "/Users/$user" NFSHomeDirectory | /usr/bin/awk '{print $2}')
+[[ -d $home ]] || { echo "No home folder for user $owner_uid." >&2; exit 1; }
+if [[ -e /Applications/AutoKVPN.app ]]; then
+    installed_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' /Applications/AutoKVPN.app/Contents/Info.plist)
+    [[ $installed_id == local.auto-kvpn.app ]] || { echo 'An unrelated app occupies the installation path.' >&2; exit 1; }
+fi
+# Stopping the helper closes the tunnel and restores routes and DNS.
+/bin/launchctl bootout system/local.auto-kvpn.helper 2>/dev/null || true
+for _ in {1..40}; do /bin/launchctl print system/local.auto-kvpn.helper >/dev/null 2>&1 || break; sleep 0.5; done
+/bin/rm -rf /Applications/AutoKVPN.app /Library/PrivilegedHelperTools/local.auto-kvpn /var/run/auto-kvpn-helper
+/bin/rm -f /Library/LaunchDaemons/local.auto-kvpn.helper.plist "$home/Library/LaunchAgents/local.auto-kvpn.app.plist"
+if [[ $(/usr/bin/readlink "$home/.local/bin/auto-kvpn" || true) == /Applications/AutoKVPN.app/Contents/MacOS/auto-kvpn ]]; then
+    /bin/rm -f "$home/.local/bin/auto-kvpn"
+fi
+# Last, because unloading the login item ends the app, which may be the caller.
+/bin/launchctl bootout "gui/$owner_uid/local.auto-kvpn.app" 2>/dev/null || true
+printf 'Auto KVPN removed. The KAIST account settings and the Keychain password were kept.\n'

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0 — 2026-12-04 (pre-release)
+
+- Before signing in, the app checks each link of the way to KAIST: the network, the internet, the KVPN server, the sign-in, the tunnel and KAIST. A broken link is named in one sentence with the button that fixes it, such as Open Network Sign-in Page for a captive network or Open Network Settings… for a network without DNS. No SMS code is requested while the internet or the KVPN server cannot be reached.
+- A dock moved to another Mac port is recognized: the menu names the network service that holds the saved settings and its DNS servers.
+- Only KAIST names (`kaist.ac.kr`, its reverse addresses and the domains the gateway names) go to KAIST's DNS in a split tunnel. Other lookups use the network's own DNS again, which was the cause of slower browsing in 0.2.
+- Five states: Off, Connecting, Waiting, Needs you and Connected. Waiting for an automatically read SMS code is Connecting, not Needs you.
+- The menu shows a status card: the VPN address, the renewal time, the delay to KAIST through the tunnel and to the internet directly over the last hour, the tunnel's traffic and today's interruptions.
+- While connected, KAIST's DNS is asked once a minute. If it stops answering after it answered on the same tunnel, the tunnel is rebuilt.
+- A Settings window with Setup, Account and Activity. Setup checks the system helper, the account, automatic SMS codes and notifications, and offers the fix for each. It opens by itself on first use. Repair Installation… restarts the helper and Remove Auto KVPN… removes the app.
+- launchd owns the app: any exit the person did not choose, including System Settings' Quit & Reopen, starts it again. A copy opened from Finder hands over to launchd.
+- Installing over a running connection is an upgrade: the connection stays requested and comes back by itself. The installer refuses only a foreign OpenConnect.
+- Notifications wait for each cause's own delay, and time without any network never counts toward an outage.
+- `auto-kvpn status --json` reports `connection`, `fix`, `path`, `tunnel` and `statistics`. `auto-kvpn activity` replaces `auto-kvpn logs`.
+
 ## 0.2.2 — 2026-12-03 (installation candidate)
 
 - Builds are signed with a local certificate created once by the installer, so Full Disk Access and Keychain trust survive updates.

@@ -11,8 +11,12 @@ printed or saved.
 
 macOS protects chat.db: the Auto KVPN app needs Full Disk
 Access in System Settings > Privacy & Security.
+
+Run as `kvpn_sms.py --check`, it prints whether codes can be read now, as
+JSON {"ready", "reason", "message"}, for the app's Setup checklist.
 """
 from contextlib import closing
+import json
 import os
 from pathlib import Path
 import re
@@ -108,8 +112,8 @@ class SMSReader:
                    if re.search(r"\bKVPN\b", _message_text(text, body), re.I)
                    and extract_code(_message_text(text, body))}
         if not senders:
-            raise SMSError("no-sender", "No KVPN code text from the last %d days is in Messages. Enter this "
-                           "code by hand once, and later codes are read automatically." % SENDER_SEARCH_DAYS)
+            raise SMSError("no-sender", "No KVPN code text from the last %d days is in Messages. Type the next "
+                           "code by hand once. Later codes are then read automatically." % SENDER_SEARCH_DAYS)
         if len(senders) > 1:
             raise SMSError("no-sender", "KVPN code texts in Messages come from more than one sender, so the "
                            "right one cannot be chosen. Enter the code by hand.")
@@ -125,3 +129,19 @@ class SMSReader:
             raise SMSError("ambiguous", "More than one fresh KAIST code arrived. Enter the code from the "
                            "latest text by hand.")
         return next(iter(codes)) if codes else None
+
+
+def readiness(reader=None):
+    """Whether the next code can be read without the person, and if not, why."""
+    try:
+        (reader or SMSReader()).find_sender()
+    except SMSError as error:
+        return {"ready": False, "reason": error.reason, "message": str(error)}
+    return {"ready": True, "reason": None, "message": "SMS codes are read from Messages as they arrive."}
+
+
+if __name__ == "__main__":
+    import sys
+    if sys.argv[1:] != ["--check"]:
+        sys.exit("Usage: kvpn_sms.py --check")
+    print(json.dumps(readiness()))

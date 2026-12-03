@@ -9,7 +9,7 @@ struct HelperMain {
         if CommandLine.arguments == [CommandLine.arguments[0], "--network-hook"] {
             let environment = ProcessInfo.processInfo.environment
             let allowed = environment.filter { key, _ in
-                ["reason", "VPNPID", "VPNGATEWAY", "TUNDEV"].contains(key) ||
+                ["reason", "VPNPID", "VPNGATEWAY", "TUNDEV", "CISCO_DEF_DOMAIN"].contains(key) ||
                     key.hasPrefix("INTERNAL_IP") || key.hasPrefix("CISCO_SPLIT")
             }
             do {

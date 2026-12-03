@@ -1,0 +1,384 @@
+// The connection path from this Mac to KAIST, and the first link of it that is broken.
+// Every check is one small probe. Nothing here changes a network setting.
+import Foundation
+import SystemConfiguration
+import Darwin
+
+/// One link of the path, in the order traffic depends on them.
+enum PathLink: String, CaseIterable {
+    case network, internet, server, signIn = "sign-in", tunnel, kaist
+
+    var title: String {
+        switch self {
+        case .network: return "Network"
+        case .internet: return "Internet"
+        case .server: return "KVPN server"
+        case .signIn: return "Sign-in"
+        case .tunnel: return "Tunnel"
+        case .kaist: return "KAIST"
+        }
+    }
+}
+
+/// What the person can do about a broken link. The menu shows it as the one button under the sentence,
+/// a notification click performs it, and `auto-kvpn status --json` names it.
+enum Fix: String {
+    case enterCode = "enter-code"
+    case fullDiskAccess = "full-disk-access"
+    case messages
+    case account
+    case signInPage = "sign-in-page"
+    case networkSettings = "network-settings"
+    case repairHelper = "repair-helper"
+
+    var title: String {
+        switch self {
+        case .enterCode: return "Enter Verification Code…"
+        case .fullDiskAccess: return "Open Full Disk Access Settings…"
+        case .messages: return "Open Messages"
+        case .account: return "Open Account Settings…"
+        case .signInPage: return "Open Network Sign-in Page"
+        case .networkSettings: return "Open Network Settings…"
+        case .repairHelper: return "Repair Installation…"
+        }
+    }
+}
+
+/// The first broken link, said in one sentence.
+struct Finding: Equatable {
+    let link: PathLink
+    let sentence: String
+    var fix: Fix? = nil
+    /// True when the cause is outside the person's control and Auto KVPN keeps trying by itself.
+    var waiting = false
+    /// How long the finding must last before a notification is shown. Nil: never notify.
+    var notifyAfter: TimeInterval? = 0
+}
+
+/// The physical network this Mac uses now, from the System Configuration store.
+struct NetworkObservation: Equatable {
+    /// Network service name as System Settings shows it, such as "Wi-Fi".
+    var service: String
+    var interface: String
+    /// Usable IPv4 address. Nil when the network gave none, or only a self-assigned 169.254 address.
+    var address: String?
+    var dnsServers: [String] = []
+    /// Another service of the same hardware port that holds saved settings this one lacks. A dock
+    /// plugged into a different Mac port appears as a new service, without the settings saved earlier.
+    var siblingWithSettings: String?
+    var siblingDNS: [String] = []
+}
+
+enum InternetObservation: Equatable {
+    case reachable(milliseconds: Double)
+    /// The network answers web requests with its own page: a captive portal sign-in.
+    case captivePortal
+    case noDNSServer
+    case dnsNotAnswering
+    case unreachable
+}
+
+enum ServerObservation: Equatable {
+    case reachable(milliseconds: Double)
+    case unreachable
+}
+
+/// Links 1 to 3, checked before every sign-in so that no SMS code is requested while the server cannot be reached.
+struct PathReport: Equatable {
+    var network: NetworkObservation?
+    var internet: InternetObservation?
+    var server: ServerObservation?
+
+    /// The first broken link among network, internet and server, or nil when all three work.
+    var finding: Finding? {
+        guard let network else {
+            return Finding(link: .network, sentence: "No network. Auto KVPN connects when this Mac joins Wi-Fi or Ethernet.",
+                           waiting: true, notifyAfter: nil)
+        }
+        let name = "“\(network.service)”"
+        guard network.address != nil else {
+            if let sibling = network.siblingWithSettings {
+                return Finding(link: .network, sentence: "\(name) got no address. Its saved settings are on “\(sibling)”, "
+                    + "which happens when a dock is plugged into a different port of the Mac. Use the port used before, "
+                    + "or give \(name) the same settings.", fix: .networkSettings, notifyAfter: 60)
+            }
+            return Finding(link: .network, sentence: "\(name) is connected but got no address from the network.",
+                           fix: .networkSettings, waiting: true, notifyAfter: 60)
+        }
+        switch internet {
+        case .captivePortal?:
+            return Finding(link: .internet, sentence: "\(name) asks you to sign in to it before it allows internet access.",
+                           fix: .signInPage, notifyAfter: 0)
+        case .noDNSServer?:
+            var sentence = "\(name) has no DNS server, so no name can be looked up."
+            if let sibling = network.siblingWithSettings, !network.siblingDNS.isEmpty {
+                sentence += " “\(sibling)” has \(network.siblingDNS.joined(separator: " and ")) saved, which happens when "
+                    + "a dock is plugged into a different port of the Mac."
+            }
+            return Finding(link: .internet, sentence: sentence, fix: .networkSettings, notifyAfter: 60)
+        case .dnsNotAnswering?:
+            let servers = network.dnsServers.isEmpty ? "" : " (\(network.dnsServers.joined(separator: ", ")))"
+            return Finding(link: .internet, sentence: "The DNS servers of \(name)\(servers) do not answer, so no name can be looked up.",
+                           fix: .networkSettings, notifyAfter: 60)
+        case .unreachable?:
+            return Finding(link: .internet, sentence: "\(name) is connected but has no internet. Auto KVPN connects when "
+                + "it returns, or choose another network.", fix: .networkSettings, waiting: true, notifyAfter: 60)
+        case .reachable?, nil: break
+        }
+        if server == .unreachable {
+            return Finding(link: .server, sentence: "The KVPN server does not answer from this network. KAIST may be down, "
+                + "or this network may block VPNs. Auto KVPN keeps trying.", waiting: true, notifyAfter: 180)
+        }
+        return nil
+    }
+}
+
+/// Runs the probes off the main thread. One check at a time: a request during a check waits for its result.
+final class PathChecker {
+    static let gateway = "kvpn.kaist.ac.kr"
+    static let captiveHost = "captive.apple.com"
+    private let queue = DispatchQueue(label: "local.auto-kvpn.path")
+    private let store = SCDynamicStoreCreate(nil, "Auto KVPN path check" as CFString, nil, nil)!
+    private var waiting: [(PathReport) -> Void] = []
+    /// The last address that answered, to tell a failing DNS from a missing internet.
+    private var knownCaptiveAddress: sockaddr_in?
+
+    /// Check links 1 to 3. Probes bind to the physical interface so a running tunnel cannot hide a broken network.
+    func check(completion: @escaping (PathReport) -> Void) {
+        waiting.append(completion)
+        guard waiting.count == 1 else { return }
+        queue.async { [self] in
+            let report = probe()
+            DispatchQueue.main.async { [self] in
+                let callbacks = waiting
+                waiting = []
+                callbacks.forEach { $0(report) }
+            }
+        }
+    }
+
+    private func probe() -> PathReport {
+        var report = PathReport(network: currentNetwork(store: store))
+        guard let network = report.network, network.address != nil else { return report }
+        if network.dnsServers.isEmpty {
+            report.internet = .noDNSServer
+            return report
+        }
+        guard let captive = Probe.resolve(Self.captiveHost, timeout: 5)?.first else {
+            // Names fail. A known address that still answers means only DNS is broken.
+            if let known = knownCaptiveAddress, Probe.connect(known, port: 80, interface: network.interface, timeout: 3) != nil {
+                report.internet = .dnsNotAnswering
+            } else { report.internet = knownCaptiveAddress == nil ? .dnsNotAnswering : .unreachable }
+            return report
+        }
+        switch Probe.captiveCheck(captive, host: Self.captiveHost, interface: network.interface, timeout: 5) {
+        case .success(let milliseconds):
+            knownCaptiveAddress = captive
+            report.internet = .reachable(milliseconds: milliseconds)
+        case .portal:
+            report.internet = .captivePortal
+            return report
+        case .failed:
+            report.internet = .unreachable
+            return report
+        }
+        if let address = Probe.resolve(Self.gateway, timeout: 5)?.first,
+           let time = Probe.connect(address, port: 443, interface: network.interface, timeout: 5) {
+            report.server = .reachable(milliseconds: time)
+        } else { report.server = .unreachable }
+        return report
+    }
+}
+
+/// Reads the primary IPv4 network, or the first connected service that has no usable address.
+func currentNetwork(store: SCDynamicStore) -> NetworkObservation? {
+    guard let preferences = SCPreferencesCreate(nil, "Auto KVPN path check" as CFString, nil),
+          let set = SCNetworkSetCopyCurrent(preferences),
+          let order = SCNetworkSetGetServiceOrder(set) as? [String] else { return nil }
+    let services = order.compactMap { SCNetworkServiceCopy(preferences, $0 as CFString) }.filter { SCNetworkServiceGetEnabled($0) }
+    func value(_ key: String) -> [String: Any] { SCDynamicStoreCopyValue(store, key as CFString) as? [String: Any] ?? [:] }
+    let primary = value("State:/Network/Global/IPv4")["PrimaryService"] as? String
+    func describe(_ service: SCNetworkService) -> NetworkObservation? {
+        guard let interface = SCNetworkServiceGetInterface(service),
+              let device = SCNetworkInterfaceGetBSDName(interface) as String? else { return nil }
+        let id = serviceID(service)
+        let addresses = value("State:/Network/Service/\(id)/IPv4")["Addresses"] as? [String] ?? []
+        let usable = addresses.first { validIPv4($0) && !$0.hasPrefix("169.254.") }
+        // Saved DNS servers replace the ones the network offers, as configd merges them.
+        let mine = savedSettings(service)
+        let offered = value("State:/Network/Service/\(id)/DNS")["ServerAddresses"] as? [String] ?? []
+        var observation = NetworkObservation(service: SCNetworkServiceGetName(service) as String? ?? device, interface: device,
+                                             address: usable, dnsServers: mine.dns.isEmpty ? offered : mine.dns)
+        // A sibling: same hardware port, different service, with saved addresses or DNS this one lacks.
+        let port = SCNetworkInterfaceGetLocalizedDisplayName(interface) as String?
+        for other in services where serviceID(other) != id {
+            guard let otherInterface = SCNetworkServiceGetInterface(other),
+                  SCNetworkInterfaceGetLocalizedDisplayName(otherInterface) as String? == port else { continue }
+            let saved = savedSettings(other)
+            if (saved.manualAddress && !mine.manualAddress) || (!saved.dns.isEmpty && mine.dns.isEmpty) {
+                observation.siblingWithSettings = SCNetworkServiceGetName(other) as String?
+                observation.siblingDNS = saved.dns
+                break
+            }
+        }
+        return observation
+    }
+    if let primary, let service = services.first(where: { serviceID($0) == primary }) {
+        return describe(service)
+    }
+    // No primary service: report the first one whose link is up, so "no address" names it.
+    for service in services {
+        guard let interface = SCNetworkServiceGetInterface(service),
+              let device = SCNetworkInterfaceGetBSDName(interface) as String?,
+              value("State:/Network/Interface/\(device)/Link")["Active"] as? Bool == true else { continue }
+        return describe(service)
+    }
+    return nil
+}
+
+private func serviceID(_ service: SCNetworkService) -> String { SCNetworkServiceGetServiceID(service) as String? ?? "" }
+
+private func savedSettings(_ service: SCNetworkService) -> (manualAddress: Bool, dns: [String]) {
+    func configuration(_ type: CFString) -> [String: Any] {
+        guard let item = SCNetworkServiceCopyProtocol(service, type) else { return [:] }
+        return SCNetworkProtocolGetConfiguration(item) as? [String: Any] ?? [:]
+    }
+    let method = configuration(kSCNetworkProtocolTypeIPv4)[kSCPropNetIPv4ConfigMethod as String] as? String
+    let dns = configuration(kSCNetworkProtocolTypeDNS)[kSCPropNetDNSServerAddresses as String] as? [String] ?? []
+    return (method == kSCValNetIPv4ConfigMethodManual as String, dns)
+}
+
+/// Small bounded network probes with BSD sockets. IPv4 only, like the tunnel.
+enum Probe {
+    enum CaptiveResult { case success(Double), portal, failed }
+
+    /// The system resolver, abandoned after `timeout`. A resolver that hangs finishes on its own thread later.
+    static func resolve(_ host: String, timeout: TimeInterval) -> [sockaddr_in]? {
+        final class Answer: @unchecked Sendable { var addresses: [sockaddr_in]? }
+        let answer = Answer()
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            var hints = addrinfo(ai_flags: 0, ai_family: AF_INET, ai_socktype: SOCK_STREAM, ai_protocol: 0,
+                                 ai_addrlen: 0, ai_canonname: nil, ai_addr: nil, ai_next: nil)
+            var list: UnsafeMutablePointer<addrinfo>?
+            if getaddrinfo(host, nil, &hints, &list) == 0 {
+                var found: [sockaddr_in] = []
+                var item = list
+                while let current = item {
+                    if let address = current.pointee.ai_addr, current.pointee.ai_family == AF_INET {
+                        found.append(address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee })
+                    }
+                    item = current.pointee.ai_next
+                }
+                freeaddrinfo(list)
+                answer.addresses = found.isEmpty ? nil : found
+            }
+            done.signal()
+        }
+        return done.wait(timeout: .now() + timeout) == .success ? answer.addresses : nil
+    }
+
+    /// TCP handshake time in milliseconds, or nil. `interface` binds the socket, bypassing VPN routes.
+    static func connect(_ address: sockaddr_in, port: UInt16, interface: String?, timeout: TimeInterval) -> Double? {
+        guard let socket = openSocket(SOCK_STREAM, interface: interface) else { return nil }
+        defer { close(socket) }
+        return handshake(socket, address, port: port, timeout: timeout)
+    }
+
+    /// Apple's captive-portal check: a network that answers with anything but "Success" holds a sign-in page.
+    static func captiveCheck(_ address: sockaddr_in, host: String, interface: String?, timeout: TimeInterval) -> CaptiveResult {
+        guard let socket = openSocket(SOCK_STREAM, interface: interface) else { return .failed }
+        defer { close(socket) }
+        guard let time = handshake(socket, address, port: 80, timeout: timeout) else { return .failed }
+        let request = "GET /hotspot-detect.html HTTP/1.0\r\nHost: \(host)\r\nUser-Agent: CaptiveNetworkSupport\r\n\r\n"
+        guard send(socket, request, request.utf8.count, 0) == request.utf8.count else { return .failed }
+        var response = Data()
+        var buffer = [UInt8](repeating: 0, count: 2048)
+        while response.count < 16_384 {
+            let count = recv(socket, &buffer, buffer.count, 0)
+            if count <= 0 { break }
+            response.append(contentsOf: buffer.prefix(count))
+        }
+        guard !response.isEmpty else { return .failed }
+        let text = String(decoding: response, as: UTF8.self)
+        return text.hasPrefix("HTTP/1.") && text.contains(" 200 ") && text.contains("<TITLE>Success</TITLE>")
+            ? .success(time) : .portal
+    }
+
+    /// Round trip of one DNS query for kaist.ac.kr to a KAIST DNS server, in milliseconds.
+    static func dnsRoundTrip(server: String, timeout: TimeInterval) -> Double? {
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = in_port_t(53).bigEndian
+        guard inet_pton(AF_INET, server, &address.sin_addr) == 1,
+              let socket = openSocket(SOCK_DGRAM, interface: nil) else { return nil }
+        defer { close(socket) }
+        let id = UInt16.random(in: 0...UInt16.max)
+        // Header: id, recursion desired, one question. Question: kaist.ac.kr, type A, class IN.
+        var query: [UInt8] = [UInt8(id >> 8), UInt8(id & 0xff), 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0]
+        for label in ["kaist", "ac", "kr"] { query.append(UInt8(label.utf8.count)); query += Array(label.utf8) }
+        query += [0, 0, 1, 0, 1]
+        let start = DispatchTime.now()
+        let sent = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                sendto(socket, query, query.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard sent == query.count else { return nil }
+        let deadline = DispatchTime.now().uptimeNanoseconds + UInt64(timeout * 1e9)
+        var reply = [UInt8](repeating: 0, count: 512)
+        while DispatchTime.now().uptimeNanoseconds < deadline {
+            var descriptor = pollfd(fd: socket, events: Int16(POLLIN), revents: 0)
+            let remaining = Int32((deadline - DispatchTime.now().uptimeNanoseconds) / 1_000_000)
+            guard poll(&descriptor, 1, max(1, remaining)) == 1 else { return nil }
+            let count = recv(socket, &reply, reply.count, 0)
+            // A reply carries the same id and the response flag.
+            if count >= 12, reply[0] == UInt8(id >> 8), reply[1] == UInt8(id & 0xff), reply[2] & 0x80 != 0 {
+                return Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e6
+            }
+        }
+        return nil
+    }
+
+    private static func openSocket(_ type: Int32, interface: String?) -> Int32? {
+        let socket = Darwin.socket(AF_INET, type, 0)
+        guard socket >= 0 else { return nil }
+        var enabled: Int32 = 1
+        setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size))
+        if let interface {
+            var index = if_nametoindex(interface)
+            guard index != 0, setsockopt(socket, IPPROTO_IP, IP_BOUND_IF, &index, socklen_t(MemoryLayout<UInt32>.size)) == 0 else {
+                close(socket)
+                return nil
+            }
+        }
+        return socket
+    }
+
+    /// Nonblocking connect bounded by `timeout`. The socket is left blocking with the same bound for reads.
+    private static func handshake(_ socket: Int32, _ address: sockaddr_in, port: UInt16, timeout: TimeInterval) -> Double? {
+        var target = address
+        target.sin_port = port.bigEndian
+        let flags = fcntl(socket, F_GETFL)
+        _ = fcntl(socket, F_SETFL, flags | O_NONBLOCK)
+        let start = DispatchTime.now()
+        let result = withUnsafePointer(to: &target) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard result == 0 || errno == EINPROGRESS else { return nil }
+        var descriptor = pollfd(fd: socket, events: Int16(POLLOUT), revents: 0)
+        guard poll(&descriptor, 1, Int32(timeout * 1000)) == 1 else { return nil }
+        var error: Int32 = 0
+        var length = socklen_t(MemoryLayout<Int32>.size)
+        guard getsockopt(socket, SOL_SOCKET, SO_ERROR, &error, &length) == 0, error == 0 else { return nil }
+        let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e6
+        _ = fcntl(socket, F_SETFL, flags)
+        var bound = timeval(tv_sec: Int(timeout), tv_usec: 0)
+        setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &bound, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &bound, socklen_t(MemoryLayout<timeval>.size))
+        return elapsed
+    }
+}

@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import support  # noqa: F401
-from kvpn_sms import APPLE_EPOCH, SMSError, SMSReader, extract_code
+from kvpn_sms import APPLE_EPOCH, SMSError, SMSReader, extract_code, readiness
 
 
 class SMSTests(unittest.TestCase):
@@ -78,6 +78,13 @@ class SMSTests(unittest.TestCase):
             self.reader.find_sender()
         self.assertEqual(caught.exception.reason, "no-sender")
         self.assertIn("by hand once", str(caught.exception))
+
+    def test_readiness_names_the_cause_for_the_setup_checklist(self):
+        self.assertEqual(readiness(self.reader)["reason"], "no-sender")
+        self.add("KVPN OTP number : [123456]", sent_at=time.time() - 86400)
+        self.assertEqual(readiness(self.reader), {"ready": True, "reason": None,
+                                                  "message": "SMS codes are read from Messages as they arrive."})
+        self.assertEqual(readiness(SMSReader(self.path.with_name("missing.db")))["reason"], "no-messages")
 
     def test_database_is_read_only(self):
         with closing(self.reader._connect()) as database:

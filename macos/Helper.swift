@@ -107,6 +107,7 @@ final class Helper {
         ["phase": phase, "message": message, "network_error": networkError ?? network.cleanupIssue ?? "", "running": process?.isRunning ?? false,
          "session_available": cookie != nil && expires > Date(), "expires_at": expires.timeIntervalSince1970,
          "interface": network.device ?? "", "address": network.address ?? "",
+         "dns": network.applied?.dns ?? [], "routes": network.applied.map { $0.full ? "full" : "split" } ?? "",
          "started_at": started.timeIntervalSince1970]
     }
 
