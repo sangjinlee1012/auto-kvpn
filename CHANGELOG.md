@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.7 — 2026-12-04 (installation candidate)
+
+- Replacement confirmation shows minutes and seconds. A response at or after expiry cannot replace the other session. The panel explains the expiry and offers **Retry Now** for a fresh sign-in.
+- The manual SMS dialog closes when its prompt expires or is interrupted and returns to the current status. An old dialog cannot submit a code to a later attempt. The timeout text gives any relevant permission fix and directs the user to request a new code.
+
 ## 0.3.6 — 2026-12-04 (installation candidate)
 
 - Added saved connection Activity with dated problems, recovery outcomes and verified renewals. Repeated retries belong to one problem. Activity shows period counts, filters and pages. It keeps up to 30 days and 1,000 entries locally, displays the oldest retained event and offers **Clear Activity…**.

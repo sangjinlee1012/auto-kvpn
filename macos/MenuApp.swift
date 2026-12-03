@@ -21,6 +21,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     private var settingsWindow: NSWindow?
     private var setup: SetupModel!
     private var statusPopover: StatusPopover!
+    private var codeEntry: (prompt: UUID, alert: NSAlert)?
     private let displayPreferences = DisplayPreferences()
     private let activityStore = ActivityStore()
     private var activityUpdates: AnyCancellable?
@@ -126,6 +127,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
                                              requested: controller.settings.desired, now: Date())
         notifier?.show(alert, resolved: state == .connected || !controller.settings.desired)
         if settingsWindow?.isVisible == true { setup.activity = controller.activity.reversed() }
+        if let codeEntry, controller.codePrompt != codeEntry.prompt, NSApp.modalWindow === codeEntry.alert.window {
+            NSApp.abortModal()
+        }
     }
 
     // MARK: Fixes
@@ -266,6 +270,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     }
 
     @objc private func enterCode() {
+        guard codeEntry == nil, let prompt = controller.codePrompt else { return }
         let alert = NSAlert()
         alert.messageText = "Enter the verification code"
         alert.informativeText = "Type the six-digit code from the SMS that KAIST just sent to your phone."
@@ -275,11 +280,21 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         alert.addButton(withTitle: "Cancel")
         NSApp.activate(ignoringOtherApps: true)
         alert.window.initialFirstResponder = code
-        while alert.runModal() == .alertFirstButtonReturn {
-            do { try controller.submitCode(code.stringValue); break }
-            catch { show(error.localizedDescription) }
+        codeEntry = (prompt, alert)
+        var cancelled = false
+        while controller.codePrompt == prompt {
+            let response = alert.runModal()
+            if response != .alertFirstButtonReturn {
+                cancelled = controller.codePrompt == prompt
+                break
+            }
+            do { try controller.submitCode(code.stringValue, for: prompt); break }
+            catch { alert.informativeText = error.localizedDescription }
         }
+        codeEntry = nil
         code.stringValue = ""
+        alert.window.orderOut(nil)
+        if !cancelled, !statusPopover.popover.isShown { toggleStatus() }
     }
 
     @objc private func about() {

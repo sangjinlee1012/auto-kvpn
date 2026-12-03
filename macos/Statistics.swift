@@ -116,6 +116,13 @@ enum ReadingFormat {
         return "\(hours) h \((seconds % 3600) / 60) min"
     }
 
+    /// A short action deadline shows seconds so 1 min 59 s does not look like one minute.
+    static func countdown(_ remaining: TimeInterval) -> String {
+        let seconds = max(0, Int(remaining.rounded(.up)))
+        if seconds < 60 { return "\(seconds) s" }
+        return "\(seconds / 60) min \(seconds % 60) s"
+    }
+
     /// Show local clock time for live readings and dates for milestones and other days.
     static func time(_ date: Date, relativeTo now: Date, seconds: Bool = false, includeDate: Bool = false,
                      calendar: Calendar = .current) -> String {

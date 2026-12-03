@@ -25,7 +25,7 @@ If Command Line Tools are already installed, macOS says so. Then clone this repo
 ```sh
 git clone https://github.com/sangjinlee1012/auto-kvpn.git
 cd auto-kvpn
-git switch --detach v0.3.6
+git switch --detach v0.3.7
 ./scripts/test.sh
 ./scripts/install.sh
 ```
@@ -46,11 +46,11 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ## Upgrade
 
-Read the candidate's release notes first. In your existing clone, fetch and select the new tag. For 0.3.6:
+Read the candidate's release notes first. In your existing clone, fetch and select the new tag. For 0.3.7:
 
 ```sh
 git fetch origin --tags
-git switch --detach v0.3.6
+git switch --detach v0.3.7
 ./scripts/test.sh
 ./scripts/install.sh
 ```

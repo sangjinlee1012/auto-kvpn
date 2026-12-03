@@ -6,13 +6,14 @@ import Testing
 final class FakeAuthentication: AuthenticationSession {
     var starts = 0
     var confirmations = 0
+    var submitted = 0
     var cancellations = 0
     var event: (([String: Any]) -> Void)?
     func start(settings: AccountSettings, password: String, event: @escaping ([String: Any]) -> Void) throws {
         starts += 1
         self.event = event
     }
-    func submit(code: String) throws {}
+    func submit(code: String) throws { submitted += 1 }
     func confirmReplacement() throws { confirmations += 1 }
     func cancel() { cancellations += 1 }
 }
@@ -305,20 +306,38 @@ struct ControllerTests {
         #expect(!fixture.operations.contains("start"))
     }
 
-    @Test func expiredConfirmationCannotReplaceAndItsEndedWorkerCanBeRetried() {
+    @Test func clickingExpiredConfirmationShowsRetryWithoutWaitingForWorker() {
         let fixture = ControllerFixture()
         fixture.controller.connect()
         fixture.authentication.event?(["event": "replacement", "expires_at": fixture.now.addingTimeInterval(120).timeIntervalSince1970])
         fixture.advance(121)
         fixture.controller.replaceOtherSession()
         #expect(fixture.authentication.confirmations == 0)
-        fixture.authentication.event?(["event": "error", "kind": "session", "message": "Confirmation expired."])
         #expect(fixture.controller.finding?.fix == nil)
+        #expect(fixture.controller.message.contains("other session was not replaced"))
         #expect(fixture.controller.confirmationExpiresAt == nil)
         #expect(fixture.controller.retryAvailable)
         fixture.controller.retryNow()
         #expect(fixture.authentication.starts == 2)
         #expect(fixture.authentication.confirmations == 0)
+    }
+
+    @Test func anExpiredCodePromptCannotSubmitToTheNextAttempt() throws {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        fixture.authentication.event?(["event": "code", "automatic": false])
+        let expired = try #require(fixture.controller.codePrompt)
+        fixture.authentication.event?(["event": "error", "kind": "code", "message": "This sign-in has ended. Choose Retry Now."])
+        #expect(fixture.controller.codePrompt == nil)
+        #expect(fixture.controller.retryAvailable)
+        fixture.controller.retryNow()
+        fixture.authentication.event?(["event": "code", "automatic": false])
+        let current = try #require(fixture.controller.codePrompt)
+        #expect(throws: KVPNError.self) { try fixture.controller.submitCode("123456", for: expired) }
+        #expect(fixture.authentication.submitted == 0)
+        try fixture.controller.submitCode("654321", for: current)
+        #expect(fixture.authentication.submitted == 1)
+        #expect(fixture.controller.codePrompt == nil)
     }
 
     @Test func captivePortalAsksThePersonToSignInToTheNetwork() {

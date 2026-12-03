@@ -84,6 +84,26 @@ class CodeWaitTests(unittest.TestCase):
                 auth_worker.obtain_code(sender)
         sender.assert_called_once_with("sms")
 
+    def test_expired_code_keeps_the_permission_fix_without_inviting_stale_entry(self):
+        error = auth_worker.CodeTimeout(SMSError("permission", "Turn on Full Disk Access or enter the code by hand."))
+        self.assertIn("Full Disk Access", str(error))
+        self.assertIn("Retry Now", str(error))
+        self.assertNotIn("enter the code by hand", str(error))
+
+    def test_code_that_finishes_reading_at_expiry_is_not_submitted(self):
+        for manual in [False, True]:
+            with self.subTest(manual=manual):
+                reader = Mock()
+                reader.fresh_code.return_value = "123456"
+                incoming = io.StringIO('{"code":"123456"}\n')
+                ready = [incoming] if manual else []
+                with patch.object(auth_worker, "SMSReader", return_value=reader), patch.object(auth_worker, "emit"), \
+                     patch.object(auth_worker.sys, "stdin", incoming), \
+                     patch.object(auth_worker.select, "select", return_value=(ready, [], [])), \
+                     patch.object(auth_worker.time, "monotonic", side_effect=[0, 119, 119.5, 120, 120, 120]):
+                    with self.assertRaises(auth_worker.CodeTimeout):
+                        auth_worker.obtain_code(Mock())
+
     def test_closed_input_cancels_the_pending_code(self):
         incoming = io.StringIO("")
         with patch.object(auth_worker, "SMSReader"), patch.object(auth_worker, "emit"), \
@@ -135,6 +155,14 @@ class ExistingSessionTests(unittest.TestCase):
             with self.assertRaisesRegex(ExistingSessionError, "confirmation expired"):
                 auth_worker.confirm_replacement()
         self.assertIn("Replace Other Session", emit.call_args.args[0]["message"])
+
+    def test_confirmation_that_finishes_reading_at_expiry_is_not_accepted(self):
+        incoming = io.StringIO('{"replace":true}\n')
+        with patch.object(auth_worker.sys, "stdin", incoming), patch.object(auth_worker, "emit"), \
+             patch.object(auth_worker.select, "select", return_value=([incoming], [], [])), \
+             patch.object(auth_worker.time, "monotonic", side_effect=[0, 119, 119.5, 120, 120]):
+            with self.assertRaisesRegex(ExistingSessionError, "not replaced"):
+                auth_worker.confirm_replacement()
 
     def test_only_an_explicit_boolean_confirmation_is_accepted(self):
         for message in ['{"replace":false}', '{"replace":1}', '{"replace":"true"}',

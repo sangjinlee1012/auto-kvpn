@@ -41,14 +41,17 @@ def obtain_code(send):
     send("sms")
     emit(code_event(problem))
     deadline = time.monotonic() + CODE_WAIT_SECONDS
-    while time.monotonic() < deadline:
-        ready, _, _ = select.select([sys.stdin], [], [], 2)
+    while (remaining := deadline - time.monotonic()) > 0:
+        ready, _, _ = select.select([sys.stdin], [], [], min(2, remaining))
+        if time.monotonic() >= deadline:
+            break
         if ready:
             line = sys.stdin.readline(1024)
             if not line:
                 raise GatewayError("Sign-in cancelled.")
             value = json.loads(line).get("code", "")
-            if isinstance(value, str) and len(value) == 6 and value.isascii() and value.isdigit():
+            if (isinstance(value, str) and len(value) == 6 and value.isascii() and value.isdigit()
+                    and time.monotonic() < deadline):
                 return value
         if sender is None and problem is not None and problem.reason in RECOVERABLE:
             # The person may fix the cause while the code is pending, for example by turning on
@@ -65,7 +68,7 @@ def obtain_code(send):
         if sender is not None:
             try:
                 code = reader.fresh_code(sender, mark)
-                if code:
+                if code and time.monotonic() < deadline:
                     return code
             except SMSError as error:
                 sender = None
@@ -79,8 +82,10 @@ class CodeTimeout(GatewayError):
 
     def __init__(self, problem):
         message = "SMS verification timed out after two minutes. This sign-in has ended."
-        if problem is not None and problem.reason in RECOVERABLE:
-            message += " " + str(problem)
+        if problem is not None and problem.reason == "permission":
+            message += " For automatic SMS entry, allow Auto KVPN in Full Disk Access."
+        elif problem is not None and problem.reason == "no-messages":
+            message += " For automatic SMS entry, enable Text Message Forwarding to this Mac."
         message += " Choose Retry Now to request a new code, or Disconnect to stop."
         super().__init__(message)
         self.reason = problem.reason if problem is not None else None
@@ -103,14 +108,17 @@ def confirm_replacement():
           "message": "SMS verification succeeded, but another KVPN session is active. "
                      "Choose Replace Other Session to disconnect it and finish connecting here, "
                      "or Disconnect to leave it alone. No new SMS is needed."})
-    while time.monotonic() < deadline:
-        ready, _, _ = select.select([sys.stdin], [], [], min(2, max(0, deadline - time.monotonic())))
+    while (remaining := deadline - time.monotonic()) > 0:
+        ready, _, _ = select.select([sys.stdin], [], [], min(2, remaining))
+        if time.monotonic() >= deadline:
+            break
         if ready:
             line = sys.stdin.readline(1024)
             if not line:
                 raise ExistingSessionError("Sign-in cancelled. The other session was not replaced.")
             value = json.loads(line)
-            if isinstance(value, dict) and set(value) == {"replace"} and value["replace"] is True:
+            if (isinstance(value, dict) and set(value) == {"replace"} and value["replace"] is True
+                    and time.monotonic() < deadline):
                 return True
     raise ExistingSessionError("Session confirmation expired. The other session was not replaced. "
                                "Choose Retry Now for a new sign-in, or Disconnect to stop.")

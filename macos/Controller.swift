@@ -42,8 +42,9 @@ final class Controller {
     private(set) var disconnectConfirmed = false
     private(set) var tunnel: [String: Any] = [:]
     private(set) var statistics = Statistics()
-    /// A verification code is pending and must be typed by hand.
-    private(set) var awaitingCode = false
+    /// Identifies the current manual code prompt, including through updates to its guidance.
+    private(set) var codePrompt: UUID?
+    var awaitingCode: Bool { codePrompt != nil }
     /// The current verified sign-in is waiting for replacement consent until this deadline.
     private(set) var confirmationExpiresAt: Date?
     private var authenticationExpiresAt: Date?
@@ -249,7 +250,8 @@ final class Controller {
     /// Continue this verified attempt. Consent is never carried into a later sign-in.
     func replaceOtherSession() {
         guard settings.desired, authenticating, finding?.fix == .replaceSession,
-              let expiry = confirmationExpiresAt, expiry > now() else { return }
+              let expiry = confirmationExpiresAt else { return }
+        guard expiry > now() else { expireReplacement(); return }
         do {
             try authentication.confirmReplacement()
             confirmationExpiresAt = nil
@@ -302,9 +304,21 @@ final class Controller {
         }
     }
 
-    func submitCode(_ code: String) throws {
-        try authentication.submit(code: code)
+    func submitCode(_ code: String, for prompt: UUID) throws {
+        guard codePrompt == prompt else { throw KVPNError.message("This verification prompt has ended.") }
+        guard code.utf8.count == 6, code.utf8.allSatisfy({ (48...57).contains($0) }) else {
+            throw KVPNError.message("Enter the six digits from the current KAIST text.")
+        }
+        do { try authentication.submit(code: code) }
+        catch {
+            invalidateWork()
+            let sentence = "This sign-in can no longer accept a code. Choose Retry Now to request a new code."
+            pauseAuthentication(Finding(link: .signIn, sentence: sentence))
+            throw KVPNError.message(sentence)
+        }
+        codePrompt = nil
         statistics.noteIntervention()
+        show(.connecting, "Verifying the SMS code.")
     }
 
     /// A person-requested comparison adds two small DNS requests, never a throughput test or a sign-in.
@@ -582,8 +596,9 @@ final class Controller {
             deadline?.invalidate()
             if observesSystem { deadline = Self.scheduleTimer(interval: 300, repeats: false) { [weak self] _ in
                 guard let self else { return }
+                if self.confirmationExpiresAt != nil { self.expireReplacement(); return }
                 self.invalidateWork()
-                let sentence = "Sign-in took more than five minutes. Choose Retry Now when the KAIST sign-in service works."
+                let sentence = "Sign-in timed out after five minutes. Choose Retry Now to start a new sign-in."
                 self.pauseAuthentication(Finding(link: .signIn, sentence: sentence))
             } }
         } catch {
@@ -600,17 +615,17 @@ final class Controller {
         case "code":
             smsRequested = true
             if value["automatic"] as? Bool == true {
-                awaitingCode = false
+                codePrompt = nil
                 show(.connecting, "Waiting for the SMS code. It is read from Messages as soon as it arrives.")
             } else {
-                awaitingCode = true
+                if codePrompt == nil { codePrompt = UUID() }
                 let sentence = value["message"] as? String ?? "Enter the SMS code sent to your phone."
                 show(.actionRequired, sentence, Finding(link: .signIn, sentence: sentence,
                                                   fix: Fix(smsReason: value["reason"] as? String) ?? .enterCode))
             }
         case "replacement":
             guard authenticating, let expiry = value["expires_at"] as? Double else { return }
-            awaitingCode = false
+            codePrompt = nil
             confirmationExpiresAt = min(Date(timeIntervalSince1970: expiry), authenticationExpiresAt ?? now().addingTimeInterval(120))
             let sentence = value["message"] as? String ?? "Another session is active. Choose Replace Other Session to finish this sign-in, or Disconnect to leave it alone."
             show(.actionRequired, sentence, Finding(link: .signIn, sentence: sentence, fix: .replaceSession))
@@ -618,7 +633,7 @@ final class Controller {
             deadline?.invalidate()
             confirmationExpiresAt = nil
             authenticationExpiresAt = nil
-            awaitingCode = false
+            codePrompt = nil
             guard let cookie = value["cookie"] as? String, validCookie(cookie),
                   let lifetime = value["lifetime"] as? Double else { return }
             authenticating = false
@@ -637,7 +652,7 @@ final class Controller {
             confirmationExpiresAt = nil
             authenticationExpiresAt = nil
             authenticating = false
-            awaitingCode = false
+            codePrompt = nil
             let sentence = value["message"] as? String ?? "Sign-in failed."
             let kind = value["kind"] as? String
             if kind == "network" && !smsRequested {
@@ -659,7 +674,7 @@ final class Controller {
                 confirmationExpiresAt = nil
                 authenticationExpiresAt = nil
                 authenticating = false
-                awaitingCode = false
+                codePrompt = nil
                 let sentence = "Sign-in ended without a session. Choose Retry Now."
                 pauseAuthentication(Finding(link: .signIn, sentence: sentence))
             }
@@ -673,6 +688,13 @@ final class Controller {
         retry?.invalidate()
         nextAttempt = nil
         show(.actionRequired, failure.sentence, failure)
+    }
+
+    /// No confirmation was accepted, so the other session was left alone.
+    private func expireReplacement() {
+        invalidateWork()
+        let sentence = "Session confirmation expired. The other session was not replaced. Choose Retry Now for a new sign-in, or Disconnect to stop."
+        pauseAuthentication(Finding(link: .signIn, sentence: sentence))
     }
 
     /// Cancels work tied to an old request, account or network. Helper effects already queued are
@@ -692,7 +714,7 @@ final class Controller {
         authenticating = false
         confirmationExpiresAt = nil
         authenticationExpiresAt = nil
-        awaitingCode = false
+        codePrompt = nil
         deadline?.invalidate()
         stopProbes()
     }

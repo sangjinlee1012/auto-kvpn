@@ -16,7 +16,8 @@ struct StatusSnapshot {
     var capturedAt = Date()
     var setup: String?
     var finding: Finding?
-    var awaitingCode = false
+    var codePrompt: UUID?
+    var awaitingCode: Bool { codePrompt != nil }
     var confirmationExpiresAt: Date?
     var retryAt: Date?
     var retryAvailable = false
@@ -46,7 +47,7 @@ extension StatusSnapshot {
             traffic = Statistics.traffic(interface: interface)
         }
         finding = controller.finding
-        awaitingCode = controller.awaitingCode
+        codePrompt = controller.codePrompt
         confirmationExpiresAt = controller.confirmationExpiresAt
         retryAt = controller.connection == .waiting ? controller.nextAttempt : nil
         retryAvailable = controller.retryAvailable
@@ -163,7 +164,7 @@ struct StatusCard: View {
                     }
                     if let expiry = snapshot.confirmationExpiresAt {
                         Text(expiry > snapshot.capturedAt
-                             ? "Confirm within \(ReadingFormat.duration(expiry.timeIntervalSince(snapshot.capturedAt)))"
+                             ? "Confirm within \(ReadingFormat.countdown(expiry.timeIntervalSince(snapshot.capturedAt)))"
                              : "Confirmation expired. Closing this sign-in…")
                             .font(.callout.monospacedDigit()).fontWeight(.medium)
                     }

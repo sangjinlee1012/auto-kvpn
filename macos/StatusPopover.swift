@@ -149,10 +149,13 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     func activate(_ command: StatusCommand, from shown: StatusSnapshot) {
         let current = readSnapshot()
         let sameContext = shown.actionGeneration == current.actionGeneration
+        let sameCodePrompt = current.codePrompt != nil && shown.codePrompt == current.codePrompt
         let allowed: Bool
         switch command {
-        case .fix(let fix): allowed = sameContext && shown.finding == current.finding && current.finding?.fix == fix
-        case .enterCode: allowed = sameContext && current.awaitingCode
+        case .fix(let fix):
+            allowed = sameContext && shown.finding == current.finding && current.finding?.fix == fix
+                && (fix != .enterCode || sameCodePrompt)
+        case .enterCode: allowed = sameContext && sameCodePrompt
         case .retry: allowed = sameContext && current.retryAvailable
         default: allowed = true
         }

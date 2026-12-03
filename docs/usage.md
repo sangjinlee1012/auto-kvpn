@@ -32,13 +32,13 @@ The path lists the links that work and the first known failure: **Network › In
 | Network sign-in or DNS settings needed | Use the offered network action. | The next path check detects recovery. No VPN code is requested before the path works. |
 | Waiting for an automatic SMS code | Wait for Messages forwarding. No manual step is needed yet. | The pending attempt reads a fresh code for up to two minutes. |
 | Messages permission or forwarding missing | Use the named settings action. You can enter the current code manually while the attempt remains open. | Restored Messages access can be detected without requesting another SMS. |
-| SMS verification timed out | Fix any named permission problem, then choose **Retry Now**. | The ended attempt cannot accept an old code. A new attempt requests a new code. |
+| SMS verification timed out | Fix any named permission problem, then choose **Retry Now**. | The code dialog closes and the status panel shows the next action. A new attempt requests a new code. |
 | Another KVPN session is active | Choose **Replace Other Session** only if that session may be disconnected. Otherwise choose **Disconnect**. | The same verified sign-in continues. No second SMS or sign-in attempt is needed. |
 | Session confirmation expired | Choose **Retry Now** for a new attempt, or **Disconnect**. | The other session was left alone. Replacement will require consent again. |
 | Sign-in failed or was interrupted after an SMS request | Choose **Retry Now** when ready. | Automatic sign-in pauses to prevent repeated code requests. Retry is available immediately. |
 | Account, installation or unexpected error | Follow the named action. For a repeated unexpected error, inspect **Settings → Activity → Recent Diagnostic Messages** and report it. | Account errors pause automatic sign-in. Retry is available immediately after the attempt ends. |
 
-**Replace Other Session** confirms only the pending gateway exchange. It may end a connection on another device. Confirmation is available for up to two minutes, within the five-minute limit for the whole sign-in. Disconnect, account changes, sleep, a network change or an app restart cancels it. A saved expiry time never establishes session ownership. Commands and notification clicks cannot authorize replacement.
+**Replace Other Session** confirms only the pending gateway exchange. It may end a connection on another device. Confirmation is available for up to two minutes, within the five-minute limit for the whole sign-in. The panel shows minutes and seconds remaining. If the deadline passes, the other session stays active. Choose **Retry Now** for a fresh sign-in, which can request a new SMS and may ask for replacement again. Disconnect, account changes, sleep, a network change or an app restart cancels it. A saved expiry time never establishes session ownership. Commands and notification clicks cannot authorize replacement.
 
 There is no hourly sign-in quota. Network and tunnel recovery remain automatic, with retry backoff capped at 30 seconds. Once an SMS request has begun, a failed or interrupted sign-in pauses to avoid repeating codes. **Retry Now** starts a new attempt immediately. This pause survives network changes and sleep while the app is running. Explicit Connect, account changes or restarting the app can also start a new attempt. Successful session renewal remains automatic. KAIST can still reject or limit requests independently.
 
@@ -169,4 +169,4 @@ When reporting a problem, include the app/helper/runtime versions, macOS version
 - The app starts after login. It cannot renew while the Mac is asleep or logged out, without internet, or when authentication requires user action.
 - Automatic SMS depends on iPhone forwarding, macOS permissions and recognizing the sender. KAIST can change its sign-in pages and break this unofficial client.
 - The copied OpenConnect `nc` protocol is experimental. The transport uses deprecated macOS `sandbox-exec`. Future OS compatibility is not guaranteed.
-- Version 0.3.6 is a candidate. Offline checks do not establish real ten-hour renewal or every physical network transition.
+- Version 0.3.7 is a candidate. Offline checks do not establish real ten-hour renewal or every physical network transition.

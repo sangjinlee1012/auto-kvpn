@@ -175,8 +175,8 @@ final class Authentication: AuthenticationSession {
     }
 
     func submit(code: String) throws {
-        guard code.count == 6, code.utf8.allSatisfy({ (48...57).contains($0) }), let input else {
-            throw KVPNError.message("Enter the current six-digit verification code.")
+        guard let input, process?.isRunning == true else {
+            throw KVPNError.message("The pending sign-in has ended.")
         }
         var data = try JSONSerialization.data(withJSONObject: ["code": code])
         data.append(10)
