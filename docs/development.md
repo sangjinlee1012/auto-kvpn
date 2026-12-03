@@ -21,6 +21,8 @@ The failure model follows Apple's launchd and network guidance, OpenConnect's tr
 | Failure | Required behavior | Verification |
 | --- | --- | --- |
 | App opened twice or Connect repeated | One app owner, one sign-in and one transport. Preserve the current healthy connection. | Controller/helper tests. Actual simultaneous app launch remains a live check. |
+| Menu held open, background status changes or long messages | Keep a stable hosting view and item ownership. Refresh only on opening or explicit action. Controller timers continue during tracking. | Native menu/timer tests and in-app interaction review. |
+| History period changes or unavailable direct route | Filter timelines and summaries consistently. Preserve unknown gaps and failed samples. Never infer VPN overhead from different endpoints. | Statistics, controller and paired-probe tests. |
 | Sleep, cable removal or changing networks | Discard stale replies, reuse a valid session, retry with capped delay. Explicit Stop stays stopped. | Controller tests plus physical transitions below. |
 | No DNS, captive portal, unreachable gateway or silent tunnel | Name the failed link. Do not request SMS for a known broken physical path. Confirm tunnel health separately. | Path/controller tests plus live DNS and portal checks. |
 | Expired session, wrong password, missing/stale SMS or another session | Fresh sign-in only when needed, three-per-hour limit, no silent session replacement, actionable manual recovery. | Gateway, SMS and controller tests. Real expiry remains a live check. |
@@ -70,7 +72,7 @@ Use the current installed build and record actual results:
 4. Disconnect and reconnect physical internet, switch Wi-Fi and Ethernet, move the dock to another port, close the lid for two minutes and for an hour, and try a captive network if one is available. Check the named link, recovery without a new SMS code where the session is still valid, bounded retries, explicit Stop and absence of overlapping sign-ins.
 5. Open the app repeatedly and send concurrent Connect requests. Confirm one app, one transport and no extra SMS. Kill the app and the helper separately, and quit the app from System Settings' Quit & Reopen. Confirm launchd recovery, adoption of the running tunnel, route cleanup, no unwanted new connection after Stop and no orphan transport process.
 6. Exercise real session expiry. A simulated timer check does not establish that KAIST accepts ten-hour renewal.
-7. Review every state of the menu and Settings, including long setup failures, notification refusal and replacement consent. Measure idle CPU and memory over a stated observation interval. Verify an upgrade over a running connection, retained Stop intent, failed-upgrade recovery, Repair Installation and both removal paths. Confirm helper/app versions and saved permissions afterwards.
+7. Review every state of the menu and Settings, including long setup failures, notification refusal and replacement consent. Hold the menu open through a controller change, then use Update Info without reopening. Exercise all four history periods, disclosures, scrolling and reopening at the top. Compare Routes must show a matched result or an explicit unavailable result. Measure idle CPU and memory over a stated observation interval. Verify an upgrade over a running connection, retained Stop intent, failed-upgrade recovery, Repair Installation and both removal paths. Confirm helper/app versions and saved permissions afterwards.
 
 Do not describe those live checks as passed based on an offline build or test suite. Version 1.0.0 is released only after this qualification.
 
@@ -78,6 +80,8 @@ Do not describe those live checks as passed based on an offline build or test su
 
 - [OpenConnect manual](https://www.infradead.org/openconnect/manual.html): transport, signals and reconnect options.
 - [OpenConnect network script](https://www.infradead.org/openconnect/vpnc-script.html): separation of transport and routing/DNS configuration.
+- [Apple menu delegate lifecycle](https://developer.apple.com/documentation/appkit/nsmenudelegate/menuwillopen(_:)) and [custom menu views](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/MenuList/Articles/ViewsInMenuItems.html): prepare content before tracking and keep a visible custom view's size fixed.
+- [Apple timers](https://developer.apple.com/documentation/foundation/timer): run-loop modes determine when timers execute.
 - [Apple launchd jobs](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html): background service lifecycle.
 - [Apple network reachability guidance](https://developer.apple.com/documentation/systemconfiguration/scnetworkreachability-g7d): network observations and actual connection attempts.
 - [Apple Keychain access controls](https://developer.apple.com/documentation/security/access-control-lists): locked or denied access does not establish that an item is absent.

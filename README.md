@@ -4,7 +4,7 @@
 
 Auto KVPN is a small macOS menu bar app for KAIST KVPN. Choose **Connect** once. It keeps trying to restore and renew the connection until you choose **Disconnect**. It uses OpenConnect and KAIST's web sign-in, and can read verification codes from Messages.
 
-**0.3.1 is an installation candidate, not a fully qualified stable release.** Live sleep/network-movement checks and an observed ten-hour renewal are required before 1.0.0. See the [changelog](CHANGELOG.md) and [releases](https://github.com/sangjinlee1012/auto-kvpn/releases). The project is independent of KAIST and is not the official KVPN client.
+**0.3.2 is an installation candidate, not a fully qualified stable release.** Live sleep/network-movement checks and an observed ten-hour renewal are required before 1.0.0. See the [changelog](CHANGELOG.md) and [releases](https://github.com/sangjinlee1012/auto-kvpn/releases). The project is independent of KAIST and is not the official KVPN client.
 
 ## Start here
 
@@ -22,11 +22,11 @@ Installation builds and signs the app locally. It needs Apple's Swift Command Li
 
 ## What to expect
 
-- A shield icon shows **Off**, **Connecting**, **Waiting**, **Needs you** or **Connected**. The menu explains failures and offers the relevant action.
+- A shield icon shows **Off**, **Connecting**, **Waiting**, **Action required** or **Connected**. The menu explains failures and offers the relevant action.
 - Every connection renews automatically. Recovery reuses a valid session before requesting a fresh SMS code. Retry delays are capped, and fresh sign-ins are limited to three per hour.
 - The KAIST password lives in your login Keychain. Auto KVPN never receives or stores your Mac administrator password. Automatic SMS requires Text Message Forwarding and Full Disk Access.
 - The helper changes connection-owned routes and temporary DNS. It never rewrites saved Wi-Fi or Ethernet DNS. The gateway decides split versus full routing.
-- The menu shows delay samples, tunnel byte counters and interruption counts. It does not capture traffic or send telemetry.
+- The menu shows renewal progress and connection history across 15 minutes, 1 hour, 6 hours or 24 hours. Performance details include an optional comparison of VPN and direct route delay. It does not capture traffic or send telemetry.
 - After initial setup, agents running as your Mac user use the same installed controller through the `auto-kvpn` command.
 
 A healthy icon confirms a configured tunnel and a successful KAIST DNS check. It does not prove that your particular SSH host is reachable. Sleep, network changes and upgrades can interrupt application connections. Read the [limits](docs/usage.md#limits) before relying on unattended access.

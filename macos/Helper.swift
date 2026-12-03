@@ -11,6 +11,7 @@ final class Helper {
     private var stoppingProcess: Process?
     private var cookie: String?
     private var expires = Date.distantPast
+    private var sessionStarted = Date.distantPast
     private var phase = "stopped"
     private var message = "Disconnected."
     private var networkError: String?
@@ -44,7 +45,8 @@ final class Helper {
                       (1...36_000).contains(lifetime) else { throw KVPNError.message("Invalid session.") }
                 guard process == nil else { return status() }
                 cookie = supplied
-                expires = Date().addingTimeInterval(lifetime)
+                sessionStarted = Date()
+                expires = sessionStarted.addingTimeInterval(lifetime)
                 try start()
             case "resume":
                 guard body.count == 1 else { throw KVPNError.message("Unexpected request fields.") }
@@ -123,6 +125,7 @@ final class Helper {
         ["protocol": helperProtocolVersion, "version": applicationVersion, "runtime": installedRuntimeVersion,
          "phase": phase, "message": message, "network_error": networkError ?? network.cleanupIssue ?? "", "running": process?.isRunning ?? false,
          "session_available": cookie != nil && expires > Date(), "expires_at": expires.timeIntervalSince1970,
+         "session_started_at": cookie == nil ? 0.0 : sessionStarted.timeIntervalSince1970,
          "interface": network.device ?? "", "address": network.address ?? "",
          "dns": network.applied?.dns ?? [], "routes": network.applied.map { $0.full ? "full" : "split" } ?? "",
          "started_at": started.timeIntervalSince1970]

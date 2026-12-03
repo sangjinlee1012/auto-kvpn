@@ -35,7 +35,7 @@ struct NotificationPolicy {
             if findingSince?.key != key { findingSince = (key, now) }
             if troubleSince == nil { troubleSince = now }
             guard let since = findingSince?.time, now.timeIntervalSince(since) >= delay else { return nil }
-            let title = connection == .needsYou ? "Auto KVPN needs you" : "KVPN is not connected"
+            let title = connection == .actionRequired ? "Auto KVPN: action required" : "KVPN is not connected"
             return Alert(key: key, title: title, body: finding.sentence)
         }
         findingSince = nil

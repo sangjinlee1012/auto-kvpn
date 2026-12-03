@@ -1,9 +1,26 @@
-// Which link of the path is named, and what the statistics count. Pure checks, no probes run.
+// Which link of the path is named and which DNS replies establish reachability. No probes run.
 import Foundation
 import Testing
 @testable import KVPNCore
 
 struct PathTests {
+    @Test func routeComparisonUsesTheSameEndpointAndKeepsARestrictedPathUnavailable() {
+        let pair = Probe.compareRoutes(server: "192.0.2.53", tunnel: "utun7", physical: "lo0") { server, interface, timeout in
+            #expect(server == "192.0.2.53")
+            #expect(timeout == 3)
+            if interface == "utun7" { return 25 }
+            #expect(interface == "lo0")
+            return nil
+        }
+        #expect(pair.viaVPN == 25)
+        #expect(pair.direct == nil)
+        let invalid = Probe.compareRoutes(server: "192.0.2.53", tunnel: "en0", physical: "lo0") { _, _, _ in
+            Issue.record("An invalid route must not be measured")
+            return 1
+        }
+        #expect(invalid.viaVPN == nil && invalid.direct == nil)
+    }
+
     @Test func dnsHealthRequiresAnAnswerToTheActualQuestion() {
         // kaist.ac.kr A IN with one IPv4 answer, encoded independently of the probe.
         let query: [UInt8] = [0x12, 0x34, 0x01, 0, 0, 1, 0, 0, 0, 0, 0, 0,
@@ -50,45 +67,4 @@ struct PathTests {
         #expect(PathReport(network: dock).finding?.sentence.contains("Its saved settings are on") == true)
     }
 
-    @Test func aLostTunnelThatComesBackIsOneInterruptionAndSleepIsNotAGap() {
-        var statistics = Statistics()
-        statistics.update(connected: false, requested: true, awake: true, at: time)
-        statistics.update(connected: true, requested: true, awake: true, at: time.addingTimeInterval(20))
-        #expect(statistics.interruptionsToday == 0)
-        statistics.update(connected: false, requested: true, awake: true, at: time.addingTimeInterval(100))
-        statistics.update(connected: true, requested: true, awake: true, at: time.addingTimeInterval(130))
-        #expect(statistics.interruptionsToday == 1)
-        #expect(statistics.longestGapToday == 30)
-        // An hour asleep, then twenty seconds to reconnect after wake.
-        statistics.update(connected: false, requested: true, awake: false, at: time.addingTimeInterval(200))
-        statistics.update(connected: false, requested: true, awake: true, at: time.addingTimeInterval(3800))
-        statistics.update(connected: true, requested: true, awake: true, at: time.addingTimeInterval(3820))
-        #expect(statistics.interruptionsToday == 2)
-        #expect(statistics.longestGapToday == 30)
-    }
-
-    @Test func delaySamplesKeepTheLastHour() {
-        var statistics = Statistics()
-        for minute in 0..<90 { statistics.recordKAIST(Double(minute), at: time.addingTimeInterval(Double(minute) * 60)) }
-        #expect(statistics.kaist.count == Statistics.sampleLimit)
-        #expect(statistics.kaist.first?.milliseconds == 30)
-    }
-
-    @Test func oldDelaySamplesExpireAfterALongSleep() {
-        var statistics = Statistics()
-        statistics.recordKAIST(12, at: time)
-        statistics.recordKAIST(15, at: time.addingTimeInterval(7200))
-        #expect(statistics.kaist.count == 1)
-        #expect(statistics.kaist.first?.milliseconds == 15)
-    }
-
-    @Test func aGapAcrossMidnightCountsOnlyTodaysDuration() {
-        let midnight = Calendar.current.startOfDay(for: time)
-        var statistics = Statistics()
-        statistics.update(connected: true, requested: true, awake: true, at: midnight.addingTimeInterval(-120))
-        statistics.update(connected: false, requested: true, awake: true, at: midnight.addingTimeInterval(-60))
-        statistics.update(connected: true, requested: true, awake: true, at: midnight.addingTimeInterval(20))
-        #expect(statistics.interruptionsToday == 1)
-        #expect(statistics.longestGapToday == 20)
-    }
 }

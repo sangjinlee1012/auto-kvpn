@@ -25,12 +25,14 @@ If Command Line Tools are already installed, macOS says so. Then clone this repo
 ```sh
 git clone https://github.com/sangjinlee1012/auto-kvpn.git
 cd auto-kvpn
-git switch --detach v0.3.1
+git switch --detach v0.3.2
 ./scripts/test.sh
 ./scripts/install.sh
 ```
 
 Run the installer as your normal Mac user, without putting `sudo` before it. It builds the checked-out source, checks the packaged runtime, then asks `sudo` to install the helper. Terminal shows no characters while you type the administrator password. The app never receives that password.
+
+The installer groups progress into four numbered stages: signing identity, build and checks, installation, and startup. A failed stage shows its last diagnostic output and the log path. Color is optional and disabled for redirected output, `NO_COLOR`, or a `dumb` terminal. Each run replaces `build/install.log`.
 
 On the first build, macOS may separately ask whether `codesign` may use **Auto KVPN Local Signing**. Enter your login password in that macOS dialog and choose **Always Allow** if you want unattended future builds. The installer creates this local signing identity in the login Keychain. It needs no Apple Developer Program membership. Preserve this identity for subsequent builds on this Mac. The app is not notarized for general distribution.
 
@@ -44,11 +46,11 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ## Upgrade
 
-Read the candidate's release notes first. In your existing clone, fetch and select the new tag. For 0.3.1:
+Read the candidate's release notes first. In your existing clone, fetch and select the new tag. For 0.3.2:
 
 ```sh
 git fetch origin --tags
-git switch --detach v0.3.1
+git switch --detach v0.3.2
 ./scripts/test.sh
 ./scripts/install.sh
 ```

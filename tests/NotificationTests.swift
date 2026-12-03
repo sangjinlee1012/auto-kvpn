@@ -9,11 +9,11 @@ struct NotificationTests {
     let noInternet = Finding(link: .internet, sentence: "Wi-Fi has no internet.", fix: .networkSettings, waiting: true, notifyAfter: 60)
     let offline = Finding(link: .network, sentence: "No network.", waiting: true, notifyAfter: nil)
 
-    @Test func needsYouIsShownImmediately() {
+    @Test func actionRequiredIsShownImmediately() {
         var policy = NotificationPolicy()
-        let alert = policy.alert(connection: .needsYou, message: account.sentence, finding: account, requested: true, now: start)
+        let alert = policy.alert(connection: .actionRequired, message: account.sentence, finding: account, requested: true, now: start)
         #expect(alert?.body == "Save the KAIST password.")
-        #expect(alert?.title == "Auto KVPN needs you")
+        #expect(alert?.title == "Auto KVPN: action required")
     }
 
     @Test func aNetworkFindingWaitsForItsDelay() {
@@ -47,6 +47,6 @@ struct NotificationTests {
         _ = policy.alert(connection: .connecting, message: "", finding: nil, requested: true, now: start)
         _ = policy.alert(connection: .connected, message: "", finding: nil, requested: true, now: start)
         #expect(policy.troubleSince == nil)
-        #expect(policy.alert(connection: .needsYou, message: "", finding: account, requested: false, now: start) == nil)
+        #expect(policy.alert(connection: .actionRequired, message: "", finding: account, requested: false, now: start) == nil)
     }
 }

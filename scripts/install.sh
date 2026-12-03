@@ -1,82 +1,93 @@
 #!/bin/bash
-# Build, install and start Auto KVPN for this user. Also upgrades an installed copy: a requested connection
-# stays requested and comes back by itself after the new helper starts.
-set -euo pipefail
-cd "$(dirname "$0")/.."
-[[ $EUID != 0 ]] || { echo 'Run this installer as your normal Mac user, without sudo.' >&2; exit 1; }
-version=$(cat VERSION)
-log="$PWD/build/install.log"
-mkdir -p build
-: > "$log"
-cat <<TEXT
-Auto KVPN $version installer
+# Build, install and start Auto KVPN. Functions may be sourced for isolated output checks.
 
-This builds Auto KVPN on this Mac, installs it and starts it. It takes about a minute.
-Your Mac may ask for your Mac login password, and for nothing else:
-  - In a macOS window, if codesign asks to use the key "Auto KVPN Local Signing".
-    Enter your login password and choose Always Allow. This happens once per Mac.
-  - Here in Terminal, after "Password:", for sudo. Nothing is shown while you type.
-    It installs the system helper that starts and stops the VPN tunnel.
-Auto KVPN itself never sees or keeps this password.
+# Color is only an aid to text. Logs, redirected streams, NO_COLOR and dumb terminals remain plain.
+terminal_line() {
+    local descriptor=$1
+    local color=$2
+    local message=$3
+    if [[ -t $descriptor && -z ${NO_COLOR+x} && ${TERM:-dumb} != dumb ]]; then
+        printf '\033[%sm%s\033[0m\n' "$color" "$message" >&"$descriptor"
+    else
+        printf '%s\n' "$message" >&"$descriptor"
+    fi
+}
 
-TEXT
-# Runs one step with its output in the log. On failure, shows the end of the log.
-step() {
-    local title=$1
-    shift
-    printf '%s... ' "$title"
-    if "$@" >>"$log" 2>&1; then echo done; return; fi
-    printf 'failed.\n\nThe last lines of %s:\n' "$log" >&2
+# Preserve command output in the log and make the failing stage and its diagnostic visible.
+run_step() {
+    if "$@" >>"$log" 2>&1; then
+        terminal_line 1 32 '      Done'
+        return
+    fi
+    terminal_line 2 31 '      Failed'
+    printf '\nLast output from %s:\n' "$log" >&2
     tail -n 25 "$log" >&2
     exit 1
 }
-step "1/4 Preparing the signing certificate" ./scripts/create-signing-certificate.sh
-# Always build, so the installed app is the checked-out version signed with that identity.
-step "2/4 Building and testing (a codesign window may appear)" ./scripts/build.sh
-# Two VPN clients would fight over routes and DNS. Auto KVPN's own OpenConnect is replaced below.
-if ps -axo comm= | grep -E '(^|/)openconnect$' | grep -vqx /Library/PrivilegedHelperTools/local.auto-kvpn/runtime/openconnect; then
-    echo 'Another OpenConnect is running, for example the old terminal tool. Stop it, then run this again.' >&2
-    exit 1
-fi
-echo "3/4 Installing the system helper. sudo asks for your Mac password:"
-# Ask first, so a refused password leaves the installed version running and unchanged.
-sudo -v -p "Password: " || { echo 'Nothing was changed.' >&2; exit 1; }
-uid=$(id -u)
-launch_agent="$HOME/Library/LaunchAgents/local.auto-kvpn.app.plist"
-app_was_loaded=0
-launchctl print "gui/$uid/local.auto-kvpn.app" >/dev/null 2>&1 && app_was_loaded=1
-restore_app() {
-    local result=$?
-    trap - EXIT
-    if [[ $result != 0 && $app_was_loaded == 1 && -f $launch_agent ]]; then
-        launchctl bootstrap "gui/$uid" "$launch_agent" 2>/dev/null || true
-        echo 'The installer tried to restart the installed app. Read the failure above before reconnecting.' >&2
+
+main() {
+    set -euo pipefail
+    cd "$(dirname "${BASH_SOURCE[0]}")/.."
+    [[ $EUID != 0 ]] || { echo 'Run this installer as your normal Mac user, without sudo.' >&2; exit 1; }
+    version=$(cat VERSION)
+    log="$PWD/build/install.log"
+    mkdir -p build
+    : > "$log"
+    terminal_line 1 1 "Auto KVPN $version — Install or upgrade"
+    printf 'Build output: %s\n' "$log"
+    printf '\n[1/4] Preparing signing certificate\n'
+    run_step ./scripts/create-signing-certificate.sh
+    printf '\n[2/4] Building and checking\n'
+    printf '      If macOS asks codesign to use “Auto KVPN Local Signing”,\n'
+    printf '      enter your login password in that dialog. Always Allow permits future builds.\n'
+    # Always build the selected source with the stable local identity.
+    run_step ./scripts/build.sh
+    # Two VPN clients would fight over routes and DNS. Auto KVPN's own OpenConnect is replaced below.
+    if ps -axo comm= | grep -E '(^|/)openconnect$' | grep -vqx /Library/PrivilegedHelperTools/local.auto-kvpn/runtime/openconnect; then
+        echo 'Another OpenConnect is running, for example the old terminal tool. Stop it, then run this again.' >&2
+        exit 1
     fi
-    exit "$result"
-}
-trap restore_app EXIT
-echo 'The VPN transport will restart. SSH sessions and transfers may be interrupted.'
-launchctl bootout "gui/$uid/local.auto-kvpn.app" 2>/dev/null || true
-# Bootstrapping a job that is still unloading fails, so wait until the old app is gone.
-for _ in {1..40}; do launchctl print "gui/$uid/local.auto-kvpn.app" >/dev/null 2>&1 || break; sleep 0.5; done
-if launchctl print "gui/$uid/local.auto-kvpn.app" >/dev/null 2>&1; then
-    echo 'The app is still unloading. Nothing was replaced. Try again after it stops.' >&2
-    exit 1
-fi
-# Also close a copy of an earlier version that was started outside launchd.
-pkill -u "$uid" -f '^/Applications/AutoKVPN.app/Contents/MacOS/AutoKVPN( |$)' 2>/dev/null || true
-for _ in {1..40}; do
-    pgrep -u "$uid" -f '^/Applications/AutoKVPN.app/Contents/MacOS/AutoKVPN( |$)' >/dev/null || break
-    sleep 0.5
-done
-if pgrep -u "$uid" -f '^/Applications/AutoKVPN.app/Contents/MacOS/AutoKVPN( |$)' >/dev/null; then
-    echo 'An older app copy is still closing. Nothing was replaced. Try again after it stops.' >&2
-    exit 1
-fi
-step "    Replacing the helper and the app" sudo /bin/bash "$PWD/scripts/install-system.sh" "$PWD/build" "$uid"
-printf '4/4 Starting Auto KVPN... '
-mkdir -p "$HOME/Library/LaunchAgents" "$HOME/.local/bin"
-cat > "$launch_agent" <<'PLIST'
+    printf '\n[3/4] Installing app and helper\n'
+    terminal_line 1 33 '      sudo may ask for your Mac administrator password.'
+    printf '      Nothing appears while you type. Auto KVPN never receives this password.\n'
+    # Ask first, so a refused password leaves the installed version running and unchanged.
+    sudo -v -p "Mac administrator password: " || { terminal_line 2 31 "      Installed copy was not replaced."; exit 1; }
+    uid=$(id -u)
+    launch_agent="$HOME/Library/LaunchAgents/local.auto-kvpn.app.plist"
+    app_was_loaded=0
+    launchctl print "gui/$uid/local.auto-kvpn.app" >/dev/null 2>&1 && app_was_loaded=1
+    restore_app() {
+        local result=$?
+        trap - EXIT
+        if [[ $result != 0 && $app_was_loaded == 1 && -f $launch_agent ]]; then
+            launchctl bootstrap "gui/$uid" "$launch_agent" 2>/dev/null || true
+            echo 'The installer tried to restart the installed app. Read the failure above before reconnecting.' >&2
+        fi
+        exit "$result"
+    }
+    trap restore_app EXIT
+    terminal_line 1 33 '      The VPN will restart. SSH sessions and transfers may be interrupted.'
+    launchctl bootout "gui/$uid/local.auto-kvpn.app" 2>/dev/null || true
+    # Bootstrapping a job that is still unloading fails, so wait until the old app is gone.
+    for _ in {1..40}; do launchctl print "gui/$uid/local.auto-kvpn.app" >/dev/null 2>&1 || break; sleep 0.5; done
+    if launchctl print "gui/$uid/local.auto-kvpn.app" >/dev/null 2>&1; then
+        echo 'The app is still unloading. Nothing was replaced. Try again after it stops.' >&2
+        exit 1
+    fi
+    # Also close a copy of an earlier version that was started outside launchd.
+    pkill -u "$uid" -f '^/Applications/AutoKVPN.app/Contents/MacOS/AutoKVPN( |$)' 2>/dev/null || true
+    for _ in {1..40}; do
+        pgrep -u "$uid" -f '^/Applications/AutoKVPN.app/Contents/MacOS/AutoKVPN( |$)' >/dev/null || break
+        sleep 0.5
+    done
+    if pgrep -u "$uid" -f '^/Applications/AutoKVPN.app/Contents/MacOS/AutoKVPN( |$)' >/dev/null; then
+        echo 'An older app copy is still closing. Nothing was replaced. Try again after it stops.' >&2
+        exit 1
+    fi
+    run_step sudo /bin/bash "$PWD/scripts/install-system.sh" "$PWD/build" "$uid"
+    printf '\n[4/4] Starting Auto KVPN\n'
+    mkdir -p "$HOME/Library/LaunchAgents" "$HOME/.local/bin"
+    cat > "$launch_agent" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -87,28 +98,31 @@ cat > "$launch_agent" <<'PLIST'
 <key>ThrottleInterval</key><integer>5</integer>
 </dict></plist>
 PLIST
-chmod 600 "$launch_agent"
-ln -sfn /Applications/AutoKVPN.app/Contents/MacOS/auto-kvpn "$HOME/.local/bin/auto-kvpn"
-launchctl bootstrap "gui/$uid" "$launch_agent"
-app_ready=0
-for _ in {1..20}; do
-    if /Applications/AutoKVPN.app/Contents/MacOS/auto-kvpn status --json 2>/dev/null |
-       python3 -I -c 'import json,sys; sys.exit(json.load(sys.stdin).get("version") != sys.argv[1])' "$version" 2>/dev/null; then
-        app_ready=1
-        break
+    chmod 600 "$launch_agent"
+    ln -sfn /Applications/AutoKVPN.app/Contents/MacOS/auto-kvpn "$HOME/.local/bin/auto-kvpn"
+    launchctl bootstrap "gui/$uid" "$launch_agent"
+    app_ready=0
+    for _ in {1..20}; do
+        if /Applications/AutoKVPN.app/Contents/MacOS/auto-kvpn status --json 2>/dev/null |
+           python3 -I -c 'import json,sys; sys.exit(json.load(sys.stdin).get("version") != sys.argv[1])' "$version" 2>/dev/null; then
+            app_ready=1
+            break
+        fi
+        sleep 0.5
+    done
+    if [[ $app_ready != 1 ]]; then
+        echo 'The files are installed, but the app did not answer. Open Auto KVPN and read its startup error, then rerun installation.' >&2
+        exit 1
     fi
-    sleep 0.5
-done
-if [[ $app_ready != 1 ]]; then
-    echo 'The files are installed, but the app did not answer. Open Auto KVPN and read its startup error, then rerun installation.' >&2
-    exit 1
-fi
-trap - EXIT
-echo done
-cat <<TEXT
+    trap - EXIT
+    terminal_line 1 32 '      Done'
+    printf '\n'
+    terminal_line 1 1 'Ready'
+    printf '  App:      /Applications/AutoKVPN.app\n'
+    printf '  Command:  ~/.local/bin/auto-kvpn\n'
+    printf '  Log:      %s\n\n' "$log"
+    printf 'Open the shield menu. Settings explains any remaining setup.\n'
+    printf 'Your previous Connect or Disconnect choice is preserved.\n'
+}
 
-Auto KVPN $version is installed and running. Its shield is in the menu bar.
-If anything is still missing, such as your KAIST account or permission to read SMS codes,
-its Settings window opens and shows what to do. Otherwise it reconnects by itself.
-The command auto-kvpn is in ~/.local/bin. The full build output is in $log.
-TEXT
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then main "$@"; fi

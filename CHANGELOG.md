@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.2 — 2026-12-04 (installation candidate)
+
+- Fixed blank menu content by keeping one native hosting view and preparing it before tracking. The menu is a timestamped snapshot with in-place Update Info, scrolling details and reopening at the top. The shield continues updating independently.
+- Controller timers now run during native menu tracking and modal dialogs, including retry and authentication deadlines.
+- Added connection history for 15 minutes, 1 hour, 6 hours or 24 hours, automatic recoveries, session renewals, recovery duration and session progress. Unknown history stays blank. Memory-only history resets on app restart.
+- Replaced the visible Needs you label with Action required. History uses Awaiting action. Notifications and setup guidance use the same meaning. The JSON connection value remains `needs-you`.
+- Separated Performance from connection reliability. Compare Routes measures matched DNS requests through KVPN and directly, only on request. Unavailable paths and faster VPN routes are reported honestly. Routine checks have response-delay interpretations and selected-period summaries. Human-readable units scale automatically.
+- Grouped installer output into four stages, with contextual password guidance, optional terminal color and visible diagnostics on failure. Installation still preserves account data and Connect/Disconnect intent.
+- Updated installation, usage, architecture and verification documentation, including interpretation limits and resource bounds.
+
+This candidate requires reinstallation of app and helper together. Offline and isolated native-menu checks do not establish real ten-hour renewal, physical sleep/network transitions or current-build privileged upgrade/removal behavior.
+
 ## 0.3.1 — 2026-12-04 (installation candidate)
 
 - Added explicit Replace Other Session for one fresh attempt. Automatic recovery never infers ownership from a saved expiry, and replacement honors the three-per-hour sign-in limit.

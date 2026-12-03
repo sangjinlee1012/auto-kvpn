@@ -333,6 +333,20 @@ enum Probe {
         return nil
     }
 
+    /// Compare the same DNS request and endpoint on two interfaces. This measures route difference,
+    /// not isolated encryption cost. Failure on either path leaves the comparison unavailable.
+    static func compareRoutes(server: String, tunnel: String, physical: String, timeout: TimeInterval = 3,
+                              measure: @escaping @Sendable (String, String, TimeInterval) -> Double? = { dnsRoundTrip(server: $0, interface: $1, timeout: $2) })
+        -> (viaVPN: Double?, direct: Double?) {
+        guard validIPv4(server), validTunnel(tunnel), !validTunnel(physical), if_nametoindex(physical) != 0 else { return (nil, nil) }
+        let readings = RouteMeasurements()
+        DispatchQueue.concurrentPerform(iterations: 2) { index in
+            let value = measure(server, index == 0 ? tunnel : physical, timeout)
+            readings.set(value, at: index)
+        }
+        return readings.pair
+    }
+
     private static func dnsRoundTrip(server: String, interface: String, timeout: TimeInterval) -> Double? {
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
@@ -422,4 +436,13 @@ enum Probe {
               setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &bound, socklen_t(MemoryLayout<timeval>.size)) == 0 else { return nil }
         return elapsed
     }
+}
+
+/// Only the two comparison workers write these slots. The lock also protects the final read.
+private final class RouteMeasurements: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [Double?] = [nil, nil]
+
+    func set(_ value: Double?, at index: Int) { lock.withLock { values[index] = value } }
+    var pair: (Double?, Double?) { lock.withLock { (values[0], values[1]) } }
 }

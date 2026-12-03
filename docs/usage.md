@@ -20,14 +20,60 @@ Choose **Connect**. Automatic reading also requires identifying KAIST's sender f
 | Filled with a lock | Connected | The tunnel is configured and the latest KAIST DNS check through it succeeded. |
 | Half filled | Connecting | Checking the path, signing in, waiting for an automatic code, starting or checking the tunnel. |
 | Crossed out | Waiting | A path check failed or an automatic retry is scheduled. The menu names the cause. |
-| Exclamation mark | Needs you | The menu explains what needs attention and offers the relevant action. |
+| Exclamation mark | Action required | The menu explains what needs attention and offers the relevant action. |
 | Outline | Off | No connection is requested. During shutdown, read the message until it says Disconnected. |
 
 The path lists the links that work and the first known failure: **Network › Internet › KVPN server › Sign-in › Tunnel › KAIST**. The first action may be **Open Network Sign-in Page**, **Open Network Settings…**, **Open Full Disk Access Settings…** or **Enter Verification Code…**. **Retry Now** rechecks the path. It does not bypass the fresh-sign-in limit.
 
 **Replace Other Session** ends a session KAIST reports for this account, which may be on another device. Choose it only if you intend to disconnect that session. Permission applies to one fresh attempt, stays within the sign-in limit, and is cancelled by Disconnect, account changes, sleep or a network change. A saved expiry time never establishes session ownership. The command interface and notification clicks do not authorize replacement.
 
-The connected card shows the VPN address, renewal time, routing mode, last hour of KAIST and internet delay samples, tunnel byte counters and today's interruption count and longest gap. These are diagnostic samples, not a speed test. History resets when the app restarts. **Settings → Activity** lists recent state changes. **About Auto KVPN** identifies the installed version and source commit.
+The menu is a timestamped snapshot. Opening it refreshes the information and returns to the top. **Update Info** copies the latest collected readings without closing the menu or starting extra network checks. Expanding details and changing the history period leave the snapshot time unchanged. Connection management and the shield continue updating independently.
+
+The top shows the current state, routing mode, connection duration and time until renewal. The progress bar shows how much of the current session has elapsed. **Settings → Activity** lists recent state changes. **About Auto KVPN** identifies the installed version and source commit.
+
+### Connection history
+
+Choose **15 min**, **1 h**, **6 h** or **24 h**. The timeline, recovery counts, renewal count and performance summaries all use that period ending at the snapshot time. The selection lasts until the app restarts.
+
+| Reading | Meaning |
+| --- | --- |
+| Connected | The controller observed a configured tunnel with a successful latest KAIST check. |
+| Recovering | A connection was requested and the app was connecting or retrying. Includes the first connection attempt. |
+| Awaiting action | Automatic progress required user action, such as correcting account details or entering a code. This is the historical form of **Action required**. |
+| Off/asleep | No connection was requested, or macOS had reported sleep. |
+| Blank span | No observation is available. It is not counted as healthy time. |
+| Automatic recoveries | Completed returns to Connected after losing an observed connection, without requiring action or a manual retry. |
+| Session renewals | An expired session was replaced and the replacement tunnel answered. Resuming the same session and restarting the app do not count. |
+| Last recovery | Duration of the most recent completed recovery in the selected period, excluding known sleep. |
+
+A recovery marked **required action** either entered Action required or included a manual retry/code entry. It does not prove what fixed the connection. Explicit Disconnect followed by Connect is a new request, not a recovery. First connection and last renewal timestamps are in **Connection Details**.
+
+History summaries cover at most 24 hours. Their bounded observations are held in memory and reset with the app. No earlier history is invented when selecting a longer period. Long gaps in controller observations remain blank. This is observed app state, not continuous SSH availability, so the app does not present a precise uptime percentage.
+
+### Performance
+
+**Performance** separates two questions:
+
+- **Extra delay via KVPN:** choose **Compare Routes** for two concurrent DNS requests to the same KAIST DNS server, one bound to the tunnel and one to the physical interface. A result such as **20 ms more through KVPN** means that request took 20 ms longer via the VPN. A faster VPN path is shown as **less through KVPN**. Both paths must answer. If direct access is blocked, the comparison is unavailable.
+- **VPN check / Network check:** routine observations of KAIST DNS through the tunnel and Apple's connectivity service outside the tunnel. They test different destinations and protocols. Subtracting them would not measure VPN slowdown.
+
+Compare Routes refreshes the snapshot when it starts and when the bounded check finishes. It does not disconnect the VPN, sign in, change routes or run a download test. One comparison can be in flight. Results from a changed connection are discarded. The direct request deliberately travels outside KVPN, including when the gateway supplies full routing.
+
+The paired result measures the difference between two routes to one DNS service. It includes network and server variation. It cannot isolate encryption overhead, predict every SSH host, or measure download-speed loss. Repeat it when useful and look at **Typical**, the median after at least three successful pairs in the selected period. A single pair is only one observation. A long selected period can include different networks or DNS servers, so use a shorter period when comparing the current location.
+
+For each routine check, Auto KVPN uses this practical response-delay guide:
+
+| Delay | Label | Interpretation |
+| --- | --- | --- |
+| Below 100 ms | Low delay | A short response time. A 30 ms result falls here. |
+| 100–199 ms | Moderate delay | May be noticeable in repeated interactive exchanges. |
+| 200 ms or more | High delay | Delays may become intrusive for interactive work. |
+
+These are application guidance bands, not KAIST requirements or a measured rating of your SSH session. Their reference is [Microsoft's remote-interaction guidance](https://learn.microsoft.com/en-us/azure/virtual-desktop/insights-use-cases#high-latency), which discusses round-trip times below 100 ms and above 200 ms. Applying those bands to Auto KVPN's checks is an approximate interpretation. DNS timing also includes resolver processing and cache behavior, as explained by [Google's DNS performance guide](https://developers.google.com/speed/public-dns/docs/performance). A failed check is not assigned a slow numeric value.
+
+Routine checks run about once per minute while the tunnel is configured. Each reading includes its own check time. Readings older than 90 seconds are **Out of date**. **Typical** is the median of successful checks, shown after at least three answers. Answered counts include failures in the denominator and describe samples, not continuous uptime.
+
+Display units scale automatically: byte totals use bytes, KB, MB or GB as appropriate, and delays use ms or seconds. **Connection Details** reports data sent and received by the current tunnel. Those counters restart when the tunnel is rebuilt. Today's interruption count and longest observed gap use the Mac's local calendar day. Recovery durations exclude known sleep. Machine-readable values keep their named base units.
 
 ## Sleep, moving and renewal
 
@@ -37,7 +83,7 @@ Automatic retries wait 2, 5, 10, 20 and then at most 30 seconds. No-network wait
 
 While the tunnel is configured, the app checks KAIST about once per minute. It tries the supplied DNS servers through the tunnel within one five-second budget. An unsuccessful check changes the state to Waiting. Two consecutive failures rebuild the transport, even if it never answered. This does not request another SMS while the existing session is usable. A network event can trigger recovery sooner.
 
-The helper is checked every ten seconds while awake. Delay probes do not overlap. Traffic counters are read when displaying status. There is no traffic capture or telemetry. A notification appears for a failure needing action or a sustained online outage. Time known to be offline or asleep is excluded.
+The helper is checked every ten seconds while awake. Routine probe rounds do not overlap. Traffic counters are read when displaying status. There is no traffic capture or telemetry. A notification appears for a failure needing action or a sustained online outage. Time known to be offline or asleep is excluded.
 
 **Quit and Disconnect** waits for the helper to confirm shutdown. If shutdown cannot be confirmed, the app explains the uncertainty and stays open unless you explicitly choose **Quit Anyway**. Normal Quit leaves connection intent off, including after the next login.
 
@@ -62,11 +108,15 @@ While connecting or connected, repeated Connect requests keep the same attempt o
 | --- | --- |
 | `version`, `build` | Running app version, plus app/helper/OpenConnect identities. |
 | `requested` | Whether the controller should keep the VPN connected. |
-| `connection` | `off`, `connecting`, `waiting`, `needs-you` or `connected`. |
+| `connection` | `off`, `connecting`, `waiting`, `needs-you` (displayed as Action required) or `connected`. |
 | `message`, `fix` | Explanation and offered action, or null for no action. |
 | `path` | Each link as `ok`, `broken` or `unknown`. |
-| `tunnel` | When connected: interface, address, split/full routing, connection and renewal timestamps. |
-| `statistics` | Interruption count and longest gap in seconds, latest delays in milliseconds, and available tunnel byte counts. |
+| `tunnel` | When connected: interface, address, split/full routing, `connected_at`, `session_started_at` and `renews_at` timestamps when available. |
+| `statistics` | Today's recovered interruptions and longest observed gap in seconds, latest delays in milliseconds, and available tunnel byte counts. |
+| `statistics.monitoring_since` | Start of this app's observations. Recovery and expiry-renewal totals are since this time. |
+| `statistics.automatic_recoveries`, `recoveries_needing_attention`, `expiry_renewals` | App-lifetime totals. The menu instead filters events to its selected period. |
+| `statistics.first_connected_at`, `last_renewal_at`, `last_recovery` | Available observed milestones. Last recovery includes `completed_at`, `seconds` and `needed_attention`. |
+| `statistics.vpn_check`, `network_check` | `checked_at` when available, `fresh`, `interpretation`, last-hour sample/answer counts and `median_ms_last_hour` when available. Independent of the menu's selected period. |
 
 These operations never return passwords, cookies or SMS codes. They do not grant authorization to access a remote computer. Separate host access rules still apply.
 
@@ -89,7 +139,7 @@ When reporting a problem, include the app/helper/runtime versions, macOS version
 - Only IPv4 is supported. Excluded routes and IPv6 tunnel addresses are refused. There is no kill switch. If the tunnel fails, traffic follows whatever routes remain on the Mac and its network.
 - The gateway supplies routes. Split routing sends only the supplied networks through KVPN and uses KAIST DNS for KAIST names. Full routing sends IPv4 traffic and DNS through KAIST. The menu reports which is active. Unrelated browsing speed is not guaranteed.
 - Captive portals need a browser. Availability of Apple's captive check and the KVPN server affects automatic sign-in readiness.
-- The app starts after login. It cannot renew while the Mac is asleep or logged out, without internet, or when an authentication step needs you.
+- The app starts after login. It cannot renew while the Mac is asleep or logged out, without internet, or when authentication requires user action.
 - Automatic SMS depends on iPhone forwarding, macOS permissions and recognizing the sender. KAIST can change its sign-in pages and break this unofficial client.
 - The copied OpenConnect `nc` protocol is experimental. The transport uses deprecated macOS `sandbox-exec`. Future OS compatibility is not guaranteed.
-- Version 0.3.1 is a candidate. Offline checks do not establish real ten-hour renewal or every physical network transition.
+- Version 0.3.2 is a candidate. Offline checks do not establish real ten-hour renewal or every physical network transition.

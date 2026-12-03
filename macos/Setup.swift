@@ -103,9 +103,9 @@ final class SetupModel: ObservableObject {
             guard let self else { return }
             switch status {
             case .authorized, .provisional:
-                self.notifications = SetupItem(state: .done, detail: "Auto KVPN tells you when it needs you.")
+                self.notifications = SetupItem(state: .done, detail: "Auto KVPN alerts you when action is required.")
             case .notDetermined:
-                self.notifications = SetupItem(state: .needed, detail: "Optional. Allow notifications so Auto KVPN can tell you when it needs you.",
+                self.notifications = SetupItem(state: .needed, detail: "Optional. Get alerts when action is required.",
                     button: "Allow…", action: {
                         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in
                             DispatchQueue.main.async { self.refresh() }

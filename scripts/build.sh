@@ -13,7 +13,7 @@ commit=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
 rm -rf build/AutoKVPN.app build/helper
 mkdir -p build/AutoKVPN.app/Contents/MacOS build/AutoKVPN.app/Contents/Resources build/helper
 APP=build/AutoKVPN.app/Contents
-xcrun swiftc -O -o "$APP/MacOS/AutoKVPN" macos/Version.swift macos/IPC.swift macos/Recovery.swift macos/Validation.swift macos/Authentication.swift macos/PathCheck.swift macos/Statistics.swift macos/Controller.swift macos/Notifications.swift macos/StatusCard.swift macos/Setup.swift macos/SettingsWindow.swift macos/MenuApp.swift
+xcrun swiftc -O -o "$APP/MacOS/AutoKVPN" macos/Version.swift macos/IPC.swift macos/Recovery.swift macos/Validation.swift macos/Authentication.swift macos/PathCheck.swift macos/Statistics.swift macos/Controller.swift macos/Notifications.swift macos/StatusCard.swift macos/StatusMenu.swift macos/Setup.swift macos/SettingsWindow.swift macos/MenuApp.swift
 xcrun swiftc -O -o "$APP/MacOS/auto-kvpn" macos/Version.swift macos/IPC.swift macos/Client.swift
 xcrun swiftc -O -o build/helper/AutoKVPNHelper macos/Version.swift macos/IPC.swift macos/Recovery.swift macos/Validation.swift macos/SystemNetwork.swift macos/NetworkConfiguration.swift macos/Helper.swift macos/HelperMain.swift
 cp auth_worker.py kvpn_gateway.py kvpn_sms.py "$APP/Resources/"

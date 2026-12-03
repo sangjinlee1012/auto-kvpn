@@ -12,8 +12,18 @@ enum Connection: String {
     /// Requested, but something outside the person's control stops it. Auto KVPN keeps trying.
     case waiting
     /// Requested, and only the person can fix what stops it. The menu offers the fix.
-    case needsYou = "needs-you"
+    case actionRequired = "needs-you"
     case connected
+
+    var title: String {
+        switch self {
+        case .off: return "Off"
+        case .connecting: return "Connecting"
+        case .waiting: return "Waiting"
+        case .actionRequired: return "Action required"
+        case .connected: return "Connected"
+        }
+    }
 }
 
 final class Controller {
@@ -38,6 +48,8 @@ final class Controller {
     private(set) var awaitingCode = false
     private(set) var activity: [String] = []
     private(set) var nextAttempt: Date?
+    private(set) var comparingRoutes = false
+    private(set) var comparisonMessage: String?
     var changed: (() -> Void)?
 
     private var policy = RecoveryPolicy()
@@ -48,6 +60,7 @@ final class Controller {
     private let helperRequest: (([String: Any], @escaping ([String: Any]) -> Void) -> Void)?
     private let checkPath: (@escaping (PathReport) -> Void) -> Void
     private let probeKAIST: ([String], String, @escaping (Double?) -> Void) -> Void
+    private let compareRouteDelays: (String, String, String, @escaping (Double?, Double?) -> Void) -> Void
     private let observesSystem: Bool
     private let monitor = NWPathMonitor()
     private let worker = DispatchQueue(label: "local.auto-kvpn.controller")
@@ -80,6 +93,9 @@ final class Controller {
     private var deadline: Timer?
     private var wakeObservers: [NSObjectProtocol] = []
 
+    /// A menu action tied to an old account, network or connection request must not act on its replacement.
+    var actionGeneration: Int { generation }
+
     init(settings: AccountSettings = AccountSettings.load(),
          authentication: AuthenticationSession = Authentication(),
          save: @escaping (AccountSettings) throws -> Void = { try $0.save() },
@@ -88,12 +104,14 @@ final class Controller {
          observesSystem: Bool = true,
          helperRequest: (([String: Any], @escaping ([String: Any]) -> Void) -> Void)? = nil,
          checkPath: ((@escaping (PathReport) -> Void) -> Void)? = nil,
-         probeKAIST: (([String], String, @escaping (Double?) -> Void) -> Void)? = nil) {
+         probeKAIST: (([String], String, @escaping (Double?) -> Void) -> Void)? = nil,
+         compareRouteDelays: ((String, String, String, @escaping (Double?, Double?) -> Void) -> Void)? = nil) {
         self.settings = settings
         self.authentication = authentication
         self.save = save
         self.password = password
         self.now = now
+        statistics = Statistics(startedAt: now())
         self.observesSystem = observesSystem
         self.helperRequest = helperRequest
         let checker = PathChecker()
@@ -102,6 +120,12 @@ final class Controller {
             DispatchQueue.global().async {
                 let time = Probe.dnsRoundTrip(servers: servers, interface: interface, timeout: 5)
                 DispatchQueue.main.async { completion(time) }
+            }
+        }
+        self.compareRouteDelays = compareRouteDelays ?? { server, tunnel, physical, completion in
+            DispatchQueue.global().async {
+                let result = Probe.compareRoutes(server: server, tunnel: tunnel, physical: physical)
+                DispatchQueue.main.async { completion(result.viaVPN, result.direct) }
             }
         }
         guard observesSystem else { return }
@@ -127,7 +151,7 @@ final class Controller {
         wakeObservers.append(notifications.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             self?.setSleeping(false)
         })
-        heartbeat = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.refresh() }
+        heartbeat = Self.scheduleTimer(interval: 10, repeats: true) { [weak self] _ in self?.refresh() }
         refresh()
     }
 
@@ -185,7 +209,7 @@ final class Controller {
         do { try save(settings); stopNeedsSaving = false }
         catch {
             settings.desired = false
-            show(.needsYou, settings.loadFailure ?? "Could not save the connection request. Free disk space and choose Connect again.")
+            show(.actionRequired, settings.loadFailure ?? "Could not save the connection request. Free disk space and choose Connect again.")
             return
         }
         path = nil
@@ -208,7 +232,7 @@ final class Controller {
         callHelper(["operation": "stop"]) { [weak self] result in
             self?.tunnel = result
             if let error = result["error"] as? String {
-                self?.show(.needsYou, error, Finding(link: .tunnel, sentence: error,
+                self?.show(.actionRequired, error, Finding(link: .tunnel, sentence: error,
                     fix: result["incompatible"] as? Bool == true ? .reinstall : .repairHelper))
             } else { self?.reconcile() }
         }
@@ -226,6 +250,7 @@ final class Controller {
     }
 
     func retryNow() {
+        statistics.noteIntervention()
         if authenticating && awaitingCode {
             // The person gave up on a pending code: a new sign-in requests a fresh one.
             invalidateWork()
@@ -247,6 +272,7 @@ final class Controller {
         updated.realm = realm
         try save(updated)
         settings = updated
+        statistics.accountChanged()
         invalidateWork()
         replaceOnce = false
         disconnectConfirmed = false
@@ -261,7 +287,37 @@ final class Controller {
         }
     }
 
-    func submitCode(_ code: String) throws { try authentication.submit(code: code) }
+    func submitCode(_ code: String) throws {
+        try authentication.submit(code: code)
+        statistics.noteIntervention()
+    }
+
+    /// A person-requested comparison adds two small DNS requests, never a throughput test or a sign-in.
+    func compareRoutes(completion: @escaping () -> Void) {
+        guard !comparingRoutes else { completion(); return }
+        guard connection == .connected, let server = (tunnel["dns"] as? [String])?.first,
+              let interface = tunnel["interface"] as? String, let physical = path?.network?.interface else {
+            comparisonMessage = "Connect before comparing the two routes."
+            completion()
+            return
+        }
+        let token = generation
+        let transportToken = probeGeneration
+        comparingRoutes = true
+        comparisonMessage = nil
+        compareRouteDelays(server, interface, physical) { [weak self] vpn, direct in
+            defer { completion() }
+            guard let self else { return }
+            self.comparingRoutes = false
+            guard token == self.generation else { return }
+            guard transportToken == self.probeGeneration, self.connection == .connected,
+                  self.tunnel["interface"] as? String == interface else {
+                self.comparisonMessage = "The connection changed. Compare again after it reconnects."
+                return
+            }
+            self.statistics.recordComparison(RouteComparison(time: self.now(), destination: server, viaVPN: vpn, direct: direct))
+        }
+    }
 
     /// The machine-readable state for `auto-kvpn status --json`. Never contains a password, cookie or code.
     func status() -> [String: Any] {
@@ -275,12 +331,33 @@ final class Controller {
             if let expiry = tunnel["expires_at"] as? Double, expiry > 0 {
                 tunnelStatus["renews_at"] = iso.string(from: Date(timeIntervalSince1970: expiry))
             }
+            if let start = tunnel["session_started_at"] as? Double, start > 0 {
+                tunnelStatus["session_started_at"] = iso.string(from: Date(timeIntervalSince1970: start))
+            }
         }
         var path: [String: String] = [:]
         let known = links
         for link in PathLink.allCases { path[link.rawValue] = known[link].map { $0 ? "ok" : "broken" } ?? "unknown" }
         var measured: [String: Any] = ["interruptions_today": statistics.interruptionsToday,
-                                       "longest_gap_today_seconds": Int(statistics.longestGapToday)]
+                                       "longest_gap_today_seconds": Int(statistics.longestGapToday),
+                                       "monitoring_since": iso.string(from: statistics.monitoringSince),
+                                       "automatic_recoveries": statistics.automaticRecoveries,
+                                       "recoveries_needing_attention": statistics.recoveriesNeedingAttention,
+                                       "expiry_renewals": statistics.renewals]
+        if let recovery = statistics.lastRecovery {
+            measured["last_recovery"] = ["completed_at": iso.string(from: recovery.completedAt),
+                                         "seconds": recovery.seconds, "needed_attention": recovery.neededAttention]
+        }
+        if let first = statistics.firstConnectedAt { measured["first_connected_at"] = iso.string(from: first) }
+        if let renewal = statistics.lastRenewalAt { measured["last_renewal_at"] = iso.string(from: renewal) }
+        for (name, history) in [("vpn_check", statistics.kaist), ("network_check", statistics.internet)] {
+            let summary = ProbeSummary(history, at: now())
+            var value: [String: Any] = ["samples_last_hour": summary.samples.count, "answered_last_hour": summary.answered,
+                                       "fresh": summary.isFresh, "interpretation": summary.interpretation]
+            if let latest = summary.latest { value["checked_at"] = iso.string(from: latest.time) }
+            if let median = summary.median { value["median_ms_last_hour"] = median }
+            measured[name] = value
+        }
         if let value = statistics.kaist.last?.milliseconds { measured["kaist_delay_ms"] = (value * 10).rounded() / 10 }
         if let value = statistics.internet.last?.milliseconds { measured["internet_delay_ms"] = (value * 10).rounded() / 10 }
         if connection == .connected, let interface = tunnel["interface"] as? String,
@@ -303,6 +380,9 @@ final class Controller {
             guard let self else { return }
             self.tunnel = result
             self.reconcile()
+            // A paused sign-in may retain the same state without calling show(). A successful heartbeat
+            // still observes it, so history should not invent a monitoring gap while the app is active.
+            self.observeState()
         }
     }
 
@@ -331,14 +411,14 @@ final class Controller {
         guard !sleeping else { return }
         if let error = tunnel["error"] as? String {
             stopProbes()
-            show(.needsYou, error, Finding(link: .tunnel, sentence: error,
+            show(.actionRequired, error, Finding(link: .tunnel, sentence: error,
                                          fix: tunnel["incompatible"] as? Bool == true ? .reinstall : .repairHelper))
             return
         }
         if let networkError = tunnel["network_error"] as? String, !networkError.isEmpty {
             stopProbes()
             blocked = true
-            show(.needsYou, networkError, Finding(link: .tunnel, sentence: networkError))
+            show(.actionRequired, networkError, Finding(link: .tunnel, sentence: networkError))
             return
         }
         let running = tunnel["running"] as? Bool == true
@@ -388,7 +468,7 @@ final class Controller {
         guard let path, now().timeIntervalSince(pathArrived) < 10 else { startPathCheck(); return }
         if let found = path.finding {
             replaceOnce = false
-            show(found.waiting ? .waiting : .needsYou, found.sentence, found)
+            show(found.waiting ? .waiting : .actionRequired, found.sentence, found)
             schedule(found.link == .network && found.notifyAfter == nil ? 60 : policy.delayAfterFailure())
             return
         }
@@ -415,15 +495,15 @@ final class Controller {
         stopProbes()
         disconnectConfirmed = false
         if stopNeedsSaving {
-            show(.needsYou, "Disconnect could not be saved. " + (settings.loadFailure ?? saveFailure ?? "Free disk space and choose Disconnect again."))
+            show(.actionRequired, "Disconnect could not be saved. " + (settings.loadFailure ?? saveFailure ?? "Free disk space and choose Disconnect again."))
         } else if let error = tunnel["network_error"] as? String, !error.isEmpty {
-            show(.needsYou, error, Finding(link: .tunnel, sentence: error))
+            show(.actionRequired, error, Finding(link: .tunnel, sentence: error))
         } else if tunnel["error"] != nil || tunnel["running"] as? Bool == nil {
             let incompatible = tunnel["incompatible"] as? Bool == true
             let sentence = incompatible
                 ? "The app and system helper are incompatible, so shutdown cannot be confirmed. Run the installer to update both together."
                 : "The system helper does not answer, so it is not known whether the tunnel stopped."
-            show(.needsYou, sentence, Finding(link: .tunnel, sentence: sentence, fix: incompatible ? .reinstall : .repairHelper))
+            show(.actionRequired, sentence, Finding(link: .tunnel, sentence: sentence, fix: incompatible ? .reinstall : .repairHelper))
         } else if tunnel["running"] as? Bool == true || tunnel["session_available"] as? Bool == true {
             show(.off, "Disconnecting.")
             callHelper(["operation": "stop"]) { [weak self] result in
@@ -437,7 +517,7 @@ final class Controller {
         } else if tunnel["phase"] as? String == "stopped", tunnel["session_available"] as? Bool == false {
             clearingSession = false
             if let failure = settings.loadFailure {
-                show(.needsYou, failure, Finding(link: .signIn, sentence: failure, fix: .account))
+                show(.actionRequired, failure, Finding(link: .signIn, sentence: failure, fix: .account))
                 return
             }
             disconnectConfirmed = true
@@ -448,7 +528,7 @@ final class Controller {
     private func startPathCheck() {
         guard !checking else { return }
         checking = true
-        if connection != .waiting && connection != .needsYou { show(.connecting, "Checking the network.") }
+        if connection != .waiting && connection != .actionRequired { show(.connecting, "Checking the network.") }
         let token = generation
         checkPath { [weak self] report in
             guard let self else { return }
@@ -479,7 +559,7 @@ final class Controller {
             password = try self.password(settings.username)
         } catch {
             blocked = true
-            show(.needsYou, error.localizedDescription, Finding(link: .signIn, sentence: error.localizedDescription, fix: .account))
+            show(.actionRequired, error.localizedDescription, Finding(link: .signIn, sentence: error.localizedDescription, fix: .account))
             return
         }
         do {
@@ -493,17 +573,17 @@ final class Controller {
                 self.authenticationEvent(value)
             }
             deadline?.invalidate()
-            if observesSystem { deadline = Timer.scheduledTimer(withTimeInterval: 300, repeats: false) { [weak self] _ in
+            if observesSystem { deadline = Self.scheduleTimer(interval: 300, repeats: false) { [weak self] _ in
                 guard let self else { return }
                 self.invalidateWork()
                 self.blocked = true
                 let sentence = "Sign-in took more than five minutes. Choose Retry Now when the KAIST sign-in service works."
-                self.show(.needsYou, sentence, Finding(link: .signIn, sentence: sentence))
+                self.show(.actionRequired, sentence, Finding(link: .signIn, sentence: sentence))
             } }
         } catch {
             authenticating = false
             blocked = true
-            show(.needsYou, error.localizedDescription, Finding(link: .signIn, sentence: error.localizedDescription))
+            show(.actionRequired, error.localizedDescription, Finding(link: .signIn, sentence: error.localizedDescription))
         }
     }
 
@@ -517,7 +597,7 @@ final class Controller {
             } else {
                 awaitingCode = true
                 let sentence = value["message"] as? String ?? "Enter the SMS code sent to your phone."
-                show(.needsYou, sentence, Finding(link: .signIn, sentence: sentence,
+                show(.actionRequired, sentence, Finding(link: .signIn, sentence: sentence,
                                                   fix: Fix(smsReason: value["reason"] as? String) ?? .enterCode))
             }
         case "session":
@@ -533,7 +613,7 @@ final class Controller {
                 self.tunnel = result
                 if let error = result["error"] as? String {
                     self.blocked = true
-                    self.show(.needsYou, error, Finding(link: .tunnel, sentence: error))
+                    self.show(.actionRequired, error, Finding(link: .tunnel, sentence: error))
                 } else { self.schedule(2) }
             }
         case "error":
@@ -551,7 +631,7 @@ final class Controller {
                 blocked = true
                 let fix: Fix? = kind == "code" ? Fix(smsReason: value["reason"] as? String)
                     : kind == "account" ? .account : kind == "session" ? .replaceSession : nil
-                show(.needsYou, sentence, Finding(link: .signIn, sentence: sentence, fix: fix))
+                show(.actionRequired, sentence, Finding(link: .signIn, sentence: sentence, fix: fix))
             }
         case "ended":
             if authenticating {
@@ -559,7 +639,7 @@ final class Controller {
                 awaitingCode = false
                 blocked = true
                 let sentence = "Sign-in ended without a session. Choose Retry Now."
-                show(.needsYou, sentence, Finding(link: .signIn, sentence: sentence))
+                show(.actionRequired, sentence, Finding(link: .signIn, sentence: sentence))
             }
         default: break
         }
@@ -569,6 +649,8 @@ final class Controller {
     /// ordered on the worker queue, but their replies must not update the new state.
     private func invalidateWork() {
         generation += 1
+        // An old comparison finishes within its timeout. Keep it in flight to prevent overlap.
+        comparisonMessage = nil
         checking = false
         path = nil
         authentication.cancel()
@@ -619,7 +701,7 @@ final class Controller {
         probing = true
         measure()
         guard observesSystem, probing else { return }
-        probeTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.measure() }
+        probeTimer = Self.scheduleTimer(interval: 60, repeats: true) { [weak self] _ in self?.measure() }
     }
 
     private func stopProbes() {
@@ -684,7 +766,7 @@ final class Controller {
         retry?.invalidate()
         nextAttempt = now().addingTimeInterval(seconds)
         guard observesSystem else { changed?(); return }
-        retry = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
+        retry = Self.scheduleTimer(interval: seconds, repeats: false) { [weak self] _ in
             self?.nextAttempt = nil
             self?.refresh()
         }
@@ -693,11 +775,27 @@ final class Controller {
 
     private func show(_ value: Connection, _ sentence: String, _ cause: Finding? = nil) {
         finding = cause
-        if connection != value || message != sentence { note("\(value.rawValue): \(sentence)") }
+        if connection != value || message != sentence { note("\(value.title): \(sentence)") }
         connection = value
         message = sentence
-        statistics.update(connected: value == .connected, requested: settings.desired, awake: !sleeping, at: now())
+        observeState()
         changed?()
+    }
+
+    /// Record the state after a transition or a heartbeat, including a sign-in paused for user action.
+    private func observeState() {
+        statistics.update(connected: connection == .connected, requested: settings.desired, awake: !sleeping,
+                          needsAttention: connection == .actionRequired, at: now())
+        if connection == .connected {
+            statistics.verifiedSession(expiresAt: (tunnel["expires_at"] as? Double).map(Date.init(timeIntervalSince1970:)), at: now())
+        }
+    }
+
+    /// Connection work must continue during AppKit menu tracking and modal dialogs, not just idle UI time.
+    static func scheduleTimer(interval: TimeInterval, repeats: Bool, action: @escaping (Timer) -> Void) -> Timer {
+        let timer = Timer(timeInterval: interval, repeats: repeats, block: action)
+        RunLoop.main.add(timer, forMode: .common)
+        return timer
     }
 
     private func note(_ text: String) {

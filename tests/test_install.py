@@ -1,5 +1,8 @@
 """Exercise the actual file replacement transaction in a temporary tree, without root or launchd."""
 from pathlib import Path
+import os
+import pty
+import select
 import subprocess
 import tempfile
 import unittest
@@ -84,3 +87,51 @@ replace_installation "$3/stage" "$3/helper" "$3/app" "$3/service.plist"
         self.assertFalse((root / "helper").exists())
         self.assertFalse((root / "app").exists())
         self.assertFalse((root / "service.plist").exists())
+
+
+class InstallerOutputTests(unittest.TestCase):
+    """Test the real presentation helpers without running installation or sudo."""
+    installer = SCRIPT.with_name("install.sh")
+
+    def output(self, *, terminal=False, no_color=False, term="xterm-256color"):
+        env = dict(os.environ, TERM=term)
+        env.pop("NO_COLOR", None)
+        if no_color:
+            env["NO_COLOR"] = "1"
+        command = ["/bin/bash", "-c", 'source "$1"; terminal_line 1 32 "Done"', "output-test", str(self.installer)]
+        if not terminal:
+            return subprocess.check_output(command, env=env)
+        reader, writer = pty.openpty()
+        try:
+            child = subprocess.Popen(command, stdout=writer, stderr=subprocess.PIPE, env=env)
+            chunks = []
+            # Keep the slave open until the line is read. macOS can discard unread PTY output on close.
+            while select.select([reader], [], [], 5)[0]:
+                chunks.append(os.read(reader, 4096))
+                if b"\n" in chunks[-1]:
+                    break
+            child.wait(timeout=5)
+            self.assertEqual(child.returncode, 0)
+            child.stderr.close()
+            return b"".join(chunks)
+        finally:
+            os.close(reader)
+            if writer >= 0:
+                os.close(writer)
+
+    def test_color_is_optional_and_redirected_output_is_plain(self):
+        self.assertIn(b"\x1b[32m", self.output(terminal=True))
+        for output in (self.output(), self.output(terminal=True, no_color=True), self.output(terminal=True, term="dumb")):
+            self.assertIn(b"Done", output)
+            self.assertNotIn(b"\x1b", output)
+
+    def test_failed_stage_preserves_diagnostic_and_exit_failure(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "install.log"
+            code = """source "$1"; log=$2; run_step /bin/bash -c 'echo "synthetic build failure"; exit 7'"""
+            result = subprocess.run(["/bin/bash", "-c", code, "stage-test", str(self.installer), str(log)], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Failed", result.stderr)
+            self.assertIn("synthetic build failure", result.stderr)
+            self.assertEqual(log.read_text(), "synthetic build failure\n")
+            self.assertNotIn("Ready", result.stdout)

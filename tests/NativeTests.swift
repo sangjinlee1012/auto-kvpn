@@ -59,6 +59,10 @@ struct NativeTests {
         }
         let started = helper.handle(["operation": "start", "cookie": "synthetic-cookie", "lifetime": 36000.0], peer: 501)
         #expect(started["running"] as? Bool == true)
+        let sessionStart = try #require(started["session_started_at"] as? Double)
+        #expect(sessionStart > 0)
+        let resumed = helper.handle(["operation": "resume"], peer: 501)
+        #expect(resumed["session_started_at"] as? Double == sessionStart)
         #expect(FileManager.default.fileExists(atPath: ready.path))
         _ = helper.handle(["operation": "start", "cookie": "different-synthetic-cookie", "lifetime": 36000.0], peer: 501)
         #expect(launches == 1)
@@ -77,6 +81,7 @@ struct NativeTests {
         } while status["running"] as? Bool == true && Date() < deadline
         #expect(status["running"] as? Bool == false)
         #expect(status["session_available"] as? Bool == false)
+        #expect(status["session_started_at"] as? Double == 0)
     }
 
     func configuration(_ changes: [String: String] = [:]) throws -> TunnelConfiguration {

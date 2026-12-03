@@ -9,7 +9,7 @@ import Darwin
 import SwiftUI
 import UserNotifications
 
-final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
+final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private var item: NSStatusItem!
     private var controller: Controller!
     private var notifier: Notifier?
@@ -19,7 +19,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     private var instanceLock: Int32 = -1
     private var settingsWindow: NSWindow?
     private var setup: SetupModel!
-    private var card: NSHostingView<StatusCard>?
+    private var statusMenu: StatusMenu!
     private var administratorError = "The administrator operation could not be completed."
 
     static let loginItem = "local.auto-kvpn.app"
@@ -45,9 +45,18 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
             setup.checked = { [weak self] in self?.setupChecked() }
             notifier = Notifier(delegate: self)
             item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-            let menu = NSMenu()
-            menu.delegate = self
-            item.menu = menu
+            statusMenu = StatusMenu(readSnapshot: { [unowned self] in
+                var snapshot = StatusSnapshot(controller)
+                snapshot.setup = setup.missing
+                return snapshot
+            }, perform: { [weak self] command in self?.performMenuCommand(command) }, staleAction: { [weak self] in
+                DispatchQueue.main.async { self?.show("The connection changed after this snapshot. Update the menu and choose the current action.") }
+            }, prepareSnapshot: { [weak self] in
+                guard let self else { return }
+                controller.refresh()
+                if Date().timeIntervalSince(setup.checkedAt) > 30 { setup.refresh() }
+            })
+            item.menu = statusMenu.menu
             controller.changed = { [weak self] in
                 self?.update()
                 self?.finishQuitIfPossible()
@@ -91,12 +100,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         if !quitRequested { exit(EX_TEMPFAIL) }
     }
 
-    func menuWillOpen(_ menu: NSMenu) {
-        controller.refresh()
-        if Date().timeIntervalSince(setup.checkedAt) > 30 { setup.refresh() }
-        update()
-    }
-
     /// The first check after launch opens Setup when a step is missing, so a new installation or an upgrade
     /// that lost a permission says what to do instead of showing a silent icon.
     private var checkedOnce = false
@@ -107,44 +110,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         if setup.missing != nil { showSettings(tab: "setup") }
     }
 
-    private func row(_ title: String, action: Selector? = nil, key: String = "") -> NSMenuItem {
-        let row = NSMenuItem(title: title, action: action, keyEquivalent: key)
-        row.target = action == nil ? nil : self
-        row.isEnabled = action != nil
-        return row
-    }
-
     private func update() {
-        guard let menu = item?.menu else { return }
+        guard item != nil else { return }
         let state = controller.connection
         item.button?.image = NSImage(systemSymbolName: state.symbol, accessibilityDescription: "Auto KVPN: \(state.title)")
         item.button?.image?.isTemplate = true
         item.button?.toolTip = "Auto KVPN: \(state.title). \(controller.message)"
-
-        var snapshot = StatusSnapshot(controller)
-        snapshot.setup = setup.missing
-        if let card { card.rootView = StatusCard(snapshot: snapshot) } else { card = NSHostingView(rootView: StatusCard(snapshot: snapshot)) }
-        card?.frame.size = card?.fittingSize ?? .zero
-        menu.removeAllItems()
-        let header = NSMenuItem()
-        header.view = card
-        menu.addItem(header)
-        menu.addItem(.separator())
-        if let fix = controller.finding?.fix { menu.addItem(row(fix.title, action: #selector(performFix))) }
-        if controller.awaitingCode && controller.finding?.fix != .enterCode {
-            menu.addItem(row(Fix.enterCode.title, action: #selector(enterCode)))
-        }
-        if setup.missing != nil { menu.addItem(row("Finish Setup…", action: #selector(openSetup))) }
-        if controller.settings.desired && [.waiting, .needsYou].contains(state) {
-            menu.addItem(row("Retry Now", action: #selector(retry)))
-        }
-        menu.addItem(row(controller.needsDisconnect ? "Disconnect" : "Connect", action: #selector(toggle)))
-        menu.addItem(.separator())
-        menu.addItem(row("Settings…", action: #selector(openSettings), key: ","))
-        menu.addItem(row("Auto KVPN Help", action: #selector(help)))
-        menu.addItem(row("About Auto KVPN", action: #selector(about)))
-        menu.addItem(.separator())
-        menu.addItem(row("Quit and Disconnect", action: #selector(quit), key: "q"))
 
         let alert = notificationPolicy.alert(connection: state, message: controller.message, finding: controller.finding,
                                              requested: controller.settings.desired, now: Date())
@@ -154,7 +125,21 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
 
     // MARK: Fixes
 
-    @objc private func performFix() { if let fix = controller.finding?.fix { perform(fix) } }
+    private func performMenuCommand(_ command: MenuCommand) {
+        switch command {
+        case .fix(let fix): perform(fix)
+        case .enterCode: enterCode()
+        case .setup: openSetup()
+        case .retry: controller.retryNow()
+        case .connect: controller.connect()
+        case .disconnect: controller.disconnect()
+        case .settings: openSettings()
+        case .help: help()
+        case .about: about()
+        case .quit: quit()
+        case .compareRoutes: controller.compareRoutes { [weak self] in self?.statusMenu.updateInfo() }
+        }
+    }
 
     private func perform(_ fix: Fix) {
         switch fix {
@@ -239,8 +224,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
 
     // MARK: Commands
 
-    @objc private func toggle() { controller.needsDisconnect ? controller.disconnect() : controller.connect() }
-    @objc private func retry() { controller.retryNow() }
     @objc private func openSettings() { showSettings(tab: nil) }
     @objc private func openSetup() { showSettings(tab: "setup") }
 
@@ -309,7 +292,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     private func finishQuitIfPossible() {
         guard quitRequested else { return }
         if controller.disconnectConfirmed { NSApp.terminate(nil) }
-        else if controller.connection == .needsYou {
+        else if controller.connection == .actionRequired {
             quitRequested = false
             let alert = NSAlert()
             alert.messageText = "The tunnel may still be running"
