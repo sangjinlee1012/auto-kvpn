@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.4 — 2026-12-04 (installation candidate)
+
+- Fixed Replace Other Session discarding the verified sign-in and starting another SMS attempt. Confirmation now continues the pending gateway exchange. It expires without replacing anything if not confirmed.
+- Removed the arbitrary three-sign-ins-per-hour quota. A failed or interrupted attempt after requesting an SMS pauses automatic sign-in and offers Retry Now immediately. Network/tunnel recovery and successful renewals remain automatic. Retry Now is hidden during pending authentication, and timeouts no longer ask for code entry into an ended attempt.
+- Added shared inner margins to every Settings tab and aligned the Account fields. Setup completion is distinguished from an active connection, and Account explains that a saved password is not displayed.
+- Updated the status/action guide and cancellation behavior. Existing saved account data, permissions, connection intent are preserved by installation.
+
+Focused offline checks and native UI review support reinstalling this candidate. Live gateway replacement and long-running renewal still require installation testing.
+
 ## 0.3.3 — 2026-12-04 (installation candidate)
 
 - Replaced the frozen custom menu with a live native popover. Connection changes and recovery actions appear immediately, including transitions after automatic SMS verification. Removed Update Info.

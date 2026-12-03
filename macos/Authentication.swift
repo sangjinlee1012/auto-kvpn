@@ -7,12 +7,11 @@ struct AccountSettings: Codable {
     var username = ""
     var realm = "KAIST Members"
     var desired = false
-    var signIns: [Date] = []
-    var formatVersion = 1
+    var formatVersion = 2
     /// A failed load is retained and prevents overwriting the original file. It is never serialized.
     var loadFailure: String?
 
-    enum CodingKeys: String, CodingKey { case username, realm, desired, signIns, formatVersion }
+    enum CodingKeys: String, CodingKey { case username, realm, desired, formatVersion }
 
     init(username: String = "", realm: String = "KAIST Members") {
         self.username = username
@@ -21,13 +20,12 @@ struct AccountSettings: Codable {
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        // Releases before 0.3.1 used the same fields without an explicit format version.
-        formatVersion = try values.decodeIfPresent(Int.self, forKey: .formatVersion) ?? 1
-        guard formatVersion == 1 else { throw KVPNError.message("These settings belong to a newer or unsupported Auto KVPN version.") }
+        // Read existing account/intent data. Saving writes format 2 without the retired attempt quota.
+        let storedVersion = try values.decodeIfPresent(Int.self, forKey: .formatVersion) ?? 1
+        guard (1...2).contains(storedVersion) else { throw KVPNError.message("These settings belong to a newer or unsupported Auto KVPN version.") }
         username = try values.decode(String.self, forKey: .username)
         realm = try values.decode(String.self, forKey: .realm)
         desired = try values.decode(Bool.self, forKey: .desired)
-        signIns = try values.decode([Date].self, forKey: .signIns)
     }
 
     static let directory = NSHomeDirectory() + "/Library/Application Support/auto-kvpn"
@@ -112,9 +110,10 @@ func savePassword(_ password: String, username: String,
 }
 
 protocol AuthenticationSession {
-    /// `replace` ends another active session of the account if KAIST reports one.
-    func start(settings: AccountSettings, password: String, replace: Bool, event: @escaping ([String: Any]) -> Void) throws
+    func start(settings: AccountSettings, password: String, event: @escaping ([String: Any]) -> Void) throws
     func submit(code: String) throws
+    /// Continue the current verified sign-in after the person agrees to replace another session.
+    func confirmReplacement() throws
     func cancel()
 }
 
@@ -124,7 +123,7 @@ final class Authentication: AuthenticationSession {
     private let queue = DispatchQueue(label: "local.auto-kvpn.authentication")
     private var generation = UUID()
 
-    func start(settings: AccountSettings, password: String, replace: Bool, event: @escaping ([String: Any]) -> Void) throws {
+    func start(settings: AccountSettings, password: String, event: @escaping ([String: Any]) -> Void) throws {
         let child = Process()
         guard let resources = Bundle.main.resourcePath else { throw KVPNError.message("App resources are missing.") }
         let python = try String(contentsOfFile: resources + "/python-path", encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -142,7 +141,7 @@ final class Authentication: AuthenticationSession {
         input = stdin.fileHandleForWriting
         try child.run()
         var data = try JSONSerialization.data(withJSONObject: ["username": settings.username,
-            "password": password, "realm": settings.realm, "replace": replace])
+            "password": password, "realm": settings.realm])
         data.append(10)
         try stdin.fileHandleForWriting.write(contentsOf: data)
         queue.async { [weak self] in
@@ -182,6 +181,13 @@ final class Authentication: AuthenticationSession {
         var data = try JSONSerialization.data(withJSONObject: ["code": code])
         data.append(10)
         try input.write(contentsOf: data)
+    }
+
+    func confirmReplacement() throws {
+        guard let input, process?.isRunning == true else {
+            throw KVPNError.message("The pending sign-in has ended. Choose Retry Now.")
+        }
+        try input.write(contentsOf: Data("{\"replace\":true}\n".utf8))
     }
 
     func cancel() {

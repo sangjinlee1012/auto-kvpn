@@ -38,14 +38,18 @@ final class Controller {
     /// When the last path report arrived. A report is trusted for ten seconds after it arrived, however long
     /// its probes took, so a slow network cannot make every report stale on arrival.
     private var pathArrived = Date.distantPast
-    /// Set by Replace Other Session for the next sign-in only.
-    private var replaceOnce = false
     /// True only after the helper confirms that the requested stop and cleanup have finished.
     private(set) var disconnectConfirmed = false
     private(set) var tunnel: [String: Any] = [:]
     private(set) var statistics = Statistics()
     /// A verification code is pending and must be typed by hand.
     private(set) var awaitingCode = false
+    /// The current verified sign-in is waiting for replacement consent until this deadline.
+    private(set) var confirmationExpiresAt: Date?
+    private var authenticationExpiresAt: Date?
+    private var smsRequested = false
+    /// Retains the required action across sleep and network changes until an explicit retry.
+    private var authenticationFailure: Finding?
     private(set) var activity: [String] = []
     private(set) var nextAttempt: Date?
     private(set) var comparingRoutes = false
@@ -178,7 +182,7 @@ final class Controller {
             result[.tunnel] = true
             if kaistFailures > 0 { result[.kaist] = false } else if kaistAnswered { result[.kaist] = true }
         }
-        if let finding { result[finding.link] = false }
+        if let finding, confirmationExpiresAt == nil { result[finding.link] = false }
         return result
     }
 
@@ -204,8 +208,8 @@ final class Controller {
         if settings.desired && !blocked { refresh(); return }
         settings.desired = true
         disconnectConfirmed = false
-        replaceOnce = false
         blocked = false
+        authenticationFailure = nil
         do { try save(settings); stopNeedsSaving = false }
         catch {
             settings.desired = false
@@ -220,11 +224,11 @@ final class Controller {
         settings.desired = false
         disconnectConfirmed = false
         clearingSession = false
-        replaceOnce = false
         do { try save(settings); stopNeedsSaving = false }
         catch { stopNeedsSaving = true; saveFailure = error.localizedDescription }
         invalidateWork()
         blocked = false
+        authenticationFailure = nil
         retry?.invalidate()
         deadline?.invalidate()
         nextAttempt = nil
@@ -238,29 +242,35 @@ final class Controller {
         }
     }
 
-    /// Explicit permission for one fresh attempt. Never persisted and never exempt from the sign-in limit.
+    /// Continue this verified attempt. Consent is never carried into a later sign-in.
     func replaceOtherSession() {
-        guard settings.desired, finding?.fix == .replaceSession, !authenticating else { return }
-        replaceOnce = true
-        blocked = false
-        nextAttempt = nil
-        retry?.invalidate()
-        path = nil
-        refresh()
+        guard settings.desired, authenticating, finding?.fix == .replaceSession,
+              let expiry = confirmationExpiresAt, expiry > now() else { return }
+        do {
+            try authentication.confirmReplacement()
+            confirmationExpiresAt = nil
+            statistics.noteIntervention()
+            show(.connecting, "Finishing the verified sign-in and replacing the other session. No new SMS is needed.")
+        } catch {
+            invalidateWork()
+            pauseAuthentication(Finding(link: .signIn, sentence: error.localizedDescription))
+        }
+    }
+
+    /// Retry is not offered while another authentication step is pending.
+    var retryAvailable: Bool {
+        settings.desired && !authenticating && [.waiting, .actionRequired].contains(connection)
     }
 
     func retryNow() {
+        guard retryAvailable else { return }
         statistics.noteIntervention()
-        if authenticating && awaitingCode {
-            // The person gave up on a pending code: a new sign-in requests a fresh one.
-            invalidateWork()
-        }
         blocked = false
+        authenticationFailure = nil
         retry?.invalidate()
         nextAttempt = nil
         path = nil
         policy.networkChanged()
-        guard settings.desired else { return }
         if let error = tunnel["network_error"] as? String, !error.isEmpty {
             callHelper(["operation": "resume"]) { [weak self] result in self?.tunnel = result; self?.schedule(2) }
         } else { refresh() }
@@ -274,10 +284,10 @@ final class Controller {
         settings = updated
         statistics.accountChanged()
         invalidateWork()
-        replaceOnce = false
         disconnectConfirmed = false
         clearingSession = true
         blocked = false
+        authenticationFailure = nil
         nextAttempt = nil
         // Even a stopped transport can retain the previous account's cookie in the helper.
         callHelper(["operation": "stop"]) { [weak self] result in
@@ -436,6 +446,10 @@ final class Controller {
             show(.waiting, sentence, Finding(link: .network, sentence: sentence, waiting: true, notifyAfter: nil))
             return
         }
+        if let failure = authenticationFailure {
+            show(.actionRequired, failure.sentence, failure)
+            return
+        }
         if running, let expires = tunnel["expires_at"] as? Double, expires > 0, expires <= now().timeIntervalSince1970 {
             stopProbes()
             show(.connecting, "Renewing the session, which KAIST ends after ten hours.")
@@ -467,7 +481,6 @@ final class Controller {
         // Check the way to the KVPN server first, so no code is requested while it cannot be reached.
         guard let path, now().timeIntervalSince(pathArrived) < 10 else { startPathCheck(); return }
         if let found = path.finding {
-            replaceOnce = false
             show(found.waiting ? .waiting : .actionRequired, found.sentence, found)
             schedule(found.link == .network && found.notifyAfter == nil ? 60 : policy.delayAfterFailure())
             return
@@ -542,33 +555,22 @@ final class Controller {
 
     private func signIn() {
         let now = self.now()
-        settings.signIns.removeAll { now.timeIntervalSince($0) >= 3600 }
-        if settings.signIns.count >= 3, let first = settings.signIns.min() {
-            replaceOnce = false
-            let next = first.addingTimeInterval(3600)
-            let sentence = "Three sign-ins in the last hour, each with an SMS code. The next one is at \(Self.clock.string(from: next))."
-            show(.waiting, sentence, Finding(link: .signIn, sentence: sentence, waiting: true, notifyAfter: 0))
-            schedule(max(1, next.timeIntervalSince(now)))
-            return
-        }
-        let replace = replaceOnce
-        replaceOnce = false
         let password: String
         do {
             guard !settings.username.isEmpty else { throw KVPNError.message("No KAIST account is saved. Save it in Settings.") }
             password = try self.password(settings.username)
         } catch {
-            blocked = true
-            show(.actionRequired, error.localizedDescription, Finding(link: .signIn, sentence: error.localizedDescription, fix: .account))
+            pauseAuthentication(Finding(link: .signIn, sentence: error.localizedDescription, fix: .account))
             return
         }
         do {
-            settings.signIns.append(now)
-            try save(settings)
+            smsRequested = false
             authenticating = true
-            show(.connecting, "Signing in to KAIST.")
+            confirmationExpiresAt = nil
+            authenticationExpiresAt = now.addingTimeInterval(300)
+            show(.connecting, "Signing in to KAIST. No action is needed yet.")
             let token = generation
-            try authentication.start(settings: settings, password: password, replace: replace) { [weak self] value in
+            try authentication.start(settings: settings, password: password) { [weak self] value in
                 guard let self, self.generation == token else { return }
                 self.authenticationEvent(value)
             }
@@ -576,21 +578,22 @@ final class Controller {
             if observesSystem { deadline = Self.scheduleTimer(interval: 300, repeats: false) { [weak self] _ in
                 guard let self else { return }
                 self.invalidateWork()
-                self.blocked = true
                 let sentence = "Sign-in took more than five minutes. Choose Retry Now when the KAIST sign-in service works."
-                self.show(.actionRequired, sentence, Finding(link: .signIn, sentence: sentence))
+                self.pauseAuthentication(Finding(link: .signIn, sentence: sentence))
             } }
         } catch {
-            authenticating = false
-            blocked = true
-            show(.actionRequired, error.localizedDescription, Finding(link: .signIn, sentence: error.localizedDescription))
+            invalidateWork()
+            pauseAuthentication(Finding(link: .signIn, sentence: error.localizedDescription))
         }
     }
 
     private func authenticationEvent(_ value: [String: Any]) {
         guard settings.desired else { return }
         switch value["event"] as? String {
+        case "sms-requested":
+            smsRequested = true
         case "code":
+            smsRequested = true
             if value["automatic"] as? Bool == true {
                 awaitingCode = false
                 show(.connecting, "Waiting for the SMS code. It is read from Messages as soon as it arrives.")
@@ -600,8 +603,16 @@ final class Controller {
                 show(.actionRequired, sentence, Finding(link: .signIn, sentence: sentence,
                                                   fix: Fix(smsReason: value["reason"] as? String) ?? .enterCode))
             }
+        case "replacement":
+            guard authenticating, let expiry = value["expires_at"] as? Double else { return }
+            awaitingCode = false
+            confirmationExpiresAt = min(Date(timeIntervalSince1970: expiry), authenticationExpiresAt ?? now().addingTimeInterval(120))
+            let sentence = value["message"] as? String ?? "Another session is active. Choose Replace Other Session to finish this sign-in, or Disconnect to leave it alone."
+            show(.actionRequired, sentence, Finding(link: .signIn, sentence: sentence, fix: .replaceSession))
         case "session":
             deadline?.invalidate()
+            confirmationExpiresAt = nil
+            authenticationExpiresAt = nil
             awaitingCode = false
             guard let cookie = value["cookie"] as? String, validCookie(cookie),
                   let lifetime = value["lifetime"] as? Double else { return }
@@ -618,36 +629,55 @@ final class Controller {
             }
         case "error":
             deadline?.invalidate()
+            confirmationExpiresAt = nil
+            authenticationExpiresAt = nil
             authenticating = false
             awaitingCode = false
             let sentence = value["message"] as? String ?? "Sign-in failed."
             let kind = value["kind"] as? String
-            if kind == "network" {
+            if kind == "network" && !smsRequested {
                 // The sign-in service stopped answering: check the path again before the next attempt.
                 path = nil
                 show(.connecting, sentence)
                 schedule(policy.delayAfterFailure())
             } else {
-                blocked = true
                 let fix: Fix? = kind == "code" ? Fix(smsReason: value["reason"] as? String)
-                    : kind == "account" ? .account : kind == "session" ? .replaceSession : nil
-                show(.actionRequired, sentence, Finding(link: .signIn, sentence: sentence, fix: fix))
+                    : kind == "account" ? .account : nil
+                let explanation = kind == "network"
+                    ? sentence + " An SMS was already requested. Automatic sign-in is paused to avoid repeated codes. Choose Retry Now to try again."
+                    : sentence
+                pauseAuthentication(Finding(link: .signIn, sentence: explanation, fix: fix))
             }
         case "ended":
+            deadline?.invalidate()
             if authenticating {
+                confirmationExpiresAt = nil
+                authenticationExpiresAt = nil
                 authenticating = false
                 awaitingCode = false
-                blocked = true
                 let sentence = "Sign-in ended without a session. Choose Retry Now."
-                show(.actionRequired, sentence, Finding(link: .signIn, sentence: sentence))
+                pauseAuthentication(Finding(link: .signIn, sentence: sentence))
             }
         default: break
         }
     }
 
+    private func pauseAuthentication(_ failure: Finding) {
+        blocked = true
+        authenticationFailure = failure
+        retry?.invalidate()
+        nextAttempt = nil
+        show(.actionRequired, failure.sentence, failure)
+    }
+
     /// Cancels work tied to an old request, account or network. Helper effects already queued are
     /// ordered on the worker queue, but their replies must not update the new state.
-    private func invalidateWork() {
+    private func invalidateWork(pauseRequestedSMS: Bool = false) {
+        if pauseRequestedSMS && authenticating && smsRequested {
+            let sentence = "Sign-in was interrupted after an SMS was requested. Choose Retry Now for a new attempt. Automatic sign-in is paused to avoid repeated codes."
+            pauseAuthentication(Finding(link: .signIn, sentence: sentence))
+        }
+        smsRequested = false
         generation += 1
         // An old comparison finishes within its timeout. Keep it in flight to prevent overlap.
         comparisonMessage = nil
@@ -655,6 +685,8 @@ final class Controller {
         path = nil
         authentication.cancel()
         authenticating = false
+        confirmationExpiresAt = nil
+        authenticationExpiresAt = nil
         awaitingCode = false
         deadline?.invalidate()
         stopProbes()
@@ -663,8 +695,7 @@ final class Controller {
     func setSleeping(_ asleep: Bool) {
         sleeping = asleep
         if asleep {
-            invalidateWork()
-            replaceOnce = false
+            invalidateWork(pauseRequestedSMS: true)
             retry?.invalidate()
             if settings.desired {
                 let sentence = "This Mac is asleep. Auto KVPN reconnects after wake."
@@ -675,8 +706,7 @@ final class Controller {
 
     func networkChanged(_ available: Bool) {
         online = available
-        invalidateWork()
-        replaceOnce = false
+        invalidateWork(pauseRequestedSMS: true)
         guard settings.desired, !sleeping else { changed?(); return }
         retry?.invalidate()
         nextAttempt = nil

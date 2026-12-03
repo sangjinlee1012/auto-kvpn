@@ -16,14 +16,13 @@ struct SettingsTests {
         #expect(DisplayPreferences(defaults: defaults).refreshInterval == .fiveSeconds)
     }
 
-    @Test func existingUnversionedSettingsKeepAccountIntentAndSignInLimit() throws {
+    @Test func existingSettingsKeepAccountAndIntentWhenUpgraded() throws {
         let data = Data(#"{"username":"example","realm":"KAIST Members","desired":true,"signIns":[10,20,30]}"#.utf8)
         let settings = try JSONDecoder().decode(AccountSettings.self, from: data)
         #expect(settings.username == "example")
         #expect(settings.desired)
-        #expect(settings.signIns.count == 3)
         let saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as! [String: Any]
-        #expect(saved["formatVersion"] as? Int == 1)
+        #expect(saved["formatVersion"] as? Int == 2)
         #expect(saved["desired"] as? Bool == true)
     }
 

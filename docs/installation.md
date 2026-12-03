@@ -25,7 +25,7 @@ If Command Line Tools are already installed, macOS says so. Then clone this repo
 ```sh
 git clone https://github.com/sangjinlee1012/auto-kvpn.git
 cd auto-kvpn
-git switch --detach v0.3.3
+git switch --detach v0.3.4
 ./scripts/test.sh
 ./scripts/install.sh
 ```
@@ -46,18 +46,18 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ## Upgrade
 
-Read the candidate's release notes first. In your existing clone, fetch and select the new tag. For 0.3.3:
+Read the candidate's release notes first. In your existing clone, fetch and select the new tag. For 0.3.4:
 
 ```sh
 git fetch origin --tags
-git switch --detach v0.3.3
+git switch --detach v0.3.4
 ./scripts/test.sh
 ./scripts/install.sh
 ```
 
 If Git reports local modifications, preserve or commit them before switching. Do not discard them to make installation proceed. A developer can also install a reviewed `main` checkout. About Auto KVPN identifies its commit and whether the build included local changes.
 
-The installer builds before stopping the installed app. Installing restarts the VPN transport, so SSH sessions, transfers and downloads may be interrupted. Choose a suitable time. The account, Keychain password, sign-in rate limit and saved Connect/Disconnect choice are preserved. A requested connection is retried after installation. A stopped connection stays stopped. KAIST may still report a session left by a failed logout. It is replaced only after you choose **Replace Other Session**.
+The installer builds before stopping the installed app. Installing restarts the VPN transport, so SSH sessions, transfers and downloads may be interrupted. Choose a suitable time. The account, Keychain password and saved Connect/Disconnect choice are preserved. Version 0.3.4 removes the earlier hourly sign-in quota. It reads the existing account and intent, then saves settings format 2. Older releases cannot read that format. Keep a backup before downgrading. A requested connection is retried after installation. A stopped connection stays stopped. KAIST may still report a session left by a failed logout. It is replaced only after you choose **Replace Other Session**.
 
 The same signing identity is intended to preserve privacy and Keychain access. Check **Settings → Setup** after an upgrade because macOS can still require renewed permission. If the signing identity or its private key is lost, fix that in Keychain Access, rebuild, then grant Full Disk Access and review Keychain access when requested. Follow the [password recovery guidance](usage.md#troubleshooting) if saving fails. A failed update never deletes the previous password automatically. Never store the Mac password in a configuration file or script.
 

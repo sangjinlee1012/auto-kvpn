@@ -10,6 +10,7 @@ from kvpn_gateway import Account, ExistingSessionError, GatewayError, REALMS, si
 from kvpn_sms import SMSReader, SMSError
 
 CODE_WAIT_SECONDS = 120
+REPLACEMENT_WAIT_SECONDS = 120
 # Causes the person can fix while a code is pending. The others need a code typed by hand.
 RECOVERABLE = {"permission", "no-messages"}
 
@@ -35,6 +36,8 @@ def obtain_code(send):
     except SMSError as error:
         sender = None
         problem = error
+    # Delivery can succeed even if its HTTP response is lost. Do not automatically repeat it.
+    emit({"event": "sms-requested"})
     send("sms")
     emit(code_event(problem))
     deadline = time.monotonic() + CODE_WAIT_SECONDS
@@ -75,9 +78,10 @@ class CodeTimeout(GatewayError):
     """No code within the wait. Keeps the reason automatic reading was unavailable."""
 
     def __init__(self, problem):
-        message = "No verification code arrived within two minutes."
-        if problem is not None:
+        message = "SMS verification timed out after two minutes. This sign-in has ended."
+        if problem is not None and problem.reason in RECOVERABLE:
             message += " " + str(problem)
+        message += " Choose Retry Now to request a new code, or Disconnect to stop."
         super().__init__(message)
         self.reason = problem.reason if problem is not None else None
 
@@ -88,28 +92,46 @@ def code_event(problem):
     return {"event": "code", "automatic": False, "reason": problem.reason, "message": str(problem)}
 
 
+def confirm_replacement():
+    """Keep this verified HTTPS sign-in alive while the app asks for explicit consent.
+
+    Consent applies to this pending gateway confirmation only. Closing the pipe or
+    reaching the deadline ends the attempt without replacing another session.
+    """
+    deadline = time.monotonic() + REPLACEMENT_WAIT_SECONDS
+    emit({"event": "replacement", "expires_at": time.time() + REPLACEMENT_WAIT_SECONDS,
+          "message": "SMS verification succeeded, but another KVPN session is active. "
+                     "Choose Replace Other Session to disconnect it and finish connecting here, "
+                     "or Disconnect to leave it alone. No new SMS is needed."})
+    while time.monotonic() < deadline:
+        ready, _, _ = select.select([sys.stdin], [], [], min(2, max(0, deadline - time.monotonic())))
+        if ready:
+            line = sys.stdin.readline(1024)
+            if not line:
+                raise ExistingSessionError("Sign-in cancelled. The other session was not replaced.")
+            value = json.loads(line)
+            if isinstance(value, dict) and set(value) == {"replace"} and value["replace"] is True:
+                return True
+    raise ExistingSessionError("Session confirmation expired. The other session was not replaced. "
+                               "Choose Retry Now for a new sign-in, or Disconnect to stop.")
+
+
 def main():
-    replace = False
     try:
         value = json.loads(sys.stdin.readline(16_384))
+        if not isinstance(value, dict) or set(value) != {"username", "password", "realm"}:
+            raise ValueError("Invalid account request")
         username = value["username"]
         password = value["password"]
         realm = value["realm"]
-        # One explicit Replace Other Session action permits ending an existing gateway session.
-        # Saved expiry times never establish who owns the session now.
-        replace = value.get("replace", False)
-        if not isinstance(username, str) or not isinstance(password, str) or realm not in REALMS \
-                or not isinstance(replace, bool):
+        if not isinstance(username, str) or not isinstance(password, str) or realm not in REALMS:
             raise ValueError("Invalid account")
-        session = sign_in(Account(username, password, realm), obtain_code, allow_replacement=lambda: replace)
+        session = sign_in(Account(username, password, realm), obtain_code, allow_replacement=confirm_replacement)
         emit({"event": "session", "cookie": session.dsid, "authenticated_at": session.authenticated_at,
               "lifetime": min(session.max_session_seconds or 36000, 36000),
               "estimated": session.max_session_seconds is None})
     except ExistingSessionError as error:
-        message = str(error) if replace else (
-            "KAIST reports another active session. Choose Replace Other Session to connect here. "
-            "This disconnects that session, which may be on another device.")
-        emit({"event": "error", "kind": "session", "message": message})
+        emit({"event": "error", "kind": "session", "message": str(error)})
     except CodeTimeout as error:
         emit({"event": "error", "kind": "code", "reason": error.reason, "message": str(error)})
     except GatewayError as error:

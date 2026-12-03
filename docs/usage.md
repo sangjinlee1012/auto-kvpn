@@ -7,9 +7,11 @@ Choose **Connect** once. Auto KVPN restores and renews the requested connection 
 Open **Settings → Setup** from the shield menu. The checklist says what is missing and gives the relevant action:
 
 1. **System helper:** installation starts it. **Repair Installation…** restarts it using a macOS administrator dialog. An incompatible version instead needs [reinstallation](installation.md#upgrade).
-2. **KAIST account:** save your KAIST ID, password and realm in **Account**. This is never your Mac password. Earlier terminal-tool credentials are not imported. Saving new account details ends the previous session before signing in again if a connection is requested.
+2. **KAIST account:** save your KAIST ID, password and realm in **Account**. This is never your Mac password. Earlier terminal-tool credentials are not imported. A blank password field does not mean the saved password is missing. Enter it again only when saving account changes. Saving new account details ends the previous session before signing in again if a connection is requested.
 3. **Automatic SMS codes:** on the iPhone, enable **Settings → Apps → Messages → Text Message Forwarding** for this Mac. In macOS **System Settings → Privacy & Security → Full Disk Access**, enable **Auto KVPN**. If missing, add `/Applications/AutoKVPN.app`. Choose **Quit & Reopen** if macOS offers it. The app returns automatically. Return to Setup and choose **Check Again**.
 4. **Notifications:** optional. Allow them to hear about failures that need attention. Declining leaves all guidance in the menu and does not block connection.
+
+A completed Setup checklist confirms the prerequisites, not an active VPN connection. Check the status panel for the current state and required action.
 
 Choose **Connect**. Automatic reading also requires identifying KAIST's sender from a recent KVPN code text. If none arrived in the last 30 days, or the sender cannot be identified safely, use **Enter Verification Code…** for that attempt. Later codes can be automatic once the sender is recognizable. The app reads only fresh matching messages for the pending attempt.
 
@@ -23,9 +25,23 @@ Choose **Connect**. Automatic reading also requires identifying KAIST's sender f
 | Exclamation mark | Action required | The menu explains what needs attention and offers the relevant action. |
 | Outline | Off | No connection is requested. During shutdown, read the message until it says Disconnected. |
 
-The path lists the links that work and the first known failure: **Network › Internet › KVPN server › Sign-in › Tunnel › KAIST**. The first action may be **Open Network Sign-in Page**, **Open Network Settings…**, **Open Full Disk Access Settings…** or **Enter Verification Code…**. **Retry Now** rechecks the path. It does not bypass the fresh-sign-in limit.
+The path lists the links that work and the first known failure: **Network › Internet › KVPN server › Sign-in › Tunnel › KAIST**. Pending replacement confirmation is not marked as a rejected sign-in.
 
-**Replace Other Session** ends a session KAIST reports for this account, which may be on another device. Choose it only if you intend to disconnect that session. Permission applies to one fresh attempt, stays within the sign-in limit, and is cancelled by Disconnect, account changes, sleep or a network change. A saved expiry time never establishes session ownership. The command interface and notification clicks do not authorize replacement. This conflict is checked after SMS verification, so reaching it means that code was already accepted. Another SMS will not remove the conflict without replacement consent.
+| What the panel says | What to do | What happens next |
+| --- | --- | --- |
+| No network, unavailable server or tunnel recovery | Wait, or fix the named network problem. | Auto KVPN checks again. When a retry is scheduled, its countdown is shown. |
+| Network sign-in or DNS settings needed | Use the offered network action. | The next path check detects recovery. No VPN code is requested before the path works. |
+| Waiting for an automatic SMS code | Wait for Messages forwarding. No manual step is needed yet. | The pending attempt reads a fresh code for up to two minutes. |
+| Messages permission or forwarding missing | Use the named settings action. You can enter the current code manually while the attempt remains open. | Restored Messages access can be detected without requesting another SMS. |
+| SMS verification timed out | Fix any named permission problem, then choose **Retry Now**. | The ended attempt cannot accept an old code. A new attempt requests a new code. |
+| Another KVPN session is active | Choose **Replace Other Session** only if that session may be disconnected. Otherwise choose **Disconnect**. | The same verified sign-in continues. No second SMS or sign-in attempt is needed. |
+| Session confirmation expired | Choose **Retry Now** for a new attempt, or **Disconnect**. | The other session was left alone. Replacement will require consent again. |
+| Sign-in failed or was interrupted after an SMS request | Choose **Retry Now** when ready. | Automatic sign-in pauses to prevent repeated code requests. Retry is available immediately. |
+| Account, installation or unexpected error | Follow the named action. For a repeated unexpected error, inspect **Settings → Activity** and report it. | Account errors pause automatic sign-in. Retry is available immediately after the attempt ends. |
+
+**Replace Other Session** confirms only the pending gateway exchange. It may end a connection on another device. Confirmation is available for up to two minutes, within the five-minute limit for the whole sign-in. Disconnect, account changes, sleep, a network change or an app restart cancels it. A saved expiry time never establishes session ownership. Commands and notification clicks cannot authorize replacement.
+
+There is no hourly sign-in quota. Network and tunnel recovery remain automatic, with retry backoff capped at 30 seconds. Once an SMS request has begun, a failed or interrupted sign-in pauses to avoid repeating codes. **Retry Now** starts a new attempt immediately. This pause survives network changes and sleep while the app is running. Explicit Connect, account changes or restarting the app can also start a new attempt. Successful session renewal remains automatic. KAIST can still reject or limit requests independently.
 
 Click the shield to open the live status panel. Connection changes and their actions appear immediately while it is open. Statistics, elapsed times and the history axis refresh every five seconds by default. Choose **Settings → General → Statistics refresh** for 2, 5, 10 or 30 seconds. The timer stops when the panel closes. This controls display refresh only, not network-check or authentication frequency. Each probe retains its actual measurement time.
 
@@ -81,7 +97,7 @@ Display units scale automatically: byte totals use bytes, KB, MB or GB as approp
 
 The app does not keep the Mac awake. On wake or a network change, it rebuilds the transport using the existing session when possible. A new sign-in is requested only when a session is unavailable or expires. KAIST normally ends sessions after ten hours. Renewal needs a working network and successful authentication, including a fresh verification code when required.
 
-Automatic retries wait 2, 5, 10, 20 and then at most 30 seconds. No-network waiting uses macOS events and a slower fallback check where the path check detected the outage. New sign-ins are separately limited to three per hour, across restarts. That limit can require waiting longer than 30 seconds. Wrong credentials, conflicting sessions and unexpected sign-in pages pause automatic authentication until corrected.
+Automatic retries wait 2, 5, 10, 20 and then at most 30 seconds. No-network waiting uses macOS events and a slower fallback check where the path check detected the outage. Wrong credentials, conflicting sessions and unexpected sign-in pages pause automatic authentication until corrected.
 
 While the tunnel is configured, the app checks KAIST about once per minute. It tries the supplied DNS servers through the tunnel within one five-second budget. An unsuccessful check changes the state to Waiting. Two consecutive failures rebuild the transport, even if it never answered. This does not request another SMS while the existing session is usable. A network event can trigger recovery sooner.
 
@@ -104,7 +120,7 @@ auto-kvpn --version
 
 Connect keeps connection intent on. Disconnect turns it off. Both start the installed app if needed. Their successful exit means the request was accepted, not that connection or cleanup has finished. Poll status for the result. Status and Activity alone do not start the app. There is no single-session mode, password argument, code argument or command to replace another session.
 
-While connecting or connected, repeated Connect requests keep the same attempt or transport. They do not request another code. After an error that needs attention, Connect retries within the sign-in limit. Opening the app again leaves the existing instance in charge.
+While connecting or connected, repeated Connect requests keep the same attempt or transport. They do not request another code. After an error that needs attention, Connect retries when explicitly requested. Opening the app again leaves the existing instance in charge.
 
 | JSON field | Meaning |
 | --- | --- |
@@ -125,7 +141,7 @@ These operations never return passwords, cookies or SMS codes. They do not grant
 ## Troubleshooting
 
 - **Connected, but SSH fails:** Connected checks a KAIST DNS service, not your PC. Confirm the hostname, port and the remote machine's availability through an authorized route. Read the path and Activity first. A later silent tunnel becomes Waiting on its next probe.
-- **No automatic SMS:** follow the first-connection steps above and **Check Again**. A pending attempt can pick up restored Messages access. If macOS restarts the app, the cancelled attempt is not reused. A new attempt remains subject to the sign-in limit.
+- **No automatic SMS:** follow the first-connection steps above and **Check Again**. A pending attempt can pick up restored Messages access. If macOS restarts the app, the cancelled attempt is not reused. A new attempt requests a fresh code.
 - **Office Ethernet has no DNS after moving the dock:** macOS can create a different network service for a dock on another port. The menu may identify a sibling service with saved settings. Compare the services in Network Settings. For the KAIST office connection, the required DNS addresses may be `143.248.1.177` and `143.248.2.177`. Enter the values your network requires for the actual active service, or return to the original port. This is a diagnosis to check, not proof of the cause in every dock failure.
 - **Saved password cannot be used or updated:** unlock the login Keychain in Keychain Access, review Auto KVPN's access, then use **Retry Now** or try **Save** again. A missing password must be saved in **Settings → Account**. Failed access never causes automatic deletion. If a signing change requires manually replacing the Keychain item, first make sure you know the KAIST password. Read errors do not prove that the stored password is wrong.
 - **Saved settings cannot be read:** the app preserves the file and explains its path. Restore it from backup, or move it aside and reopen the app to set up again. For an unsupported newer format, reinstall the newer application first.
@@ -144,4 +160,4 @@ When reporting a problem, include the app/helper/runtime versions, macOS version
 - The app starts after login. It cannot renew while the Mac is asleep or logged out, without internet, or when authentication requires user action.
 - Automatic SMS depends on iPhone forwarding, macOS permissions and recognizing the sender. KAIST can change its sign-in pages and break this unofficial client.
 - The copied OpenConnect `nc` protocol is experimental. The transport uses deprecated macOS `sandbox-exec`. Future OS compatibility is not guaranteed.
-- Version 0.3.3 is a candidate. Offline checks do not establish real ten-hour renewal or every physical network transition.
+- Version 0.3.4 is a candidate. Offline checks do not establish real ten-hour renewal or every physical network transition.

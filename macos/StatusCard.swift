@@ -17,6 +17,9 @@ struct StatusSnapshot {
     var setup: String?
     var finding: Finding?
     var awaitingCode = false
+    var confirmationExpiresAt: Date?
+    var retryAt: Date?
+    var retryAvailable = false
     var requested = false
     var needsDisconnect = false
     var actionGeneration = 0
@@ -43,6 +46,9 @@ extension StatusSnapshot {
         }
         finding = controller.finding
         awaitingCode = controller.awaitingCode
+        confirmationExpiresAt = controller.confirmationExpiresAt
+        retryAt = controller.connection == .waiting ? controller.nextAttempt : nil
+        retryAvailable = controller.retryAvailable
         requested = controller.settings.desired
         needsDisconnect = controller.needsDisconnect
         actionGeneration = controller.actionGeneration
@@ -148,6 +154,18 @@ struct StatusCard: View {
                     }
                 } else {
                     Text(snapshot.message).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    if let retry = snapshot.retryAt {
+                        Text(retry > snapshot.capturedAt
+                             ? "Automatic retry in \(ReadingFormat.duration(retry.timeIntervalSince(snapshot.capturedAt)))"
+                             : "Automatic retry is due. Checking the connection…")
+                            .font(.callout.monospacedDigit()).fontWeight(.medium)
+                    }
+                    if let expiry = snapshot.confirmationExpiresAt {
+                        Text(expiry > snapshot.capturedAt
+                             ? "Confirm within \(ReadingFormat.duration(expiry.timeIntervalSince(snapshot.capturedAt)))"
+                             : "Confirmation expired. Closing this sign-in…")
+                            .font(.callout.monospacedDigit()).fontWeight(.medium)
+                    }
                     if !snapshot.links.isEmpty { PathChain(links: snapshot.links) }
                 }
                 if let setup = snapshot.setup {
@@ -163,13 +181,14 @@ struct StatusCard: View {
         VStack(alignment: .leading, spacing: 10) {
             if let fix = snapshot.finding?.fix {
                 Button(fix.title) { perform(.fix(fix)) }.buttonStyle(.borderedProminent)
+                    .disabled(fix == .replaceSession && (snapshot.confirmationExpiresAt ?? .distantPast) <= snapshot.capturedAt)
             }
             if snapshot.awaitingCode && snapshot.finding?.fix != .enterCode {
                 Button(Fix.enterCode.title) { perform(.enterCode) }
             }
             if snapshot.setup != nil { Button("Finish Setup…") { perform(.setup) } }
             HStack(spacing: 12) {
-                if snapshot.requested && [.waiting, .actionRequired].contains(snapshot.connection) {
+                if snapshot.retryAvailable {
                     Button("Retry Now") { perform(.retry) }
                 }
                 if snapshot.needsDisconnect { Button("Disconnect") { perform(.disconnect) } }

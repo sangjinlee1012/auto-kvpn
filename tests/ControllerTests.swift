@@ -5,15 +5,15 @@ import Testing
 
 final class FakeAuthentication: AuthenticationSession {
     var starts = 0
-    var replacements: [Bool] = []
+    var confirmations = 0
     var cancellations = 0
     var event: (([String: Any]) -> Void)?
-    func start(settings: AccountSettings, password: String, replace: Bool, event: @escaping ([String: Any]) -> Void) throws {
+    func start(settings: AccountSettings, password: String, event: @escaping ([String: Any]) -> Void) throws {
         starts += 1
-        replacements.append(replace)
         self.event = event
     }
     func submit(code: String) throws {}
+    func confirmReplacement() throws { confirmations += 1 }
     func cancel() { cancellations += 1 }
 }
 
@@ -214,51 +214,71 @@ struct ControllerTests {
         #expect(fixture.authentication.starts == 1)
     }
 
-    @Test func anotherActiveSessionIsReplacedOnlyWhenThePersonChoosesIt() {
+    @Test func replacementContinuesTheVerifiedAttemptWithoutAnotherSignIn() {
         let fixture = ControllerFixture()
         fixture.controller.connect()
-        #expect(fixture.authentication.replacements == [false])
-        fixture.authentication.event?(["event": "error", "kind": "session", "message": "Another session is active."])
+        fixture.authentication.event?(["event": "replacement", "expires_at": fixture.now.addingTimeInterval(120).timeIntervalSince1970])
         #expect(fixture.controller.connection == .actionRequired)
-        #expect(fixture.controller.status()["fix"] as? String == "replace-session")
-        fixture.advance(60)
-        #expect(fixture.authentication.starts == 1)
+        #expect(fixture.controller.finding?.fix == .replaceSession)
+        #expect(!fixture.controller.retryAvailable)
+        #expect(fixture.controller.links[.signIn] != false)
+        fixture.controller.retryNow()
+        fixture.advance(30)
+        #expect(fixture.authentication.confirmations == 0)
         fixture.controller.replaceOtherSession()
-        #expect(fixture.authentication.replacements == [false, true])
+        fixture.controller.replaceOtherSession()
+        #expect(fixture.authentication.confirmations == 1)
+        #expect(fixture.authentication.starts == 1)
+        fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        fixture.advance(2)
+        #expect(fixture.controller.connection == .connected)
     }
 
-    @Test func restartingNeverGrantsPermissionToReplaceAGatewaySession() {
+    @Test func restartAndAutomaticRetryNeverGrantReplacementConsent() {
         let fixture = ControllerFixture()
         fixture.initial.desired = true
         fixture.controller.refresh()
-        #expect(fixture.authentication.replacements == [false])
         fixture.authentication.event?(["event": "error", "kind": "network", "message": "No answer."])
         fixture.advance(30)
-        #expect(fixture.authentication.replacements == [false, false])
+        #expect(fixture.authentication.starts == 2)
+        #expect(fixture.authentication.confirmations == 0)
     }
 
-    @Test func replacementHonorsTheLimitAndDoesNotCarryPermissionIntoALaterAttempt() {
+    @Test(arguments: ["disconnect", "network", "sleep", "account"])
+    func invalidatingTheAttemptCancelsItsReplacementConfirmation(change: String) throws {
         let fixture = ControllerFixture()
         fixture.controller.connect()
-        fixture.authentication.event?(["event": "error", "kind": "session", "message": "Another session is active."])
-        fixture.controller.settings.signIns = [fixture.now, fixture.now, fixture.now]
+        let oldEvent = fixture.authentication.event
+        oldEvent?(["event": "replacement", "expires_at": fixture.now.addingTimeInterval(120).timeIntervalSince1970])
+        switch change {
+        case "disconnect": fixture.controller.disconnect()
+        case "network": fixture.controller.networkChanged(false)
+        case "sleep": fixture.controller.setSleeping(true)
+        default: try fixture.controller.updateAccount(username: "changed", realm: "KAIST Members")
+        }
+        // A late worker event cannot restore the old confirmation or start its tunnel.
+        oldEvent?(["event": "replacement", "expires_at": fixture.now.addingTimeInterval(120).timeIntervalSince1970])
+        oldEvent?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
         fixture.controller.replaceOtherSession()
-        #expect(fixture.authentication.replacements == [false])
-        fixture.advance(3600)
-        #expect(fixture.authentication.replacements == [false, false])
+        #expect(fixture.authentication.confirmations == 0)
+        #expect(fixture.controller.confirmationExpiresAt == nil)
+        #expect(!fixture.operations.contains("start"))
     }
 
-    @Test func disconnectCancelsReplacementWhileItsPathCheckIsPending() {
+    @Test func expiredConfirmationCannotReplaceAndItsEndedWorkerCanBeRetried() {
         let fixture = ControllerFixture()
         fixture.controller.connect()
-        fixture.authentication.event?(["event": "error", "kind": "session", "message": "Another session is active."])
-        fixture.deferredPaths = true
+        fixture.authentication.event?(["event": "replacement", "expires_at": fixture.now.addingTimeInterval(120).timeIntervalSince1970])
+        fixture.advance(121)
         fixture.controller.replaceOtherSession()
-        fixture.controller.disconnect()
-        fixture.deferredPaths = false
-        fixture.controller.connect()
-        fixture.pathReplies[0](PathReport(network: fixture.network, internet: fixture.internet, server: fixture.server))
-        #expect(fixture.authentication.replacements == [false, false])
+        #expect(fixture.authentication.confirmations == 0)
+        fixture.authentication.event?(["event": "error", "kind": "session", "message": "Confirmation expired."])
+        #expect(fixture.controller.finding?.fix == nil)
+        #expect(fixture.controller.confirmationExpiresAt == nil)
+        #expect(fixture.controller.retryAvailable)
+        fixture.controller.retryNow()
+        #expect(fixture.authentication.starts == 2)
+        #expect(fixture.authentication.confirmations == 0)
     }
 
     @Test func captivePortalAsksThePersonToSignInToTheNetwork() {
@@ -281,6 +301,10 @@ struct ControllerTests {
                                        "message": "Turn on Auto KVPN in Full Disk Access."])
         #expect(fixture.controller.connection == .actionRequired)
         #expect(fixture.controller.awaitingCode)
+        #expect(!fixture.controller.retryAvailable)
+        let cancellations = fixture.authentication.cancellations
+        fixture.controller.retryNow()
+        #expect(fixture.authentication.cancellations == cancellations)
         #expect(fixture.controller.message == "Turn on Auto KVPN in Full Disk Access.")
         #expect(fixture.controller.status()["fix"] as? String == "full-disk-access")
         fixture.authentication.event?(["event": "error", "kind": "code", "reason": "permission",
@@ -288,6 +312,7 @@ struct ControllerTests {
         #expect(fixture.controller.connection == .actionRequired)
         #expect(fixture.controller.finding?.fix == .fullDiskAccess)
         #expect(!fixture.controller.awaitingCode)
+        #expect(fixture.controller.retryAvailable)
     }
 
     @Test func automaticCodeWaitKeepsConnecting() {
@@ -371,18 +396,41 @@ struct ControllerTests {
         #expect(fixture.authentication.starts == 1)
     }
 
-    @Test func persistedSignInLimitSurvivesRetryAndNetworkChanges() {
+    @Test func failedSignInAfterSMSPausesAcrossNetworkChangesButCanBeRetriedImmediately() {
         let fixture = ControllerFixture()
-        fixture.controller.settings.signIns = [fixture.now, fixture.now, fixture.now]
         fixture.controller.connect()
-        #expect(fixture.controller.connection == .waiting)
-        fixture.controller.retryNow()
+        fixture.authentication.event?(["event": "sms-requested"])
+        fixture.authentication.event?(["event": "error", "kind": "network", "message": "No answer."])
+        #expect(fixture.controller.connection == .actionRequired)
+        #expect(fixture.controller.retryAvailable)
         fixture.controller.networkChanged(false)
         fixture.controller.networkChanged(true)
-        fixture.advance(30)
-        #expect(fixture.authentication.starts == 0)
-        fixture.advance(3600)
+        fixture.advance(60)
         #expect(fixture.authentication.starts == 1)
+        #expect(fixture.controller.connection == .actionRequired)
+        #expect(fixture.controller.message.contains("SMS"))
+        // User retries are never held behind an hourly quota, even after repeated failures.
+        for _ in 0..<4 {
+            fixture.controller.retryNow()
+            fixture.authentication.event?(["event": "sms-requested"])
+            fixture.authentication.event?(["event": "error", "kind": "network", "message": "No answer."])
+        }
+        #expect(fixture.authentication.starts == 5)
+        #expect(fixture.controller.retryAvailable)
+    }
+
+    @Test(arguments: ["sleep", "network"])
+    func disruptionAfterSMSRequiresANewExplicitAttempt(change: String) {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        fixture.authentication.event?(["event": "sms-requested"])
+        if change == "sleep" { fixture.controller.setSleeping(true); fixture.controller.setSleeping(false) }
+        else { fixture.controller.networkChanged(false); fixture.controller.networkChanged(true) }
+        fixture.controller.networkChanged(true)
+        fixture.advance(60)
+        #expect(fixture.authentication.starts == 1)
+        #expect(fixture.controller.connection == .actionRequired)
+        #expect(fixture.controller.retryAvailable)
     }
 
     @Test func connectedTunnelReportsEveryLinkAndItsRenewal() {

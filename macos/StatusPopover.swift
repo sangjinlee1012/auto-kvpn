@@ -149,7 +149,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         switch command {
         case .fix(let fix): allowed = sameContext && shown.finding == current.finding && current.finding?.fix == fix
         case .enterCode: allowed = sameContext && current.awaitingCode
-        case .retry: allowed = sameContext && current.requested && [.waiting, .actionRequired].contains(current.connection)
+        case .retry: allowed = sameContext && current.retryAvailable
         default: allowed = true
         }
         guard allowed else { update(); staleAction(); return }

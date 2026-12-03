@@ -9,13 +9,26 @@ struct SettingsView: View {
 
     var body: some View {
         TabView(selection: $model.tab) {
-            GeneralView(preferences: preferences).tabItem { Label("General", systemImage: "gearshape") }.tag("general")
-            SetupView(model: model).tabItem { Label("Setup", systemImage: "checklist") }.tag("setup")
-            AccountView(model: model).tabItem { Label("Account", systemImage: "person.crop.circle") }.tag("account")
-            ActivityView(model: model).tabItem { Label("Activity", systemImage: "clock") }.tag("activity")
+            SettingsPage { GeneralView(preferences: preferences) }
+                .tabItem { Label("General", systemImage: "gearshape") }.tag("general")
+            SettingsPage { SetupView(model: model) }
+                .tabItem { Label("Setup", systemImage: "checklist") }.tag("setup")
+            SettingsPage { AccountView(model: model) }
+                .tabItem { Label("Account", systemImage: "person.crop.circle") }.tag("account")
+            SettingsPage { ActivityView(model: model) }
+                .tabItem { Label("Activity", systemImage: "clock") }.tag("activity")
         }
         .padding(20)
         .frame(width: 520, height: 420)
+    }
+}
+
+/// One owner for the inset between the native tab border and every page's content.
+private struct SettingsPage<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        content().padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 
@@ -44,7 +57,7 @@ struct SetupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(model.complete ? "Auto KVPN is ready. Choose Connect in the menu bar."
+            Text(model.complete ? "Setup is complete. Check the menu bar for connection status and any required action."
                  : "Finish these steps once. Auto KVPN then connects and renews by itself.")
                 .font(.callout).foregroundStyle(.secondary)
             ScrollView {
@@ -89,12 +102,29 @@ struct AccountView: View {
     @State private var loaded = false
 
     var body: some View {
-        Form {
-            Text("Auto KVPN signs in to KVPN with this KAIST account.").font(.callout).foregroundStyle(.secondary)
-            TextField("KAIST ID", text: $username)
-            SecureField("KAIST password", text: $password)
-            Picker("Realm", selection: $realm) { ForEach(["KAIST Members", "Visitors", "Graduates"], id: \.self) { Text($0) } }
-            Text("The password goes into your login Keychain. This is never your Mac password. Saving reconnects a running connection.")
+        VStack(alignment: .leading, spacing: 16) {
+            Text(model.account.state == .done
+                 ? "Your account is saved. You do not need to re-enter the password to connect."
+                 : "Save your KAIST account once. Future connections use the saved password.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 12) {
+                GridRow {
+                    Text("KAIST ID")
+                    TextField("KAIST ID", text: $username).labelsHidden()
+                }
+                GridRow {
+                    Text("KAIST password")
+                    SecureField("Enter to save changes", text: $password)
+                        .accessibilityLabel("KAIST password")
+                }
+                GridRow {
+                    Text("Realm")
+                    Picker("Realm", selection: $realm) {
+                        ForEach(["KAIST Members", "Visitors", "Graduates"], id: \.self) { Text($0) }
+                    }.labelsHidden()
+                }
+            }
+            Text("To change the account, enter its KAIST password and choose Save. The password stays in your login Keychain. This is never your Mac password. Saving reconnects a requested connection.")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Spacer()
@@ -137,6 +167,7 @@ struct ActivityView: View {
                     .font(.system(.caption, design: .monospaced))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
             }
             .background(Color(nsColor: .textBackgroundColor))
         }
