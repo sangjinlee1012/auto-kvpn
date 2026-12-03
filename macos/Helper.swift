@@ -11,6 +11,9 @@ final class Helper {
     private var phase = "stopped"
     private var message = "Disconnected."
     private var networkError: String?
+    // Set when the helper itself rejected a network hook. OpenConnect then reports a failed script,
+    // which must not be reported a second time as a hook that never ran.
+    private var hookRejected = false
     private var outputBuffer = Data()
     private var started = Date.distantPast
 
@@ -76,6 +79,7 @@ final class Helper {
             return status()
         } catch {
             if managedHook {
+                hookRejected = true
                 if case KVPNError.networkUnavailable = error { networkError = nil }
                 else { networkError = error.localizedDescription }
                 if let process, process.isRunning { kill(process.processIdentifier, SIGHUP) }
@@ -110,6 +114,7 @@ final class Helper {
         guard process == nil else { return }
         guard let cookie, expires > Date() else { throw KVPNError.message("A new sign-in is required.") }
         networkError = nil
+        hookRejected = false
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
         child.arguments = ["-D", "ROOT=" + helperRoot, "-f", helperRoot + "/Transport.sb",
@@ -177,7 +182,17 @@ final class Helper {
                 phase = "recovering"
                 message = "VPN transport interrupted."
             }
-            if line.contains("esp session established") { phase = "connected" }
+            // OpenConnect keeps the tunnel open when its network script fails, so an established
+            // encrypted link alone does not mean the address and routes exist.
+            if line.contains("esp session established") && network.device != nil { phase = "connected" }
+            // OpenConnect's network-script failures. Its CSD and HIP script messages have other prefixes.
+            let scriptFailed = line.hasPrefix("failed to spawn script '")
+                || (line.hasPrefix("script '") && (line.contains("returned error") || line.contains("exited abnormally")))
+            if scriptFailed && !hookRejected {
+                hookRejected = true
+                networkError = "The VPN network setup did not run, so no traffic can pass. Reinstall Auto KVPN, then choose Retry Now."
+                kill(source.processIdentifier, SIGHUP)
+            }
         }
     }
 }

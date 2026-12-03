@@ -2,7 +2,7 @@
 
 A small macOS menu bar app that keeps a KAIST KVPN connection requested until you explicitly disconnect. It uses OpenConnect for the tunnel and the KAIST sign-in portal for authentication.
 
-**Version 0.2.0 is a local installation candidate.** The native build and offline tests are available. Real gateway sign-in, ten-hour renewal, sleep recovery and dock changes still require verification on the installed app. Do not assume an uninterrupted connection while moving.
+**Version 0.2.1 is a local installation candidate.** The native build and offline tests are available. Real gateway sign-in, ten-hour renewal, sleep recovery and dock changes still require verification on the installed app. Do not assume an uninterrupted connection while moving.
 
 ## What it does
 
@@ -37,7 +37,7 @@ brew install python openconnect
 Clone and build as your normal user:
 
 ```sh
-git clone --branch codex/menu-bar-app https://github.com/sangjinlee1012/auto-kvpn.git
+git clone https://github.com/sangjinlee1012/auto-kvpn.git
 cd auto-kvpn
 ./scripts/test.sh
 ./scripts/build.sh
@@ -97,6 +97,7 @@ This version supports IPv4 and rejects IPv6 tunnel addresses or excluded-route c
 - **Action needed:** read the menu explanation. Correct Account Settings or complete the code, then use **Retry Now**.
 - **Waiting for internet:** restore Wi-Fi/Ethernet and complete any captive portal. Do not repeatedly request new SMS codes.
 - **Helper unavailable:** rerun the installer and inspect the service with `launchctl print system/local.auto-kvpn.helper`.
+- **Connected, but KAIST hosts are unreachable:** run `auto-kvpn status --json`. A working tunnel reports a `utun` interface and a VPN address under `tunnel`. Empty values mean the network setup did not run. Rebuild and reinstall the current version.
 - **Codes not read automatically:** check Messages forwarding, Full Disk Access and a recent unambiguous KVPN sender. Use manual code entry meanwhile.
 - **DNS disappeared after the old tool:** restore the DNS required by your network. For an office network that requires KAIST DNS, the addresses may be `143.248.1.177` and `143.248.2.177`. Auto KVPN does not automatically impose those settings on other networks.
 

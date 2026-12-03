@@ -27,9 +27,15 @@
             (subpath "/private/preboot/Cryptexes/OS"))))
 
 ; The only subprocess is OpenConnect's fixed shell invocation of the network hook.
+; OpenConnect runs the hook with /bin/sh -c. On macOS /bin/sh is a launcher that executes the
+; shell named by /private/var/select/sh, which can only be bash, dash or zsh. All three are
+; read-only system files. Without them the hook never runs and the tunnel gets no address.
 (deny process-exec
     (require-not
         (require-any
             (literal "/bin/sh")
+            (literal "/bin/bash")
+            (literal "/bin/dash")
+            (literal "/bin/zsh")
             (literal (string-append (param "ROOT") "/runtime/openconnect"))
             (literal (string-append (param "ROOT") "/AutoKVPNHelper")))))

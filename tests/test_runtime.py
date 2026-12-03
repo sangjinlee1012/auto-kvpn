@@ -27,8 +27,17 @@ class RuntimeTests(unittest.TestCase):
             fixture = Path(directory) / "untrusted.conf"
             fixture.write_text("synthetic configuration\n")
             result = self.run_sandbox(["/bin/sh", "-c", 'IFS= read -r value < "$1"', "fixture", str(fixture)])
-        self.assertNotEqual(result.returncode, 0)
+        # The shell must start and then be refused the read, not fail before reading anything.
+        self.assertNotIn("as variant for /bin/sh", result.stderr)
+        self.assertIn("Operation not permitted", result.stderr)
         self.assertNotIn("synthetic configuration", result.stdout + result.stderr)
+
+    def test_network_hook_can_start(self):
+        # OpenConnect runs the hook as `/bin/sh -c "<helper> --network-hook"`. Outside the installed
+        # service the helper refuses to run, which proves the sandbox let the shell start it.
+        hook = str(self.root / "AutoKVPNHelper") + " --network-hook"
+        result = self.run_sandbox(["/bin/sh", "-c", hook])
+        self.assertIn("requires its installed system service", result.stderr)
 
     def test_unapproved_executable_cannot_run(self):
         result = self.run_sandbox(["/usr/bin/true"])

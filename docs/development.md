@@ -7,7 +7,7 @@ Build with Apple's Swift 6 Command Line Tools and Homebrew Python/OpenConnect:
 ./scripts/build.sh
 ```
 
-The build is local and ad-hoc signed. It also runs the separate packaged-runtime test lane, which checks that the transport loads and that its sandbox blocks user configuration reads and unapproved subprocesses. It produces `build/AutoKVPN.app` and a helper payload. `scripts/bundle-runtime.py` follows OpenConnect's dynamic library dependencies, copies them into the payload and rewrites their load paths to the private directory. Unknown non-absolute dependencies and conflicting library names fail the build. Runtime binaries are not committed.
+The build is local and ad-hoc signed. It also runs the separate packaged-runtime test lane, which checks that the transport loads, that its sandbox lets OpenConnect's `/bin/sh` start the network hook, and that it blocks user configuration reads and unapproved subprocesses. It produces `build/AutoKVPN.app` and a helper payload. `scripts/bundle-runtime.py` follows OpenConnect's dynamic library dependencies, copies them into the payload and rewrites their load paths to the private directory. Unknown non-absolute dependencies and conflicting library names fail the build. Runtime binaries are not committed.
 
 Python tests use standard `unittest` discovery and synthetic gateway pages and Messages databases. Native tests use Swift Testing through Swift Package Manager. A fake system boundary verifies network validation, route rollback and cleanup after a location change. Controller tests exercise explicit Stop, stale replies, existing-session recovery, expiry and persisted sign-in limits. These tests do not establish the live macOS DNS behavior. Test commands never connect to a VPN or modify network settings.
 
@@ -25,7 +25,7 @@ Use the current installed build and record actual results:
 6. Exercise real session expiry. A simulated timer check does not establish that KAIST accepts ten-hour renewal.
 7. Review normal, waiting, code and failure menu states. Measure idle CPU and memory. Verify installer updates and uninstallation.
 
-Do not describe those live checks as passed based on an offline build or test suite. The 0.2.0 candidate has not yet completed this qualification.
+Do not describe those live checks as passed based on an offline build or test suite. The 0.2.1 candidate has not yet completed this qualification.
 
 ## References
 
