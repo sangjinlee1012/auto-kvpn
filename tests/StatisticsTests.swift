@@ -4,6 +4,19 @@ import Testing
 @testable import KVPNCore
 
 struct StatisticsTests {
+    @Test func timestampsKeepSecondsAcrossMidnightAndDateMilestones() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "en_US_POSIX")
+        calendar.timeZone = try #require(TimeZone(identifier: "Asia/Seoul"))
+        let timestamp = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 4, hour: 23, minute: 55, second: 12)))
+        let tomorrow = timestamp.addingTimeInterval(600)
+        #expect(ReadingFormat.time(timestamp, relativeTo: timestamp, calendar: calendar) == "23:55")
+        #expect(ReadingFormat.time(timestamp, relativeTo: timestamp, includeDate: true, calendar: calendar).hasSuffix(", 23:55"))
+        #expect(ReadingFormat.time(timestamp, relativeTo: tomorrow, seconds: true, calendar: calendar).hasSuffix(", 23:55:12"))
+        let nextYear = try #require(calendar.date(byAdding: .year, value: 1, to: timestamp))
+        #expect(ReadingFormat.time(timestamp, relativeTo: nextYear, calendar: calendar).contains("2026"))
+    }
+
     let time = Date(timeIntervalSince1970: 1_700_000_000)
     @Test func historyInspectionMapsThePointerAndPreservesUnknownSpans() {
         var stats = Statistics(startedAt: time)

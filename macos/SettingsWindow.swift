@@ -57,13 +57,17 @@ struct SetupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(model.complete ? "Setup is complete. Check the menu bar for connection status and any required action."
-                 : "Finish these steps once. Auto KVPN then connects and renews by itself.")
-                .font(.callout).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Connect to KAIST").font(.headline)
+                Text(setupInstruction).font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     row("System helper", model.helper)
                     row("KAIST account", model.account)
+                    Divider()
+                    Text("Optional Setup").font(.headline).accessibilityAddTraits(.isHeader)
                     row("Automatic SMS codes", model.codes)
                     row("Notifications", model.notifications)
                 }
@@ -72,10 +76,26 @@ struct SetupView: View {
             }
             HStack {
                 Button("Check Again") { model.refresh() }
-                Spacer()
                 Button("Remove Auto KVPN…") { model.remove() }
+                Spacer()
+                if model.controller.settings.desired {
+                    Button("View Status", action: model.showStatus)
+                } else if model.readyToConnect {
+                    Button("Connect") {
+                        model.controller.connect()
+                        model.showStatus()
+                    }.buttonStyle(.borderedProminent)
+                }
             }
         }
+    }
+
+    private var setupInstruction: String {
+        if model.controller.settings.desired { return "Open the status panel for the connection progress and any action it needs." }
+        if model.readyToConnect { return "Choose Connect to start. You can enter the SMS code by hand when asked." }
+        if model.helper.state == .needed { return "Follow the system helper instructions below to prepare this Mac." }
+        if model.account.state == .needed { return "Save your KAIST account first. Then choose Connect here." }
+        return "Checking this Mac for the requirements to connect."
     }
 
     private func row(_ title: String, _ item: SetupItem) -> some View {
@@ -105,7 +125,7 @@ struct AccountView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(model.account.state == .done
                  ? "Your account is saved. You do not need to re-enter the password to connect."
-                 : "Save your KAIST account once. Future connections use the saved password.")
+                 : "Enter your KAIST ID and password. After saving, choose Connect in Setup.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 12) {
                 GridRow {
@@ -124,12 +144,14 @@ struct AccountView: View {
                     }.labelsHidden()
                 }
             }
-            Text("To change the account, enter its KAIST password and choose Save. The password stays in your login Keychain. This is never your Mac password. Saving reconnects a requested connection.")
+            Text(model.account.state == .done
+                 ? "Enter your KAIST password to save changes. Saving restarts a requested connection."
+                 : "Use your KAIST password here. Auto KVPN stores it in your login Keychain.")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Spacer()
                 Button("Save") { saveAccount() }.keyboardShortcut(.defaultAction)
-                    .disabled(username.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty)
+                    .disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
             }
             Text(result).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
@@ -143,14 +165,10 @@ struct AccountView: View {
     }
 
     private func saveAccount() {
-        let name = username.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            if let failure = model.controller.settings.loadFailure { throw KVPNError.message(failure) }
-            try savePassword(password, username: name)
-            try model.controller.updateAccount(username: name, realm: realm)
+            try model.saveAccount(username: username, password: password, realm: realm)
             password = ""
             result = "Saved."
-            model.refresh()
         } catch { result = error.localizedDescription }
     }
 }

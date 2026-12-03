@@ -1,4 +1,4 @@
-// Read-only setup checks, shared by the menu and Settings. Checks never sign in or read a password.
+// Setup readiness and account saving. Checks never sign in or read a password.
 import AppKit
 import Combine
 import UserNotifications
@@ -12,7 +12,7 @@ struct SetupItem {
     var action: (() -> Void)?
 }
 
-/// The four things a working Auto KVPN needs, each checked without changing anything.
+/// Connection prerequisites and optional features, shared by Settings and the menu.
 final class SetupModel: ObservableObject {
     @Published var helper = SetupItem()
     @Published var account = SetupItem()
@@ -22,6 +22,7 @@ final class SetupModel: ObservableObject {
     @Published var tab = "setup"
     let controller: Controller
     var perform: (Fix) -> Void = { _ in }
+    var showStatus: () -> Void = {}
     var remove: () -> Void = {}
     /// Called on the main thread when a whole check has finished.
     var checked: () -> Void = {}
@@ -29,23 +30,35 @@ final class SetupModel: ObservableObject {
     private var pending = 0
     private var refreshAgain = false
     private let checks: SetupChecks
+    private let storePassword: (String, String) throws -> Void
 
-    init(controller: Controller, checks: SetupChecks = SetupChecks()) {
+    init(controller: Controller, checks: SetupChecks = SetupChecks(),
+         storePassword: @escaping (String, String) throws -> Void = { try savePassword($0, username: $1) }) {
         self.controller = controller
         self.checks = checks
+        self.storePassword = storePassword
     }
 
-    var complete: Bool { [helper, account, codes].allSatisfy { $0.state == .done } }
+    var readyToConnect: Bool { helper.state == .done && account.state == .done }
 
-    /// The first step that Auto KVPN cannot work as intended without, in words for the menu. Notifications
-    /// are left out: declining them is the person's choice, and the menu still shows every problem.
+    /// The first missing prerequisite. Manual SMS entry works without either optional feature.
     var missing: String? {
         if helper.state == .needed { return "The system helper needs attention." }
         if account.state == .needed {
             return controller.settings.loadFailure == nil ? "KAIST account setup is incomplete." : "Saved settings need recovery."
         }
-        if codes.state == .needed { return "SMS codes cannot be read automatically yet." }
         return nil
+    }
+
+    /// Saving a missing account returns to Setup so the person can choose to connect.
+    func saveAccount(username: String, password: String, realm: String) throws {
+        if let failure = controller.settings.loadFailure { throw KVPNError.message(failure) }
+        let returnToSetup = account.state != .done && !controller.settings.desired
+        let name = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        try storePassword(password, name)
+        try controller.updateAccount(username: name, realm: realm)
+        if returnToSetup { tab = "setup" }
+        refresh()
     }
 
     private func finishCheck() {
@@ -72,7 +85,7 @@ final class SetupModel: ObservableObject {
                             button: "Change…", action: { self.tab = "account" })
                 : SetupItem(state: .needed, detail: name.isEmpty ? "Save your KAIST ID and password."
                     : "The saved password is missing or inaccessible. Unlock your login Keychain and choose Check Again, or save the password in Account.",
-                    button: "Set Up…", action: { self.tab = "account" })
+                    button: "Set Up Account…", action: { self.tab = "account" })
         }
         checks.helper { [weak self] value in
             guard let self else { return }
@@ -92,8 +105,9 @@ final class SetupModel: ObservableObject {
             if value["ready"] as? Bool == true {
                 self.codes = SetupItem(state: .done, detail: "SMS codes are read from Messages as they arrive.")
             } else {
+                let reason = value["reason"] as? String
                 let message = value["message"] as? String ?? "Messages could not be checked. Reinstall Auto KVPN if Check Again keeps failing."
-                if let fix = Fix(smsReason: value["reason"] as? String) {
+                if let fix = Fix(smsReason: reason) {
                     self.codes = SetupItem(state: .needed, detail: message, button: fix.title, action: { self.perform(fix) })
                 } else { self.codes = SetupItem(state: .needed, detail: message) }
             }

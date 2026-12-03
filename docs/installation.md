@@ -25,7 +25,7 @@ If Command Line Tools are already installed, macOS says so. Then clone this repo
 ```sh
 git clone https://github.com/sangjinlee1012/auto-kvpn.git
 cd auto-kvpn
-git switch --detach v0.3.4
+git switch --detach v0.3.5
 ./scripts/test.sh
 ./scripts/install.sh
 ```
@@ -36,7 +36,7 @@ The installer groups progress into four numbered stages: signing identity, build
 
 On the first build, macOS may separately ask whether `codesign` may use **Auto KVPN Local Signing**. Enter your login password in that macOS dialog and choose **Always Allow** if you want unattended future builds. The installer creates this local signing identity in the login Keychain. It needs no Apple Developer Program membership. Preserve this identity for subsequent builds on this Mac. The app is not notarized for general distribution.
 
-The shield appears in the menu bar. Settings opens when setup is incomplete. Follow [First connection](usage.md#first-connection). Installation does not imply that a VPN connection has succeeded.
+The shield appears in the menu bar. Setup opens when your KAIST account or system helper needs attention. Save your KAIST account, then choose **Connect** in Setup. Follow [First connection](usage.md#first-connection) for manual and automatic SMS.
 
 For command-line use, add the command directory to your shell's PATH. Put this line in your shell configuration, such as `~/.zshrc`, then open a new terminal:
 
@@ -46,11 +46,11 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ## Upgrade
 
-Read the candidate's release notes first. In your existing clone, fetch and select the new tag. For 0.3.4:
+Read the candidate's release notes first. In your existing clone, fetch and select the new tag. For 0.3.5:
 
 ```sh
 git fetch origin --tags
-git switch --detach v0.3.4
+git switch --detach v0.3.5
 ./scripts/test.sh
 ./scripts/install.sh
 ```

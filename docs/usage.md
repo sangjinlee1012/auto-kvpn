@@ -4,16 +4,15 @@ Choose **Connect** once. Auto KVPN restores and renews the requested connection 
 
 ## First connection
 
-Open **Settings → Setup** from the shield menu. The checklist says what is missing and gives the relevant action:
+On first launch, **Settings → Setup** opens when the account or system helper needs attention. You can also open Setup from the menu bar shield.
 
-1. **System helper:** installation starts it. **Repair Installation…** restarts it using a macOS administrator dialog. An incompatible version instead needs [reinstallation](installation.md#upgrade).
-2. **KAIST account:** save your KAIST ID, password and realm in **Account**. This is never your Mac password. Earlier terminal-tool credentials are not imported. A blank password field does not mean the saved password is missing. Enter it again only when saving account changes. Saving new account details ends the previous session before signing in again if a connection is requested.
-3. **Automatic SMS codes:** on the iPhone, enable **Settings → Apps → Messages → Text Message Forwarding** for this Mac. In macOS **System Settings → Privacy & Security → Full Disk Access**, enable **Auto KVPN**. If missing, add `/Applications/AutoKVPN.app`. Choose **Quit & Reopen** if macOS offers it. The app returns automatically. Return to Setup and choose **Check Again**.
-4. **Notifications:** optional. Allow them to hear about failures that need attention. Declining leaves all guidance in the menu and does not block connection.
+1. Under **KAIST account**, choose **Set Up Account…**. Enter your KAIST ID, KAIST password and realm, then choose **Save**. The password stays in your login Keychain. If Setup shows your account is saved, the password field still stays blank. Earlier terminal-tool credentials are not imported.
+2. Back in **Setup**, choose **Connect**. The status panel opens at the menu bar shield and shows sign-in progress and any required action. If **System helper** needs attention, follow its repair or installation instructions first.
+3. If the app asks for the SMS code, choose **Enter Verification Code…** and type the current code. Once connected, Auto KVPN renews and restores the connection until you disconnect.
 
-A completed Setup checklist confirms the prerequisites, not an active VPN connection. Check the status panel for the current state and required action.
+**Optional Setup** groups automatic SMS and notifications. Manual SMS entry works without either permission. For automatic SMS, turn on **Text Message Forwarding** for this Mac in the iPhone’s Messages settings. Enable **Auto KVPN** in macOS **System Settings → Privacy & Security → Full Disk Access**. If missing, add `/Applications/AutoKVPN.app`. Choose **Quit & Reopen** if macOS offers it, then return to Setup and choose **Check Again**. If there is no recognizable recent KVPN code in Messages, enter the first code by hand. Later codes can be read automatically once the sender is recognizable. Choose **Allow…** in Setup if you want notifications about connection problems.
 
-Choose **Connect**. Automatic reading also requires identifying KAIST's sender from a recent KVPN code text. If none arrived in the last 30 days, or the sender cannot be identified safely, use **Enter Verification Code…** for that attempt. Later codes can be automatic once the sender is recognizable. The app reads only fresh matching messages for the pending attempt.
+To change a saved account, open **Settings → Account**. Saving changes restarts a connection you have already requested.
 
 ## Reading the status panel
 
@@ -51,7 +50,7 @@ The top shows the current state, routing mode, connection duration and time unti
 
 ### Connection history
 
-Choose **15 min**, **1 h**, **6 h** or **24 h**. The timeline, recovery counts, renewal count and performance summaries all use that period ending at the latest display update. The period selection lasts until the app restarts. Click or drag on the history bar to see the exact time and observed state. A selected time stays fixed while the axis advances. Unknown spans say **No observation**. Changing the period clears the selected point. VoiceOver can adjust the bar to inspect times.
+Choose **15 min**, **1 h**, **6 h** or **24 h**. The timeline, recovery counts, renewal count and performance summaries all use that period ending at the latest display update. The period selection lasts until the app restarts. Click or drag on the history bar to see the exact time and observed state. A selected time stays fixed while the axis advances. Choose **Clear Selection** to remove the marker, or change the period to clear it. Unknown spans say **No observation**. VoiceOver can adjust the bar to inspect times.
 
 | Reading | Meaning |
 | --- | --- |
@@ -64,7 +63,7 @@ Choose **15 min**, **1 h**, **6 h** or **24 h**. The timeline, recovery counts, 
 | Session renewals | An expired session was replaced and the replacement tunnel answered. Resuming the same session and restarting the app do not count. |
 | Last recovery | Duration of the most recent completed recovery in the selected period, excluding known sleep. |
 
-A recovery marked **required action** either entered Action required or included a manual retry/code entry. It does not prove what fixed the connection. Explicit Disconnect followed by Connect is a new request, not a recovery. First connection and last renewal timestamps are in **Connection Details**.
+A recovery marked **required action** either entered Action required or included a manual retry/code entry. It does not prove what fixed the connection. Explicit Disconnect followed by Connect is a new request, not a recovery. First connection and last renewal in **Connection Details** always include the local date. Elsewhere, times include the date when they refer to a different local day and the year when it differs from the current year. A selected point includes seconds even across midnight.
 
 History summaries cover at most 24 hours. Their bounded observations are held in memory and reset with the app. No earlier history is invented when selecting a longer period. Long gaps in controller observations remain blank. This is observed app state, not continuous SSH availability, so the app does not present a precise uptime percentage.
 
@@ -160,4 +159,4 @@ When reporting a problem, include the app/helper/runtime versions, macOS version
 - The app starts after login. It cannot renew while the Mac is asleep or logged out, without internet, or when authentication requires user action.
 - Automatic SMS depends on iPhone forwarding, macOS permissions and recognizing the sender. KAIST can change its sign-in pages and break this unofficial client.
 - The copied OpenConnect `nc` protocol is experimental. The transport uses deprecated macOS `sandbox-exec`. Future OS compatibility is not guaranteed.
-- Version 0.3.4 is a candidate. Offline checks do not establish real ten-hour renewal or every physical network transition.
+- Version 0.3.5 is a candidate. Offline checks do not establish real ten-hour renewal or every physical network transition.

@@ -45,7 +45,7 @@ struct ConnectionTimeline: View {
     @State private var dragWindowEnd: Date?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.08))
@@ -82,9 +82,20 @@ struct ConnectionTimeline: View {
                 Spacer()
                 Text(ReadingFormat.time(at, relativeTo: at))
             }.font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-            Text(selectionText).font(.caption.monospacedDigit())
-                .foregroundStyle(selectedTime == nil ? .secondary : .primary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 8) {
+                Text(selectionText).font(.caption.monospacedDigit())
+                    .foregroundStyle(selectedTime == nil ? .secondary : .primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if selectedTime != nil {
+                    Button("Clear Selection", action: clearSelection)
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                        .fixedSize()
+                }
+            }
+            .frame(minHeight: 18)
             HStack(spacing: 12) {
                 legend(.connected)
                 legend(.recovering)
@@ -92,7 +103,12 @@ struct ConnectionTimeline: View {
                 legend(.inactive)
             }.padding(.top, 2)
         }
-        .onChange(of: period) { _ in selectedTime = nil; dragWindowEnd = nil }
+        .onChange(of: period) { _ in clearSelection() }
+    }
+
+    private func clearSelection() {
+        selectedTime = nil
+        dragWindowEnd = nil
     }
 
     private var selectionText: String {

@@ -115,10 +115,20 @@ enum ReadingFormat {
         return "\(hours) h \((seconds % 3600) / 60) min"
     }
 
-    static func time(_ date: Date, relativeTo now: Date, seconds: Bool = false) -> String {
+    /// Show local clock time for live readings and dates for milestones and other days.
+    static func time(_ date: Date, relativeTo now: Date, seconds: Bool = false, includeDate: Bool = false,
+                     calendar: Calendar = .current) -> String {
         let formatter = DateFormatter()
-        formatter.dateFormat = Calendar.current.isDate(date, inSameDayAs: now)
-            ? (seconds ? "HH:mm:ss" : "HH:mm") : "MMM d, HH:mm"
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        let clock = seconds ? "HH:mm:ss" : "HH:mm"
+        if !calendar.isDate(date, equalTo: now, toGranularity: .year) {
+            formatter.dateFormat = "MMM d, yyyy, " + clock
+        } else if includeDate || !calendar.isDate(date, inSameDayAs: now) {
+            formatter.dateFormat = "MMM d, " + clock
+        } else {
+            formatter.dateFormat = clock
+        }
         return formatter.string(from: date)
     }
 }

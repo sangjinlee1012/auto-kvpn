@@ -85,10 +85,10 @@ struct StatusCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            connectionSection.padding(.bottom, 20)
+            connectionSection.padding(.bottom, 16)
             if snapshot.requested || snapshot.statistics.firstConnectedAt != nil {
                 Divider()
-                historySection.padding(.vertical, 20)
+                historySection.padding(.vertical, 16)
             }
             Divider()
             StatusDisclosure(title: "Performance") {
@@ -104,14 +104,14 @@ struct StatusCard: View {
                     Text("Different checks. Their difference is not VPN slowdown. See Help for interpretation.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-            }.padding(.vertical, 16)
+            }.padding(.vertical, 12)
             Divider()
             StatusDisclosure(title: "Connection Details") {
                 VStack(alignment: .leading, spacing: 10) {
                     detail("Network", snapshot.network ?? "Not checked")
                     detail("VPN address", snapshot.address ?? "Unavailable")
-                    detail("First connection observed", snapshot.statistics.firstConnectedAt.map(time) ?? "None yet")
-                    detail("Last expiry renewal", snapshot.statistics.lastRenewalAt.map(time) ?? "None observed")
+                    detail("First connection observed", snapshot.statistics.firstConnectedAt.map(milestone) ?? "None yet")
+                    detail("Last expiry renewal", snapshot.statistics.lastRenewalAt.map(milestone) ?? "None observed")
                     detail("Recovered interruptions today", String(snapshot.statistics.interruptionsToday))
                     detail("Longest observed gap today", ReadingFormat.duration(snapshot.statistics.longestGapToday))
                     if let traffic = snapshot.traffic {
@@ -123,9 +123,10 @@ struct StatusCard: View {
                     Text("Recovery times exclude sleep. History is observed app state, not continuous SSH availability.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-            }.padding(.top, 16)
+            }.padding(.top, 12)
         }
-        .padding(20)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -198,7 +199,7 @@ struct StatusCard: View {
     }
 
     private var historySection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             Text("History").font(.headline)
             Picker("History period", selection: $period) {
                 ForEach(HistoryPeriod.allCases) { value in Text(value.rawValue).tag(value) }
@@ -231,6 +232,10 @@ struct StatusCard: View {
     }
 
     private func time(_ date: Date) -> String { ReadingFormat.time(date, relativeTo: snapshot.capturedAt) }
+
+    private func milestone(_ date: Date) -> String {
+        ReadingFormat.time(date, relativeTo: snapshot.capturedAt, includeDate: true)
+    }
 
     private func detail(_ name: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline) {

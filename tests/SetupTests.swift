@@ -27,7 +27,7 @@ struct SetupTests {
                                  codes: { $0(["ready": true]) }, notifications: { $0(.denied) })
         let model = SetupModel(controller: controller, checks: checks)
         model.refresh()
-        #expect(model.complete)
+        #expect(model.readyToConnect)
         #expect(model.missing == nil)
     }
 
@@ -55,19 +55,41 @@ struct SetupTests {
         codes[1](["ready": true])
         notifications[1](.authorized)
         #expect(finished == 1)
-        #expect(model.complete)
+        #expect(model.readyToConnect)
     }
 
-    @Test func unreadableMessagesAndUnknownFailuresKeepSetupIncomplete() {
+    @Test func unreadableMessagesOffersGuidanceWithoutBlockingConnect() {
         for reason in ["permission", "no-messages", "no-sender", "ambiguous", "database", "unexpected"] {
             let controller = Controller(settings: AccountSettings(username: "example"), observesSystem: false)
-            let checks = SetupChecks(account: { _ in true }, helper: { $0(nil) },
+            let checks = SetupChecks(account: { _ in true },
+                helper: { $0(["protocol": 1, "phase": "stopped", "running": false, "session_available": false]) },
                 codes: { $0(["ready": false, "reason": reason, "message": "Explanation for this failure."]) },
                 notifications: { $0(.authorized) })
             let model = SetupModel(controller: controller, checks: checks)
             model.refresh()
             #expect(model.codes.state == .needed)
             #expect(model.codes.detail == "Explanation for this failure.")
+            #expect(model.readyToConnect)
+            #expect(model.missing == nil)
         }
+    }
+
+    @Test func firstAccountSaveReturnsToSetupWithoutStartingAuthentication() throws {
+        let fixture = ControllerFixture()
+        fixture.initial = AccountSettings()
+        var savedUser = ""
+        let checks = SetupChecks(account: { $0 == savedUser }, helper: { $0(fixture.helper) },
+            codes: { $0(["reason": "no-sender", "message": "No previous KVPN message."]) }, notifications: { $0(.notDetermined) })
+        let model = SetupModel(controller: fixture.controller, checks: checks, storePassword: { _, name in savedUser = name })
+        model.refresh()
+        #expect(!model.readyToConnect)
+        model.account.action?()
+        #expect(model.tab == "account")
+        try model.saveAccount(username: " example ", password: "test-password", realm: "KAIST Members")
+        #expect(model.tab == "setup")
+        #expect(model.readyToConnect)
+        #expect(fixture.saved.username == "example")
+        #expect(!fixture.saved.desired)
+        #expect(fixture.authentication.starts == 0)
     }
 }

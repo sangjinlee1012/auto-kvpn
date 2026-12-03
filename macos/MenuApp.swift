@@ -42,6 +42,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             controller = Controller(settings: account)
             setup = SetupModel(controller: controller)
             setup.perform = { [weak self] fix in self?.perform(fix) }
+            setup.showStatus = { [weak self] in self?.showStatusFromSettings() }
             setup.remove = { [weak self] in self?.remove() }
             setup.checked = { [weak self] in self?.setupChecked() }
             notifier = Notifier(delegate: self)
@@ -69,13 +70,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             update()
             if UserDefaults.standard.bool(forKey: "settingsOpenAtExit") { showSettings(tab: nil) }
             setup.refresh()
-            // Ask once on first launch. Declining leaves all guidance available in the menu.
-            UNUserNotificationCenter.current().getNotificationSettings { settings in
-                guard settings.authorizationStatus == .notDetermined else { return }
-                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in
-                    DispatchQueue.main.async { [weak self] in self?.setup.refresh() }
-                }
-            }
         } catch {
             let alert = NSAlert()
             alert.messageText = "Auto KVPN could not start"
@@ -234,6 +228,11 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
 
     @objc private func openSettings() { showSettings(tab: nil) }
     @objc private func openSetup() { showSettings(tab: "setup") }
+
+    private func showStatusFromSettings() {
+        settingsWindow?.close()
+        if !statusPopover.popover.isShown { toggleStatus() }
+    }
 
     private func showSettings(tab: String?) {
         if let tab { setup.tab = tab }

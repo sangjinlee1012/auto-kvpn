@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.5 — 2026-12-04 (installation candidate)
+
+- First launch guides new users through **Set Up Account…**, **Save** and **Connect**. Connect opens the status panel, where the user can respond to a verification request. Automatic SMS and notifications have their own optional section. Notification permission is requested only when chosen.
+- History adds **Clear Selection** beside the selected time. The selected time and the unselected hint share one line. The collapsed status panel uses less vertical space.
+- **First connection observed** and **Last expiry renewal** show the date even on the current day. Other readings include the date when their local day differs. Selected history times retain seconds across midnight.
+
 ## 0.3.4 — 2026-12-04 (installation candidate)
 
 - Fixed Replace Other Session discarding the verified sign-in and starting another SMS attempt. Confirmation now continues the pending gateway exchange. It expires without replacing anything if not confirmed.
