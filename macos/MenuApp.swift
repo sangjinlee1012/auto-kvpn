@@ -5,6 +5,7 @@
 // change. Only Quit and Disconnect ends it until the next login. A copy opened from Finder or by `open`
 // hands over to launchd at once, so there is never a second, unmanaged copy.
 import AppKit
+import Combine
 import Darwin
 import SwiftUI
 import UserNotifications
@@ -21,6 +22,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     private var setup: SetupModel!
     private var statusPopover: StatusPopover!
     private let displayPreferences = DisplayPreferences()
+    private let activityStore = ActivityStore()
+    private var activityUpdates: AnyCancellable?
     private var administratorError = "The administrator operation could not be completed."
 
     static let loginItem = "local.auto-kvpn.app"
@@ -39,7 +42,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
                 try account.save()
             }
             if ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] != Self.loginItem, handOverToLaunchd() { exit(0) }
-            controller = Controller(settings: account)
+            controller = Controller(settings: account, recordActivity: activityStore.record)
             setup = SetupModel(controller: controller)
             setup.perform = { [weak self] fix in self?.perform(fix) }
             setup.showStatus = { [weak self] in self?.showStatusFromSettings() }
@@ -50,6 +53,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             statusPopover = StatusPopover(preferences: displayPreferences, readSnapshot: { [unowned self] in
                 var snapshot = StatusSnapshot(controller)
                 snapshot.setup = setup.missing
+                snapshot.recentProblems = activityStore.recentProblems
                 return snapshot
             }, perform: { [weak self] command in self?.performMenuCommand(command) }, staleAction: { [weak self] in
                 DispatchQueue.main.async { self?.show("The connection changed. Choose the current action.") }
@@ -58,6 +62,10 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
                 controller.refresh()
                 if Date().timeIntervalSince(setup.checkedAt) > 30 { setup.refresh() }
             })
+            activityUpdates = activityStore.$recentProblems.dropFirst().sink { [weak self] _ in
+                // The publisher fires before its value is assigned.
+                DispatchQueue.main.async { self?.statusPopover.update() }
+            }
             item.button?.target = self
             item.button?.action = #selector(toggleStatus)
             controller.changed = { [weak self] in
@@ -136,6 +144,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         case .connect: controller.connect()
         case .disconnect: controller.disconnect()
         case .settings: openSettings()
+        case .activity: showSettings(tab: "activity")
+        case .recentProblems: activityStore.loadRecentProblems()
         case .help: help()
         case .about: about()
         case .quit: quit()
@@ -238,7 +248,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         if let tab { setup.tab = tab }
         setup.refresh()
         if settingsWindow == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: setup, preferences: displayPreferences)))
+            let view = SettingsView(model: setup, preferences: displayPreferences, activityStore: activityStore)
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
             window.title = "Auto KVPN Settings"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false

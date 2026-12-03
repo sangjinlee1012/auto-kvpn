@@ -11,6 +11,8 @@ enum StatusCommand: Equatable {
     case connect
     case disconnect
     case settings
+    case activity
+    case recentProblems
     case help
     case about
     case quit
@@ -22,6 +24,7 @@ private final class StatusPopoverModel: ObservableObject {
     @Published var height: CGFloat = 640
     @Published var period = HistoryPeriod.hour
     @Published var opening = 0
+    @Published var showsRecentProblems = false
 
     init(_ snapshot: StatusSnapshot) { self.snapshot = snapshot }
 }
@@ -36,7 +39,7 @@ private struct StatusPopoverView: View {
         VStack(spacing: 0) {
             ScrollViewReader { scroll in
                 ScrollView {
-                    StatusCard(snapshot: shown, period: $model.period,
+                    StatusCard(snapshot: shown, period: $model.period, showsRecentProblems: $model.showsRecentProblems,
                                perform: { perform($0, shown) }).id("status-top")
                 }
                 .onReceive(model.$opening.dropFirst()) { _ in scroll.scrollTo("status-top", anchor: .top) }
@@ -115,6 +118,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
 
     func popoverWillShow(_ notification: Notification) {
         isOpen = true
+        model.showsRecentProblems = false
         prepare()
         update()
         model.opening += 1
@@ -154,7 +158,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         }
         guard allowed else { update(); staleAction(); return }
         switch command {
-        case .settings, .setup, .enterCode, .help, .about, .quit: popover.performClose(nil)
+        case .settings, .setup, .enterCode, .help, .about, .quit, .activity: popover.performClose(nil)
         case .fix(let fix) where fix != .replaceSession: popover.performClose(nil)
         default: break
         }

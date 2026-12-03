@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.6 — 2026-12-04 (installation candidate)
+
+- Added saved connection Activity with dated problems, recovery outcomes and verified renewals. Repeated retries belong to one problem. Activity shows period counts, filters and pages. It keeps up to 30 days and 1,000 entries locally, displays the oldest retained event and offers **Clear Activity…**.
+- **Recent Problems** opens the latest three problem entries beside History. **Activity…** opens the full record. Both are accessible while disconnected. The live timeline and recent diagnostic messages remain available.
+
 ## 0.3.5 — 2026-12-04 (installation candidate)
 
 - First launch guides new users through **Set Up Account…**, **Save** and **Connect**. Connect opens the status panel, where the user can respond to a verification request. Automatic SMS and notifications have their own optional section. Notification permission is requested only when chosen.

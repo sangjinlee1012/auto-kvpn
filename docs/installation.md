@@ -25,7 +25,7 @@ If Command Line Tools are already installed, macOS says so. Then clone this repo
 ```sh
 git clone https://github.com/sangjinlee1012/auto-kvpn.git
 cd auto-kvpn
-git switch --detach v0.3.5
+git switch --detach v0.3.6
 ./scripts/test.sh
 ./scripts/install.sh
 ```
@@ -46,11 +46,11 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ## Upgrade
 
-Read the candidate's release notes first. In your existing clone, fetch and select the new tag. For 0.3.5:
+Read the candidate's release notes first. In your existing clone, fetch and select the new tag. For 0.3.6:
 
 ```sh
 git fetch origin --tags
-git switch --detach v0.3.5
+git switch --detach v0.3.6
 ./scripts/test.sh
 ./scripts/install.sh
 ```
@@ -87,7 +87,7 @@ Choose **Settings → Setup → Remove Auto KVPN…**, or run this in the source
 
 Removal stops the helper and removes the app, helper payload, launchd definitions and command link. It refuses to erase installation files while the helper is still unloading or its route journal shows incomplete cleanup. Follow the reported recovery step and retry. Do not simply drag the app to Trash, because that leaves the privileged helper installed.
 
-Removal retains the account preferences, display refresh preference and the Keychain item. It also retains the local signing identity so a later installation can use it. To forget the account completely after removal:
+Removal retains the account preferences, display refresh preference and the Keychain item. It also retains saved Activity and the local signing identity so a later installation can use it. To remove the account and saved Activity completely after removal:
 
 1. In Finder, use **Go → Go to Folder…** and open `~/Library/Application Support/auto-kvpn`. Remove that folder.
 2. In Keychain Access, delete **Auto KVPN KAIST password**, whose service is `local.auto-kvpn`. Each saved account can have its own item.
@@ -110,8 +110,9 @@ The signing identity is not the KAIST password. Keep it if you may reinstall. Le
 | `/Library/LaunchDaemons/local.auto-kvpn.helper.plist` | Supervises the helper |
 | `~/Library/LaunchAgents/local.auto-kvpn.app.plist` | Starts the app after login and unexpected exits |
 | `~/.local/bin/auto-kvpn` | Link to the installed command |
-| `~/Library/Application Support/auto-kvpn/preferences.json` | Account name, realm, connection choice, recent sign-in times and format version. No password, cookie or SMS code. |
+| `~/Library/Application Support/auto-kvpn/activity.sqlite3` | On-device connection activity. Up to 30 days and 1,000 entries. Clear it from Settings → Activity. |
+| `~/Library/Application Support/auto-kvpn/preferences.json` | Account name, realm, connection choice and format version. No password, cookie or SMS code. |
 | `~/Library/Preferences/local.auto-kvpn.app.plist` | Display refresh interval and Settings window restoration. No credentials. |
 | Login Keychain | KAIST password and the separate local signing identity |
 
-Activity and measurements are bounded in-memory history and reset with the app. The root route journal is temporary recovery state under `/var/run/auto-kvpn-helper`. Saved Wi-Fi/Ethernet DNS is not an Auto KVPN setting and is never rewritten.
+Live measurements and recent diagnostic messages reset with the app. Saved Activity remains in the local database. The root route journal is temporary recovery state under `/var/run/auto-kvpn-helper`. Saved Wi-Fi/Ethernet DNS is not an Auto KVPN setting and is never rewritten.

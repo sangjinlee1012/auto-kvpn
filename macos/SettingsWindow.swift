@@ -6,6 +6,7 @@ import UserNotifications
 struct SettingsView: View {
     @ObservedObject var model: SetupModel
     @ObservedObject var preferences: DisplayPreferences
+    let activityStore: ActivityStore
 
     var body: some View {
         TabView(selection: $model.tab) {
@@ -15,7 +16,7 @@ struct SettingsView: View {
                 .tabItem { Label("Setup", systemImage: "checklist") }.tag("setup")
             SettingsPage { AccountView(model: model) }
                 .tabItem { Label("Account", systemImage: "person.crop.circle") }.tag("account")
-            SettingsPage { ActivityView(model: model) }
+            SettingsPage { ActivityView(model: model, store: activityStore) }
                 .tabItem { Label("Activity", systemImage: "clock") }.tag("activity")
         }
         .padding(20)
@@ -170,24 +171,5 @@ struct AccountView: View {
             password = ""
             result = "Saved."
         } catch { result = error.localizedDescription }
-    }
-}
-
-struct ActivityView: View {
-    @ObservedObject var model: SetupModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("State changes since Auto KVPN started, newest first. Passwords, cookies and codes never appear here.")
-                .font(.caption).foregroundStyle(.secondary)
-            ScrollView {
-                Text(model.activity.isEmpty ? "Nothing yet." : model.activity.joined(separator: "\n"))
-                    .font(.system(.caption, design: .monospaced))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-            }
-            .background(Color(nsColor: .textBackgroundColor))
-        }
     }
 }

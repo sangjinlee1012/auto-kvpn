@@ -76,6 +76,8 @@ Use the current installed build and record actual results:
 
 Do not describe those live checks as passed based on an offline build or test suite. Version 1.0.0 is released only after this qualification.
 
+Verify saved Activity with repeated retries, a successful recovery, a restart during an unresolved issue, both retention bounds and Clear Activity. Check filter totals, paging and the three latest problems from the popover. A storage error must leave the live connection and controls available.
+
 ## References
 
 - [OpenConnect manual](https://www.infradead.org/openconnect/manual.html): transport, signals and reconnect options.

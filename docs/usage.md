@@ -36,7 +36,7 @@ The path lists the links that work and the first known failure: **Network › In
 | Another KVPN session is active | Choose **Replace Other Session** only if that session may be disconnected. Otherwise choose **Disconnect**. | The same verified sign-in continues. No second SMS or sign-in attempt is needed. |
 | Session confirmation expired | Choose **Retry Now** for a new attempt, or **Disconnect**. | The other session was left alone. Replacement will require consent again. |
 | Sign-in failed or was interrupted after an SMS request | Choose **Retry Now** when ready. | Automatic sign-in pauses to prevent repeated code requests. Retry is available immediately. |
-| Account, installation or unexpected error | Follow the named action. For a repeated unexpected error, inspect **Settings → Activity** and report it. | Account errors pause automatic sign-in. Retry is available immediately after the attempt ends. |
+| Account, installation or unexpected error | Follow the named action. For a repeated unexpected error, inspect **Settings → Activity → Recent Diagnostic Messages** and report it. | Account errors pause automatic sign-in. Retry is available immediately after the attempt ends. |
 
 **Replace Other Session** confirms only the pending gateway exchange. It may end a connection on another device. Confirmation is available for up to two minutes, within the five-minute limit for the whole sign-in. Disconnect, account changes, sleep, a network change or an app restart cancels it. A saved expiry time never establishes session ownership. Commands and notification clicks cannot authorize replacement.
 
@@ -46,7 +46,7 @@ Click the shield to open the live status panel. Connection changes and their act
 
 The action for a connection problem appears beside its explanation. Click anywhere on the **Performance** or **Connection Details** heading to expand it. These sections keep their expansion state through updates. Opening the panel returns to the top. **Help**, **Settings** and the **More actions** menu stay at the bottom.
 
-The top shows the current state, routing mode, connection duration and time until renewal. The progress bar shows how much of the current session has elapsed. **Settings → Activity** lists recent state changes. **More actions → About Auto KVPN** identifies the installed version and source commit.
+The top shows the current state, routing mode, connection duration and time until renewal. The progress bar shows how much of the current session has elapsed. **Activity…** beside History opens saved connection activity. **More actions → About Auto KVPN** identifies the installed version and source commit.
 
 ### Connection history
 
@@ -66,6 +66,16 @@ Choose **15 min**, **1 h**, **6 h** or **24 h**. The timeline, recovery counts, 
 A recovery marked **required action** either entered Action required or included a manual retry/code entry. It does not prove what fixed the connection. Explicit Disconnect followed by Connect is a new request, not a recovery. First connection and last renewal in **Connection Details** always include the local date. Elsewhere, times include the date when they refer to a different local day and the year when it differs from the current year. A selected point includes seconds even across midnight.
 
 History summaries cover at most 24 hours. Their bounded observations are held in memory and reset with the app. No earlier history is invented when selecting a longer period. Long gaps in controller observations remain blank. This is observed app state, not continuous SSH availability, so the app does not present a precise uptime percentage.
+
+### Saved connection activity
+
+Choose **Recent Problems** beside History for up to three problem entries. Choose **Activity…** there, or **Settings → Activity**, to browse the full local record. The saved record survives app restarts. Use **24 Hours**, **7 Days** or **30 Days** to set the period. The counts use the selected period and the time each event started. The event filter controls which rows are listed. Use **Newer** and **Older** to move between pages.
+
+A problem records the first observed cause. Retries for the same problem update one entry when the connection returns or the request ends. An app restart leaves a previously unresolved problem as **Outcome unknown**. Recovery durations exclude known sleep. A failed first connection is a problem even if it never recovers. Normal expiry renewal gets its own entry once the new tunnel answers. Activity describes observations by Auto KVPN and does not measure reachability of individual services or continuous uptime.
+
+Activity keeps the latest 30 days and up to 1,000 entries on this Mac. Whichever limit is reached first removes the oldest entries. The oldest saved date is displayed beneath the list. Activity starts collecting when this version runs and keeps timestamps, problem categories, outcomes and recovery durations. It stores no account IDs, network names, IP addresses, cookies, passwords, codes or probe samples. **Clear Activity…** removes the saved entries without changing the connection or account. A problem that was in progress when its entry was cleared stays removed.
+
+**Recent Diagnostic Messages** shows up to 200 messages from the current app run. It is the same diagnostic stream reported by `auto-kvpn activity`. Review those messages before sharing them.
 
 ### Performance
 
@@ -147,7 +157,7 @@ These operations never return passwords, cookies or SMS codes. They do not grant
 - **Helper unavailable:** use **Repair Installation…**. A protocol mismatch requires the [upgrade procedure](installation.md#upgrade) so both components match.
 - **Removal or update failed:** follow [installation recovery](installation.md#failed-upgrades-and-downgrades). Keep any reported backup until recovery is complete.
 
-When reporting a problem, include the app/helper/runtime versions, macOS version, network type, expected result, observed state and reproducible steps. Activity is limited to fixed state messages, but it and status may include network names, addresses or account-related details. Review and redact them before sharing. Do not share passwords, SMS codes, cookies, raw sign-in responses or Messages files.
+When reporting a problem, include the app/helper/runtime versions, macOS version, network type, expected result, observed state and reproducible steps. Recent Diagnostic Messages and status may include network names, addresses or account-related details. Review and redact them before sharing. Do not share passwords, SMS codes, cookies, raw sign-in responses or Messages files.
 
 ## Limits
 
@@ -159,4 +169,4 @@ When reporting a problem, include the app/helper/runtime versions, macOS version
 - The app starts after login. It cannot renew while the Mac is asleep or logged out, without internet, or when authentication requires user action.
 - Automatic SMS depends on iPhone forwarding, macOS permissions and recognizing the sender. KAIST can change its sign-in pages and break this unofficial client.
 - The copied OpenConnect `nc` protocol is experimental. The transport uses deprecated macOS `sandbox-exec`. Future OS compatibility is not guaranteed.
-- Version 0.3.5 is a candidate. Offline checks do not establish real ten-hour renewal or every physical network transition.
+- Version 0.3.6 is a candidate. Offline checks do not establish real ten-hour renewal or every physical network transition.

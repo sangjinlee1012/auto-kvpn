@@ -25,6 +25,7 @@ struct StatusSnapshot {
     var actionGeneration = 0
     var comparingRoutes = false
     var comparisonMessage: String?
+    var recentProblems = RecentProblems.loading
 }
 
 extension StatusSnapshot {
@@ -81,15 +82,14 @@ extension Connection {
 struct StatusCard: View {
     let snapshot: StatusSnapshot
     @Binding var period: HistoryPeriod
+    @Binding var showsRecentProblems: Bool
     let perform: (StatusCommand) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             connectionSection.padding(.bottom, 16)
-            if snapshot.requested || snapshot.statistics.firstConnectedAt != nil {
-                Divider()
-                historySection.padding(.vertical, 16)
-            }
+            Divider()
+            historySection.padding(.vertical, 16)
             Divider()
             StatusDisclosure(title: "Performance") {
                 VStack(alignment: .leading, spacing: 16) {
@@ -200,7 +200,26 @@ struct StatusCard: View {
 
     private var historySection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("History").font(.headline)
+            HStack(spacing: 12) {
+                Text("History").font(.headline)
+                Spacer()
+                Button {
+                    showsRecentProblems.toggle()
+                    if showsRecentProblems { perform(.recentProblems) }
+                } label: {
+                    Label("Recent Problems", systemImage: showsRecentProblems ? "chevron.up" : "chevron.down")
+                        .labelStyle(.titleAndIcon)
+                }
+                .accessibilityValue(showsRecentProblems ? "Expanded" : "Collapsed")
+                Button("Activity…") { perform(.activity) }
+            }.buttonStyle(.borderless)
+            if showsRecentProblems { recentProblems }
+            if snapshot.requested || snapshot.statistics.firstConnectedAt != nil { liveHistory }
+        }
+    }
+
+    private var liveHistory: some View {
+        VStack(alignment: .leading, spacing: 10) {
             Picker("History period", selection: $period) {
                 ForEach(HistoryPeriod.allCases) { value in Text(value.rawValue).tag(value) }
             }.pickerStyle(.segmented).labelsHidden()
@@ -222,6 +241,29 @@ struct StatusCard: View {
             Text("Monitoring since \(time(snapshot.statistics.monitoringSince)) · gaps have no data")
                 .font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    private var recentProblems: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            switch snapshot.recentProblems {
+            case .loading:
+                Text("Reading saved activity…").foregroundStyle(.secondary)
+            case .unavailable:
+                Text("Saved activity is unavailable.").foregroundStyle(.secondary)
+            case .available(let entries):
+                if entries.isEmpty { Text("No recent problems recorded.").foregroundStyle(.secondary) }
+                ForEach(entries) { entry in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(entry.title).fontWeight(.medium)
+                        Text("\(time(entry.startedAt)) · \(entry.result)").foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .font(.caption)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
     }
 
     private func metric(_ name: String, _ value: Int) -> some View {

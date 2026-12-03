@@ -54,6 +54,7 @@ struct StateInterval {
 }
 
 struct RecoveryEvent {
+    let startedAt: Date
     let completedAt: Date
     let seconds: TimeInterval
     let neededAttention: Bool
@@ -159,6 +160,8 @@ struct Statistics {
     private(set) var interruptionsToday = 0
     /// Longest stretch today without a tunnel while requested and awake. Sleep does not count.
     private(set) var longestGapToday: TimeInterval = 0
+    /// First observed time of this interruption. Unlike gapStart, this survives sleep.
+    private var gapBeganAt: Date?
     private var gapStart: Date?
     private var gapAwakeSeconds: TimeInterval = 0
     private var gapAwakeSecondsToday: TimeInterval = 0
@@ -247,6 +250,7 @@ struct Statistics {
     }
 
     private mutating func clearGap() {
+        gapBeganAt = nil
         gapStart = nil
         gapAwakeSeconds = 0
         gapAwakeSecondsToday = 0
@@ -284,12 +288,13 @@ struct Statistics {
         if needsAttention && hadTunnel { gapNeededAttention = true }
         if connected {
             if firstConnectedAt == nil { firstConnectedAt = time }
-            if gapStart != nil || gapAwakeSeconds > 0 {
+            if let gapBeganAt, gapStart != nil || gapAwakeSeconds > 0 {
                 let active = gapStart.map { max(0, time.timeIntervalSince($0)) } ?? 0
                 let activeToday = gapStart.map { max(0, time.timeIntervalSince(max($0, midnight))) } ?? 0
                 interruptionsToday += 1
                 longestGapToday = max(longestGapToday, gapAwakeSecondsToday + activeToday)
-                let recovery = RecoveryEvent(completedAt: time, seconds: gapAwakeSeconds + active, neededAttention: gapNeededAttention)
+                let recovery = RecoveryEvent(startedAt: gapBeganAt, completedAt: time,
+                                             seconds: gapAwakeSeconds + active, neededAttention: gapNeededAttention)
                 lastRecovery = recovery
                 recoveryHistory.append(recovery)
                 recoveryHistory.removeAll { $0.completedAt <= time.addingTimeInterval(-Self.retention) }
@@ -313,7 +318,10 @@ struct Statistics {
             gapStart = nil
             return
         }
-        if gapStart == nil && hadTunnel { gapStart = time }
+        if gapStart == nil && hadTunnel {
+            gapStart = time
+            if gapBeganAt == nil { gapBeganAt = time }
+        }
         if let gapStart {
             longestGapToday = max(longestGapToday, gapAwakeSecondsToday + max(0, time.timeIntervalSince(max(gapStart, midnight))))
         }

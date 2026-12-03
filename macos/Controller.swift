@@ -51,6 +51,8 @@ final class Controller {
     /// Retains the required action across sleep and network changes until an explicit retry.
     private var authenticationFailure: Finding?
     private(set) var activity: [String] = []
+    private var activityTracker = ActivityTracker()
+    private let recordActivity: ((ActivityChange) -> Void)?
     private(set) var nextAttempt: Date?
     private(set) var comparingRoutes = false
     private(set) var comparisonMessage: String?
@@ -109,12 +111,14 @@ final class Controller {
          helperRequest: (([String: Any], @escaping ([String: Any]) -> Void) -> Void)? = nil,
          checkPath: ((@escaping (PathReport) -> Void) -> Void)? = nil,
          probeKAIST: (([String], String, @escaping (Double?) -> Void) -> Void)? = nil,
-         compareRouteDelays: ((String, String, String, @escaping (Double?, Double?) -> Void) -> Void)? = nil) {
+         compareRouteDelays: ((String, String, String, @escaping (Double?, Double?) -> Void) -> Void)? = nil,
+         recordActivity: ((ActivityChange) -> Void)? = nil) {
         self.settings = settings
         self.authentication = authentication
         self.save = save
         self.password = password
         self.now = now
+        self.recordActivity = recordActivity
         statistics = Statistics(startedAt: now())
         self.observesSystem = observesSystem
         self.helperRequest = helperRequest
@@ -282,6 +286,7 @@ final class Controller {
         updated.realm = realm
         try save(updated)
         settings = updated
+        if let change = activityTracker.endRequest() { recordActivity?(change) }
         statistics.accountChanged()
         invalidateWork()
         disconnectConfirmed = false
@@ -638,7 +643,7 @@ final class Controller {
             if kind == "network" && !smsRequested {
                 // The sign-in service stopped answering: check the path again before the next attempt.
                 path = nil
-                show(.connecting, sentence)
+                show(.waiting, sentence, Finding(link: .signIn, sentence: sentence, waiting: true, notifyAfter: 60))
                 schedule(policy.delayAfterFailure())
             } else {
                 let fix: Fix? = kind == "code" ? Fix(smsReason: value["reason"] as? String)
@@ -814,11 +819,22 @@ final class Controller {
 
     /// Record the state after a transition or a heartbeat, including a sign-in paused for user action.
     private func observeState() {
-        statistics.update(connected: connection == .connected, requested: settings.desired, awake: !sleeping,
-                          needsAttention: connection == .actionRequired, at: now())
-        if connection == .connected {
-            statistics.verifiedSession(expiresAt: (tunnel["expires_at"] as? Double).map(Date.init(timeIntervalSince1970:)), at: now())
+        let at = now()
+        let connected = connection == .connected
+        let recoveries = statistics.automaticRecoveries + statistics.recoveriesNeedingAttention
+        let renewals = statistics.renewals
+        statistics.update(connected: connected, requested: settings.desired, awake: !sleeping,
+                          needsAttention: connection == .actionRequired, at: at)
+        if connected {
+            statistics.verifiedSession(expiresAt: (tunnel["expires_at"] as? Double).map(Date.init(timeIntervalSince1970:)), at: at)
         }
+        guard let recordActivity else { return }
+        // A routine manual SMS prompt is an authentication step. Record a problem if it fails.
+        let cause = awaitingCode ? nil : finding.map(ActivityCause.init)
+        let recovery = statistics.automaticRecoveries + statistics.recoveriesNeedingAttention > recoveries ? statistics.lastRecovery : nil
+        let changes = activityTracker.observe(at: at, requested: settings.desired, awake: !sleeping, connected: connected,
+            cause: cause, recovery: recovery, renewed: statistics.renewals > renewals)
+        changes.forEach(recordActivity)
     }
 
     /// Connection work must continue during AppKit menu tracking and modal dialogs, not just idle UI time.

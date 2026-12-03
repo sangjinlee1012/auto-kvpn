@@ -42,6 +42,7 @@ final class ControllerFixture {
     var probeReplies: [(Double?) -> Void] = []
     var comparisons: [(server: String, tunnel: String, physical: String)] = []
     var comparisonReplies: [(Double?, Double?) -> Void] = []
+    var activityChanges: [ActivityChange] = []
     var initial = AccountSettings(username: "synthetic", realm: "KAIST Members")
     lazy var controller = Controller(settings: initial,
         authentication: authentication, save: {
@@ -75,7 +76,7 @@ final class ControllerFixture {
         compareRouteDelays: { server, tunnel, physical, completion in
             self.comparisons.append((server, tunnel, physical))
             self.comparisonReplies.append(completion)
-        })
+        }, recordActivity: { self.activityChanges.append($0) })
 
     /// Wait out a scheduled attempt, then let the controller look again.
     func advance(_ seconds: TimeInterval) {
@@ -85,6 +86,36 @@ final class ControllerFixture {
 }
 
 struct ControllerTests {
+    @Test func repeatedWaitingProducesOneProblemWithARecoveryOutcome() throws {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        fixture.advance(2)
+        #expect(fixture.controller.connection == .connected)
+        fixture.controller.networkChanged(false)
+        fixture.advance(10)
+        fixture.advance(10)
+        #expect(fixture.activityChanges.count == 1)
+        guard case .add(let entry) = try #require(fixture.activityChanges.first) else {
+            Issue.record("Expected a problem entry")
+            return
+        }
+        #expect(entry.cause == .network)
+        #expect(entry.outcome == .waiting)
+        fixture.kaistAnswers = [12]
+        fixture.controller.networkChanged(true)
+        fixture.helper["phase"] = "connected"
+        fixture.advance(2)
+        #expect(fixture.activityChanges.count == 2)
+        guard case .finish(let id, let outcome, let duration) = try #require(fixture.activityChanges.last) else {
+            Issue.record("Expected the same problem to finish")
+            return
+        }
+        #expect(id == entry.id)
+        #expect(outcome == .automaticRecovery)
+        #expect(duration == 22)
+    }
+
     @Test func aPausedAuthenticationRemainsObservedWhileHeartbeatRepliesArrive() throws {
         let fixture = ControllerFixture()
         fixture.controller.connect()
@@ -152,7 +183,7 @@ struct ControllerTests {
         #expect(fixture.controller.comparisonMessage != nil)
     }
 
-    @Test func aRenewalIsCountedOnlyAfterTheNewTunnelAnswers() {
+    @Test func aRenewalIsCountedOnlyAfterTheNewTunnelAnswers() throws {
         let fixture = ControllerFixture()
         fixture.controller.connect()
         fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
@@ -164,8 +195,17 @@ struct ControllerTests {
         fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
         fixture.advance(2)
         #expect(fixture.controller.statistics.renewals == 0)
+        #expect(fixture.activityChanges.isEmpty)
         fixture.probeReplies.removeFirst()(12)
         #expect(fixture.controller.statistics.renewals == 1)
+        #expect(fixture.activityChanges.count == 1)
+        let change = try #require(fixture.activityChanges.first)
+        guard case .add(let entry) = change else {
+            Issue.record("Expected an expiry renewal")
+            return
+        }
+        #expect(entry.outcome == .renewed)
+        #expect(entry.cause == nil)
     }
 
     @Test func aFailedSaveIsNotReportedAsAnAcceptedCommand() {
