@@ -6,6 +6,15 @@ let helperRoot = "/Library/PrivilegedHelperTools/local.auto-kvpn"
 let helperSocket = "/var/run/auto-kvpn-helper/control.sock"
 let appSocket = NSHomeDirectory() + "/Library/Application Support/auto-kvpn/control.sock"
 let maximumMessage = 16_384
+/// Increment only when the helper request/status protocol becomes incompatible.
+let helperProtocolVersion = 1
+
+/// A missing or mismatched protocol is an incompatible installation, not a stopped tunnel.
+func isHelperStatus(_ value: [String: Any]) -> Bool {
+    value["error"] == nil && value["protocol"] as? Int == helperProtocolVersion &&
+        value["running"] is Bool && value["session_available"] is Bool &&
+        ["stopped", "stopping", "connecting", "connected", "recovering"].contains(value["phase"] as? String ?? "")
+}
 
 enum KVPNError: Error, LocalizedError {
     case message(String)
@@ -36,13 +45,17 @@ func withSocketAddress<T>(_ address: inout sockaddr_un, _ body: (UnsafePointer<s
     }
 }
 
-func configureSocket(_ fd: Int32) {
-    fcntl(fd, F_SETFD, FD_CLOEXEC)
+/// Keeps the socket out of child processes such as OpenConnect, bounds each read and write to ten seconds,
+/// and turns a closed peer into an error instead of SIGPIPE.
+func configureSocket(_ fd: Int32) throws {
     var timeout = timeval(tv_sec: 10, tv_usec: 0)
-    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout.size(ofValue: timeout)))
-    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout.size(ofValue: timeout)))
     var enabled: Int32 = 1
-    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout.size(ofValue: enabled)))
+    guard fcntl(fd, F_SETFD, FD_CLOEXEC) == 0,
+          setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout.size(ofValue: timeout))) == 0,
+          setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout.size(ofValue: timeout))) == 0,
+          setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout.size(ofValue: enabled))) == 0 else {
+        throw KVPNError.message("Cannot configure a local socket.")
+    }
 }
 
 func sendJSON(_ object: [String: Any], to fd: Int32) throws {
@@ -87,7 +100,7 @@ func request(_ path: String, _ body: [String: Any]) throws -> [String: Any] {
     let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
     guard fd >= 0 else { throw KVPNError.message("Cannot create local socket.") }
     defer { Darwin.close(fd) }
-    configureSocket(fd)
+    try configureSocket(fd)
     var address = try socketAddress(path)
     guard withSocketAddress(&address, { Darwin.connect(fd, $0, $1) }) == 0 else {
         throw KVPNError.message("Service is unavailable. Open Auto KVPN and check installation.")
@@ -118,8 +131,9 @@ final class LocalServer {
         // The parent directory is private and was provisioned by the installer.
         unlink(path)
         descriptor = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
-        fcntl(descriptor, F_SETFD, FD_CLOEXEC)
-        guard descriptor >= 0 else { throw KVPNError.message("Cannot create local service.") }
+        guard descriptor >= 0, fcntl(descriptor, F_SETFD, FD_CLOEXEC) == 0 else {
+            throw KVPNError.message("Cannot create local service.")
+        }
         var address = try socketAddress(path)
         guard withSocketAddress(&address, { Darwin.bind(descriptor, $0, $1) }) == 0,
               chown(path, owner, gid_t.max) == 0, chmod(path, 0o600) == 0,
@@ -130,7 +144,7 @@ final class LocalServer {
             while true {
                 let client = accept(descriptor, nil, nil)
                 if client < 0 { continue }
-                configureSocket(client)
+                guard (try? configureSocket(client)) != nil else { Darwin.close(client); continue }
                 var user: uid_t = 0
                 var group: gid_t = 0
                 if getpeereid(client, &user, &group) == 0 && (user == owner || (geteuid() == 0 && user == 0)) {

@@ -5,10 +5,12 @@ import Testing
 
 final class FakeAuthentication: AuthenticationSession {
     var starts = 0
+    var replacements: [Bool] = []
     var cancellations = 0
     var event: (([String: Any]) -> Void)?
-    func start(settings: AccountSettings, password: String, event: @escaping ([String: Any]) -> Void) throws {
+    func start(settings: AccountSettings, password: String, replace: Bool, event: @escaping ([String: Any]) -> Void) throws {
         starts += 1
+        replacements.append(replace)
         self.event = event
     }
     func submit(code: String) throws {}
@@ -20,8 +22,9 @@ final class ControllerFixture {
     var now = Date(timeIntervalSince1970: 10_000)
     var saved = AccountSettings()
     var operations: [String] = []
-    var helper: [String: Any] = ["running": false, "session_available": false, "phase": "stopped"]
+    var helper: [String: Any] = ["protocol": 1, "running": false, "session_available": false, "phase": "stopped"]
     var passwordError: Error?
+    var saveError: Error?
     var network: NetworkObservation? = NetworkObservation(service: "Wi-Fi", interface: "en0", address: "192.0.2.10",
                                                           dnsServers: ["192.0.2.1"])
     var internet: InternetObservation? = .reachable(milliseconds: 9)
@@ -30,28 +33,43 @@ final class ControllerFixture {
     /// How long each path check takes on the synthetic clock.
     var pathCheckDuration: TimeInterval = 0
     /// Answers of the KAIST probe, consumed in order. An empty list answers nil.
-    var kaistAnswers: [Double?] = []
-    lazy var controller = Controller(settings: AccountSettings(username: "synthetic", realm: "KAIST Members"),
-        authentication: authentication, save: { self.saved = $0 },
+    var kaistAnswers: [Double?] = [10]
+    var deferredHelpers = false
+    var helperReplies: [(String, [String: Any], ([String: Any]) -> Void)] = []
+    var deferredPaths = false
+    var pathReplies: [(PathReport) -> Void] = []
+    var deferredProbes = false
+    var probeReplies: [(Double?) -> Void] = []
+    var initial = AccountSettings(username: "synthetic", realm: "KAIST Members")
+    lazy var controller = Controller(settings: initial,
+        authentication: authentication, save: {
+            if let error = self.saveError { throw error }
+            self.saved = $0
+        },
         password: { _ in if let error = self.passwordError { throw error }; return "synthetic" },
         now: { self.now }, observesSystem: false,
         helperRequest: { body, completion in
             let operation = body["operation"] as! String
             self.operations.append(operation)
-            if operation == "stop" { self.helper = ["running": false, "session_available": false, "phase": "stopped"] }
+            if operation == "stop" { self.helper = ["protocol": 1, "running": false, "session_available": false, "phase": "stopped"] }
             if operation == "resume" { self.helper["running"] = true; self.helper["phase"] = "connecting" }
             if operation == "start" {
-                self.helper = ["running": true, "session_available": true, "phase": "connected", "dns": ["192.0.2.53"],
+                self.helper = ["protocol": 1, "running": true, "session_available": true, "phase": "connected", "dns": ["192.0.2.53"], "interface": "utun7", "started_at": self.now.timeIntervalSince1970,
                                "expires_at": self.now.addingTimeInterval(36_000).timeIntervalSince1970]
             }
-            completion(self.helper)
+            if self.deferredHelpers { self.helperReplies.append((operation, self.helper, completion)) }
+            else { completion(self.helper) }
         },
         checkPath: { completion in
             self.pathChecks += 1
             self.now.addTimeInterval(self.pathCheckDuration)
-            completion(PathReport(network: self.network, internet: self.internet, server: self.server))
+            if self.deferredPaths { self.pathReplies.append(completion) }
+            else { completion(PathReport(network: self.network, internet: self.internet, server: self.server)) }
         },
-        probeKAIST: { _, completion in completion(self.kaistAnswers.isEmpty ? nil : self.kaistAnswers.removeFirst()) })
+        probeKAIST: { _, _, completion in
+            if self.deferredProbes { self.probeReplies.append(completion) }
+            else { completion(self.kaistAnswers.isEmpty ? nil : self.kaistAnswers.removeFirst()) }
+        })
 
     /// Wait out a scheduled attempt, then let the controller look again.
     func advance(_ seconds: TimeInterval) {
@@ -61,6 +79,15 @@ final class ControllerFixture {
 }
 
 struct ControllerTests {
+    @Test func aFailedSaveIsNotReportedAsAnAcceptedCommand() {
+        let fixture = ControllerFixture()
+        fixture.saveError = KVPNError.message("Disk unavailable.")
+        #expect(fixture.controller.handle(["operation": "connect"])["error"] != nil)
+        #expect(fixture.authentication.starts == 0)
+        #expect(fixture.controller.handle(["operation": "disconnect"])["error"] != nil)
+        #expect(fixture.operations.contains("stop"))
+    }
+
     @Test func connectWithoutNetworkWaitsWithoutRequestingACode() {
         let fixture = ControllerFixture()
         fixture.network = nil
@@ -96,6 +123,53 @@ struct ControllerTests {
         fixture.controller.connect()
         #expect(fixture.pathChecks == 1)
         #expect(fixture.authentication.starts == 1)
+    }
+
+    @Test func anotherActiveSessionIsReplacedOnlyWhenThePersonChoosesIt() {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        #expect(fixture.authentication.replacements == [false])
+        fixture.authentication.event?(["event": "error", "kind": "session", "message": "Another session is active."])
+        #expect(fixture.controller.connection == .needsYou)
+        #expect(fixture.controller.status()["fix"] as? String == "replace-session")
+        fixture.advance(60)
+        #expect(fixture.authentication.starts == 1)
+        fixture.controller.replaceOtherSession()
+        #expect(fixture.authentication.replacements == [false, true])
+    }
+
+    @Test func restartingNeverGrantsPermissionToReplaceAGatewaySession() {
+        let fixture = ControllerFixture()
+        fixture.initial.desired = true
+        fixture.controller.refresh()
+        #expect(fixture.authentication.replacements == [false])
+        fixture.authentication.event?(["event": "error", "kind": "network", "message": "No answer."])
+        fixture.advance(30)
+        #expect(fixture.authentication.replacements == [false, false])
+    }
+
+    @Test func replacementHonorsTheLimitAndDoesNotCarryPermissionIntoALaterAttempt() {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        fixture.authentication.event?(["event": "error", "kind": "session", "message": "Another session is active."])
+        fixture.controller.settings.signIns = [fixture.now, fixture.now, fixture.now]
+        fixture.controller.replaceOtherSession()
+        #expect(fixture.authentication.replacements == [false])
+        fixture.advance(3600)
+        #expect(fixture.authentication.replacements == [false, false])
+    }
+
+    @Test func disconnectCancelsReplacementWhileItsPathCheckIsPending() {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        fixture.authentication.event?(["event": "error", "kind": "session", "message": "Another session is active."])
+        fixture.deferredPaths = true
+        fixture.controller.replaceOtherSession()
+        fixture.controller.disconnect()
+        fixture.deferredPaths = false
+        fixture.controller.connect()
+        fixture.pathReplies[0](PathReport(network: fixture.network, internet: fixture.internet, server: fixture.server))
+        #expect(fixture.authentication.replacements == [false, false])
     }
 
     @Test func captivePortalAsksThePersonToSignInToTheNetwork() {
@@ -175,7 +249,7 @@ struct ControllerTests {
 
     @Test func expiryStopsTheOldSessionThenSignsInAgain() {
         let fixture = ControllerFixture()
-        fixture.helper = ["running": true, "session_available": false, "phase": "connected", "expires_at": 9999.0]
+        fixture.helper = ["protocol": 1, "running": true, "session_available": false, "phase": "connected", "expires_at": 9999.0]
         fixture.controller.connect()
         #expect(fixture.operations.contains("stop"))
         #expect(fixture.saved.desired)
@@ -235,13 +309,116 @@ struct ControllerTests {
         #expect(fixture.operations.filter { $0 == "resume" }.count == 1)
     }
 
-    @Test func kaistThatNeverAnsweredOnThisTunnelDoesNotTriggerRebuilds() {
+    @Test func aTunnelThatNeverAnsweredIsWaitingAndThenRebuilt() {
         let fixture = ControllerFixture()
+        fixture.kaistAnswers = [nil, nil]
         fixture.controller.connect()
         fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
         fixture.advance(2)
-        for _ in 0..<5 { fixture.controller.measure() }
+        #expect(fixture.controller.connection == .waiting)
+        #expect(fixture.controller.links[.kaist] == false)
+        fixture.controller.measure()
+        #expect(fixture.operations.filter { $0 == "resume" }.count == 1)
+    }
+
+    @Test func losingNetworkCannotBeOverriddenByAHeartbeatOrLateProbe() {
+        let fixture = ControllerFixture()
+        fixture.deferredProbes = true
+        fixture.controller.connect()
+        fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        fixture.advance(2)
+        #expect(fixture.controller.connection == .connecting)
+        fixture.controller.networkChanged(false)
+        fixture.advance(10)
+        fixture.probeReplies[0](12)
+        #expect(fixture.controller.connection == .waiting)
+        #expect(fixture.controller.finding?.link == .network)
+        #expect(fixture.controller.links[.kaist] != true)
+    }
+
+    @Test func changingAccountsDiscardsAStoppedPreviousSession() throws {
+        let fixture = ControllerFixture()
+        fixture.helper["session_available"] = true
+        fixture.initial.desired = true
+        try fixture.controller.updateAccount(username: "new-account", realm: "KAIST Members")
+        #expect(fixture.operations.first == "stop")
         #expect(!fixture.operations.contains("resume"))
+        #expect(fixture.authentication.starts == 1)
+    }
+
+    @Test func oldAuthenticationCannotConnectAfterStopAndASecondConnect() {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        let oldEvent = fixture.authentication.event
+        fixture.controller.disconnect()
+        fixture.controller.connect()
+        oldEvent?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        #expect(!fixture.operations.contains("start"))
+        fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        #expect(fixture.operations.filter { $0 == "start" }.count == 1)
+    }
+
+    @Test func quitMustWaitForStopConfirmationEvenWhenStartHasNotReplied() {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        fixture.deferredHelpers = true
+        fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        var confirmedBeforeSendingStop = false
+        fixture.controller.changed = {
+            if !fixture.operations.contains("stop") { confirmedBeforeSendingStop = fixture.controller.disconnectConfirmed }
+        }
+        fixture.controller.disconnect()
+        #expect(!confirmedBeforeSendingStop)
+        #expect(!fixture.controller.disconnectConfirmed)
+        let start = fixture.helperReplies[0]
+        start.2(start.1)
+        #expect(!fixture.controller.disconnectConfirmed)
+        let stop = fixture.helperReplies[1]
+        stop.2(stop.1)
+        #expect(fixture.controller.disconnectConfirmed)
+        #expect(!fixture.controller.needsDisconnect)
+    }
+
+    @Test func failedStopAndCleanupNeverConfirmDisconnection() {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        fixture.deferredHelpers = true
+        fixture.controller.disconnect()
+        let reply = fixture.helperReplies.last!
+        reply.2(["error": "Helper unavailable."])
+        #expect(!fixture.controller.disconnectConfirmed)
+        fixture.deferredHelpers = false
+        fixture.helper["network_error"] = "Some routes remain."
+        fixture.controller.refresh()
+        #expect(!fixture.controller.disconnectConfirmed)
+    }
+
+    @Test func incompatibleHelperDoesNotTriggerSignIn() {
+        let fixture = ControllerFixture()
+        fixture.helper["protocol"] = 999
+        fixture.controller.connect()
+        #expect(fixture.controller.connection == .needsYou)
+        #expect(fixture.controller.finding?.fix == .reinstall)
+        #expect(fixture.authentication.starts == 0)
+        fixture.deferredHelpers = true
+        fixture.controller.disconnect()
+        fixture.helperReplies.last?.2(["protocol": 999, "phase": "stopped", "running": false, "session_available": false])
+        #expect(!fixture.controller.disconnectConfirmed)
+        #expect(fixture.controller.finding?.fix == .reinstall)
+    }
+
+    @Test func sleepDiscardsPathResultsAndWakeResumesRequestedWork() {
+        let fixture = ControllerFixture()
+        fixture.controller.networkChanged(true)
+        fixture.deferredPaths = true
+        fixture.controller.connect()
+        fixture.controller.setSleeping(true)
+        fixture.pathReplies[0](PathReport(network: fixture.network, internet: fixture.internet, server: fixture.server))
+        #expect(fixture.authentication.starts == 0)
+        fixture.deferredPaths = false
+        fixture.controller.setSleeping(false)
+        fixture.advance(2)
+        #expect(fixture.authentication.starts == 1)
     }
 
     @Test func helperRejectsCommandsAndUnprivilegedNetworkHooksWithoutEffects() {

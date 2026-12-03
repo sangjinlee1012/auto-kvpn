@@ -8,22 +8,53 @@ struct AccountSettings: Codable {
     var realm = "KAIST Members"
     var desired = false
     var signIns: [Date] = []
+    var formatVersion = 1
+    /// A failed load is retained and prevents overwriting the original file. It is never serialized.
+    var loadFailure: String?
+
+    enum CodingKeys: String, CodingKey { case username, realm, desired, signIns, formatVersion }
+
+    init(username: String = "", realm: String = "KAIST Members") {
+        self.username = username
+        self.realm = realm
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        // Releases before 0.3.1 used the same fields without an explicit format version.
+        formatVersion = try values.decodeIfPresent(Int.self, forKey: .formatVersion) ?? 1
+        guard formatVersion == 1 else { throw KVPNError.message("These settings belong to a newer or unsupported Auto KVPN version.") }
+        username = try values.decode(String.self, forKey: .username)
+        realm = try values.decode(String.self, forKey: .realm)
+        desired = try values.decode(Bool.self, forKey: .desired)
+        signIns = try values.decode([Date].self, forKey: .signIns)
+    }
 
     static let directory = NSHomeDirectory() + "/Library/Application Support/auto-kvpn"
     static let path = directory + "/preferences.json"
 
-    static func load() -> AccountSettings {
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
-              let value = try? JSONDecoder().decode(AccountSettings.self, from: data) else { return AccountSettings() }
-        return value
+    static func load(from location: URL = URL(fileURLWithPath: path)) -> AccountSettings {
+        do {
+            let data = try Data(contentsOf: location)
+            return try JSONDecoder().decode(AccountSettings.self, from: data)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return AccountSettings()
+        } catch {
+            var settings = AccountSettings()
+            settings.loadFailure = "Saved settings could not be read. They have not been overwritten. Restore "
+                + location.path + " from a backup, or move it aside and reopen Auto KVPN to set up again. "
+                + "If you installed an older version, reinstall the newer version first."
+            return settings
+        }
     }
 
-    func save() throws {
-        try FileManager.default.createDirectory(atPath: Self.directory, withIntermediateDirectories: true,
+    func save(to location: URL = URL(fileURLWithPath: path)) throws {
+        if let loadFailure { throw KVPNError.message(loadFailure) }
+        try FileManager.default.createDirectory(at: location.deletingLastPathComponent(), withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         let data = try JSONEncoder().encode(self)
-        try data.write(to: URL(fileURLWithPath: Self.path), options: .atomic)
-        chmod(Self.path, 0o600)
+        try data.write(to: location, options: .atomic)
+        chmod(location.path, 0o600)
     }
 }
 
@@ -50,9 +81,12 @@ func passwordForAccount(_ username: String) throws -> String {
 
 /// Whether a password is saved for the account. Reads only the item's attributes, so it never prompts.
 func hasSavedPassword(username: String) -> Bool {
+    let context = LAContext()
+    context.interactionNotAllowed = true
     let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: "local.auto-kvpn", kSecAttrAccount as String: username,
-        kSecReturnAttributes as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
+        kSecReturnAttributes as String: true, kSecMatchLimit as String: kSecMatchLimitOne,
+        kSecUseAuthenticationContext as String: context]
     return SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess
 }
 
@@ -81,7 +115,8 @@ func savePassword(_ password: String, username: String) throws {
 }
 
 protocol AuthenticationSession {
-    func start(settings: AccountSettings, password: String, event: @escaping ([String: Any]) -> Void) throws
+    /// `replace` ends another active session of the account if KAIST reports one.
+    func start(settings: AccountSettings, password: String, replace: Bool, event: @escaping ([String: Any]) -> Void) throws
     func submit(code: String) throws
     func cancel()
 }
@@ -92,7 +127,7 @@ final class Authentication: AuthenticationSession {
     private let queue = DispatchQueue(label: "local.auto-kvpn.authentication")
     private var generation = UUID()
 
-    func start(settings: AccountSettings, password: String, event: @escaping ([String: Any]) -> Void) throws {
+    func start(settings: AccountSettings, password: String, replace: Bool, event: @escaping ([String: Any]) -> Void) throws {
         let child = Process()
         guard let resources = Bundle.main.resourcePath else { throw KVPNError.message("App resources are missing.") }
         let python = try String(contentsOfFile: resources + "/python-path", encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -110,7 +145,7 @@ final class Authentication: AuthenticationSession {
         input = stdin.fileHandleForWriting
         try child.run()
         var data = try JSONSerialization.data(withJSONObject: ["username": settings.username,
-            "password": password, "realm": settings.realm])
+            "password": password, "realm": settings.realm, "replace": replace])
         data.append(10)
         try stdin.fileHandleForWriting.write(contentsOf: data)
         queue.async { [weak self] in

@@ -9,7 +9,7 @@ struct DelaySample: Equatable {
 }
 
 /// Delays to KAIST through the tunnel and to the internet directly, interruptions today and tunnel traffic.
-/// The probes run once a minute while connected, so an hour of samples is 60 values.
+/// The probes run once a minute while the tunnel is configured. History is capped at sixty samples.
 struct Statistics {
     static let sampleLimit = 60
     private(set) var kaist: [DelaySample] = []
@@ -29,6 +29,7 @@ struct Statistics {
     mutating func recordInternet(_ milliseconds: Double?, at time: Date) { append(&internet, DelaySample(time: time, milliseconds: milliseconds)) }
 
     private func append(_ samples: inout [DelaySample], _ sample: DelaySample) {
+        samples.removeAll { $0.time <= sample.time.addingTimeInterval(-3600) }
         samples.append(sample)
         if samples.count > Self.sampleLimit { samples.removeFirst(samples.count - Self.sampleLimit) }
     }
@@ -41,6 +42,7 @@ struct Statistics {
             day = today
             interruptionsToday = 0
             longestGapToday = 0
+            if let gapStart { self.gapStart = max(gapStart, Calendar.current.startOfDay(for: time)) }
         }
         if connected {
             if let gapStart {

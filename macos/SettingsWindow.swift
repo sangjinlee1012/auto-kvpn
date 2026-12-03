@@ -3,103 +3,6 @@ import AppKit
 import SwiftUI
 import UserNotifications
 
-/// One row of the Setup checklist.
-struct SetupItem {
-    enum State { case done, needed, unknown }
-    var state = State.unknown
-    var detail = "Checking."
-    var button: String?
-    var action: (() -> Void)?
-}
-
-/// The four things a working Auto KVPN needs, each checked without changing anything.
-final class SetupModel: ObservableObject {
-    @Published var helper = SetupItem()
-    @Published var account = SetupItem()
-    @Published var codes = SetupItem()
-    @Published var notifications = SetupItem()
-    @Published var activity: [String] = []
-    @Published var tab = "setup"
-    let controller: Controller
-    var perform: (Fix) -> Void = { _ in }
-    var remove: () -> Void = {}
-
-    init(controller: Controller) { self.controller = controller }
-
-    var complete: Bool { [helper, account, codes, notifications].allSatisfy { $0.state == .done } }
-
-    func refresh() {
-        activity = controller.activity.reversed()
-        DispatchQueue.global().async { [weak self] in
-            let answered = (try? request(helperSocket, ["operation": "status"]))?["error"] == nil
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.helper = answered
-                    ? SetupItem(state: .done, detail: "Installed and running. It starts the tunnel and sets its routes.")
-                    : SetupItem(state: .needed, detail: "The system helper does not answer, so no tunnel can start.",
-                                button: Fix.repairHelper.title, action: { self.perform(.repairHelper) })
-            }
-        }
-        let name = controller.settings.username
-        account = !name.isEmpty && hasSavedPassword(username: name)
-            ? SetupItem(state: .done, detail: "\(name), \(controller.settings.realm). The password is in your login Keychain.",
-                        button: "Change…", action: { self.tab = "account" })
-            : SetupItem(state: .needed, detail: "Save your KAIST ID and password.", button: "Set Up…", action: { self.tab = "account" })
-        checkCodes()
-        UNUserNotificationCenter.current().getNotificationSettings { settings in
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                switch settings.authorizationStatus {
-                case .authorized, .provisional:
-                    self.notifications = SetupItem(state: .done, detail: "Auto KVPN tells you when it needs you.")
-                case .notDetermined:
-                    self.notifications = SetupItem(state: .needed, detail: "Allow notifications so Auto KVPN can tell you when it needs you.",
-                        button: "Allow…", action: {
-                            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in
-                                DispatchQueue.main.async { self.refresh() }
-                            }
-                        })
-                default:
-                    self.notifications = SetupItem(state: .needed, detail: "Notifications are off, so you only see problems in the menu.",
-                        button: "Open Notification Settings…", action: {
-                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
-                        })
-                }
-            }
-        }
-    }
-
-    /// Asks the same reader the sign-in uses whether a code could be read now.
-    private func checkCodes() {
-        guard let resources = Bundle.main.resourcePath,
-              let python = try? String(contentsOfFile: resources + "/python-path", encoding: .utf8)
-                .trimmingCharacters(in: .whitespacesAndNewlines) else { return }
-        DispatchQueue.global().async { [weak self] in
-            let result = (try? execute(python, ["-I", resources + "/kvpn_sms.py", "--check"], timeout: 10))?.1 ?? ""
-            let value = (try? JSONSerialization.jsonObject(with: Data(result.utf8))) as? [String: Any] ?? [:]
-            DispatchQueue.main.async {
-                guard let self else { return }
-                if value["ready"] as? Bool == true {
-                    self.codes = SetupItem(state: .done, detail: "SMS codes are read from Messages as they arrive.")
-                    return
-                }
-                let message = value["message"] as? String ?? "Messages could not be checked."
-                switch Fix(smsReason: value["reason"] as? String) {
-                case .fullDiskAccess?:
-                    self.codes = SetupItem(state: .needed, detail: message, button: Fix.fullDiskAccess.title,
-                                           action: { self.perform(.fullDiskAccess) })
-                case .messages?:
-                    self.codes = SetupItem(state: .needed, detail: message, button: Fix.messages.title,
-                                           action: { self.perform(.messages) })
-                default:
-                    // No KVPN text yet: the first code is typed once, later ones are read automatically.
-                    self.codes = SetupItem(state: .unknown, detail: message)
-                }
-            }
-        }
-    }
-}
-
 struct SettingsView: View {
     @ObservedObject var model: SetupModel
 
@@ -122,11 +25,16 @@ struct SetupView: View {
             Text(model.complete ? "Auto KVPN is ready. Choose Connect in the menu bar."
                  : "Finish these steps once. Auto KVPN then connects and renews by itself.")
                 .font(.callout).foregroundStyle(.secondary)
-            row("System helper", model.helper)
-            row("KAIST account", model.account)
-            row("Automatic SMS codes", model.codes)
-            row("Notifications", model.notifications)
-            Spacer()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    row("System helper", model.helper)
+                    row("KAIST account", model.account)
+                    row("Automatic SMS codes", model.codes)
+                    row("Notifications", model.notifications)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, 8)
+            }
             HStack {
                 Button("Check Again") { model.refresh() }
                 Spacer()
@@ -156,6 +64,7 @@ struct AccountView: View {
     @State private var password = ""
     @State private var realm = "KAIST Members"
     @State private var result = ""
+    @State private var loaded = false
 
     var body: some View {
         Form {
@@ -167,13 +76,15 @@ struct AccountView: View {
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
                 Spacer()
-                Text(result).font(.caption).foregroundStyle(.secondary)
                 Button("Save") { saveAccount() }.keyboardShortcut(.defaultAction)
                     .disabled(username.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty)
             }
+            Text(result).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .onAppear {
+            guard !loaded else { return }
+            loaded = true
             username = model.controller.settings.username
             realm = model.controller.settings.realm
         }
@@ -182,6 +93,7 @@ struct AccountView: View {
     private func saveAccount() {
         let name = username.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
+            if let failure = model.controller.settings.loadFailure { throw KVPNError.message(failure) }
             try savePassword(password, username: name)
             try model.controller.updateAccount(username: name, realm: realm)
             password = ""

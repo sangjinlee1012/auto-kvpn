@@ -6,6 +6,13 @@ import Darwin
 struct HelperMain {
     static func main() {
         guard geteuid() == 0 else { fputs("AutoKVPNHelper requires its installed system service.\n", stderr); exit(1) }
+        // Installer readiness check. It reads status only and requires the installed matching payload.
+        if CommandLine.arguments == [CommandLine.arguments[0], "--check"] {
+            guard let result = try? request(helperSocket, ["operation": "status"]), isHelperStatus(result),
+                  result["version"] as? String == applicationVersion,
+                  result["network_error"] as? String == "" else { exit(1) }
+            return
+        }
         if CommandLine.arguments == [CommandLine.arguments[0], "--network-hook"] {
             let environment = ProcessInfo.processInfo.environment
             let allowed = environment.filter { key, _ in
@@ -18,6 +25,7 @@ struct HelperMain {
             } catch { fputs("KVPN network helper unavailable.\n", stderr); exit(1) }
             return
         }
+        guard CommandLine.arguments.count == 1 else { exit(1) }
         do {
             let value = try String(contentsOfFile: helperRoot + "/allowed-uid", encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
             guard let owner = uid_t(value), owner >= 501 else { throw KVPNError.message("Invalid installed owner.") }

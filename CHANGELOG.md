@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.1 — 2026-12-04 (installation candidate)
+
+- Added explicit Replace Other Session for one fresh attempt. Automatic recovery never infers ownership from a saved expiry, and replacement honors the three-per-hour sign-in limit.
+- Fixed stale authentication/probe replies after Stop, account changes, sleep and network moves. Account changes discard a previous account's stopped session. An offline heartbeat cannot restore a Connected indication.
+- Connected now waits for a successful KAIST DNS response through the actual tunnel. The probe tries supplied resolvers within one time budget. Two failures rebuild even a tunnel that never answered.
+- Quit waits for confirmed helper shutdown. Transport termination has an eight-second grace period, and repeated stops do not extend it.
+- Setup reports failed helper reads and SMS checks accurately, coalesces repeated checks, explains permissions and treats notifications as optional. Long guidance scrolls without hiding the bottom actions.
+- Upgrades stage the payload, verify new-helper readiness and restore previous files on failure. Failed recovery retains its staging directory. Removal refuses to discard an incomplete route journal.
+- Added helper protocol compatibility checks, settings format protection and app/helper/OpenConnect identities in status.
+- The app's removal action runs the protected installed script and reports administrator-operation failures.
+- Split the user manual into installation and usage guides. Offline help is generated from the same Markdown. Added repository checks and release/maintenance guidance.
+
+Offline tests and packaged-runtime checks support installation testing. Current-build sleep/movement, real ten-hour renewal and privileged installation/removal qualification remain separate live checks.
+
 ## 0.3.0 — 2026-12-04 (pre-release)
 
 - Before signing in, the app checks each link of the way to KAIST: the network, the internet, the KVPN server, the sign-in, the tunnel and KAIST. A broken link is named in one sentence with the button that fixes it, such as Open Network Sign-in Page for a captive network or Open Network Settings… for a network without DNS. No SMS code is requested while the internet or the KVPN server cannot be reached.

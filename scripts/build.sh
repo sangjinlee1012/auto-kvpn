@@ -13,12 +13,14 @@ commit=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
 rm -rf build/AutoKVPN.app build/helper
 mkdir -p build/AutoKVPN.app/Contents/MacOS build/AutoKVPN.app/Contents/Resources build/helper
 APP=build/AutoKVPN.app/Contents
-xcrun swiftc -O -o "$APP/MacOS/AutoKVPN" macos/Version.swift macos/IPC.swift macos/Recovery.swift macos/Validation.swift macos/Authentication.swift macos/PathCheck.swift macos/Statistics.swift macos/Controller.swift macos/Notifications.swift macos/StatusCard.swift macos/SettingsWindow.swift macos/MenuApp.swift
+xcrun swiftc -O -o "$APP/MacOS/AutoKVPN" macos/Version.swift macos/IPC.swift macos/Recovery.swift macos/Validation.swift macos/Authentication.swift macos/PathCheck.swift macos/Statistics.swift macos/Controller.swift macos/Notifications.swift macos/StatusCard.swift macos/Setup.swift macos/SettingsWindow.swift macos/MenuApp.swift
 xcrun swiftc -O -o "$APP/MacOS/auto-kvpn" macos/Version.swift macos/IPC.swift macos/Client.swift
-xcrun swiftc -O -o build/helper/AutoKVPNHelper macos/IPC.swift macos/Recovery.swift macos/Validation.swift macos/SystemNetwork.swift macos/NetworkConfiguration.swift macos/Helper.swift macos/HelperMain.swift
-cp auth_worker.py kvpn_gateway.py kvpn_sms.py scripts/uninstall-system.sh "$APP/Resources/"
+xcrun swiftc -O -o build/helper/AutoKVPNHelper macos/Version.swift macos/IPC.swift macos/Recovery.swift macos/Validation.swift macos/SystemNetwork.swift macos/NetworkConfiguration.swift macos/Helper.swift macos/HelperMain.swift
+cp auth_worker.py kvpn_gateway.py kvpn_sms.py "$APP/Resources/"
+cp scripts/uninstall-system.sh build/helper/
 command -v python3 > "$APP/Resources/python-path"
-cp docs/usage.html "$APP/Resources/usage.html"
+./scripts/build-help.sh "$APP/Resources"
+cp LICENSE "$APP/Resources/LICENSE"
 cp macos/AppIcon.icns "$APP/Resources/AppIcon.icns"
 cat > "$APP/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -38,13 +40,21 @@ cat > "$APP/Info.plist" <<PLIST
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
+cp "$APP/Info.plist" build/helper/Info.plist
 cp macos/Transport.sb build/helper/Transport.sb
 /usr/bin/security find-certificate -a -p /System/Library/Keychains/SystemRootCertificates.keychain > build/helper/ca.pem
 [[ -s build/helper/ca.pem ]]
 python3 scripts/bundle-runtime.py
+cp build/runtime-version.txt build/helper/runtime-version.txt
 /usr/bin/sandbox-exec -D "ROOT=$PWD/build/helper" -f build/helper/Transport.sb "$PWD/build/helper/runtime/openconnect" --version > build/sandbox-runtime-version.txt 2>&1
-codesign --force --sign "$identity" --identifier local.auto-kvpn.command "$APP/MacOS/auto-kvpn"
-codesign --force --sign "$identity" --identifier local.auto-kvpn.helper build/helper/AutoKVPNHelper
-codesign --force --sign "$identity" build/AutoKVPN.app
-AUTO_KVPN_TEST_BUILT_RUNTIME=1 python3 -m unittest discover -s tests -p test_runtime.py -v
+# codesign reports every replaced signature. Only its other output is shown.
+sign() {
+    local output
+    output=$(codesign --force --sign "$identity" "$@" 2>&1) || { printf '%s\n' "$output" >&2; return 1; }
+    grep -v 'replacing existing signature$' <<<"$output" || true
+}
+sign --identifier local.auto-kvpn.command "$APP/MacOS/auto-kvpn"
+sign --identifier local.auto-kvpn.helper build/helper/AutoKVPNHelper
+sign build/AutoKVPN.app
+AUTO_KVPN_TEST_BUILT_RUNTIME=1 python3 -m unittest discover -s tests -p test_runtime.py
 printf 'Built %s/build/AutoKVPN.app\n' "$PWD"

@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 import support  # noqa: F401
 import auth_worker
-from kvpn_gateway import GatewayError
+from kvpn_gateway import ExistingSessionError, GatewayError
 from kvpn_sms import SMSError
 
 
@@ -76,6 +76,35 @@ class CodeWaitTests(unittest.TestCase):
             with self.assertRaisesRegex(GatewayError, "cancelled"):
                 auth_worker.obtain_code(Mock())
 
+
+
+class ExistingSessionTests(unittest.TestCase):
+    def run_worker(self, request, outcome):
+        allowed = []
+
+        def sign_in(account, obtain_code, allow_replacement):
+            allowed.append(allow_replacement())
+            raise outcome
+
+        with patch.object(auth_worker.sys, "stdin", io.StringIO(request + "\n")), \
+             patch.object(auth_worker, "sign_in", side_effect=sign_in), \
+             patch.object(auth_worker, "emit") as emit:
+            auth_worker.main()
+        return allowed, emit.call_args.args[0]
+
+    def test_another_session_is_kept_and_named_unless_replacement_was_chosen(self):
+        allowed, event = self.run_worker('{"username": "u", "password": "p", "realm": "KAIST Members"}',
+                                         ExistingSessionError("kept"))
+        self.assertEqual(allowed, [False])
+        self.assertEqual(event["kind"], "session")
+        self.assertIn("Replace Other Session", event["message"])
+
+    def test_replacement_is_allowed_only_when_the_app_asks_for_it(self):
+        allowed, event = self.run_worker(
+            '{"username": "u", "password": "p", "realm": "KAIST Members", "replace": true}',
+            ExistingSessionError("The gateway did not accept replacing the other session."))
+        self.assertEqual(allowed, [True])
+        self.assertEqual(event["message"], "The gateway did not accept replacing the other session.")
 
 if __name__ == "__main__":
     unittest.main()

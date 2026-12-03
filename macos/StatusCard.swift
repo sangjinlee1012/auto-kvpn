@@ -15,6 +15,8 @@ struct StatusSnapshot {
     var traffic: (received: UInt64, sent: UInt64)?
     var interruptions: Int
     var longestGap: TimeInterval
+    /// The first missing Setup step, if any.
+    var setup: String? = nil
 }
 
 extension StatusSnapshot {
@@ -82,6 +84,10 @@ struct StatusCard: View {
                 }
             }
             if snapshot.connection == .connected { connectedDetails } else { problemDetails }
+            if let setup = snapshot.setup {
+                Label(setup + " Choose Finish Setup.", systemImage: "exclamationmark.circle.fill")
+                    .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -99,7 +105,7 @@ struct StatusCard: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         Text(snapshot.routes == "full" ? "All internet traffic goes through KAIST."
-             : "Only KAIST traffic uses KVPN. Other internet traffic goes directly and is not slowed.")
+             : "Only KAIST traffic uses KVPN. Other internet traffic uses your current network.")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         VStack(spacing: 4) {
             DelayRow(label: "KAIST", samples: snapshot.kaist)

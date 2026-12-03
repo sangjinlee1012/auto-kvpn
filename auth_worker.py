@@ -89,19 +89,27 @@ def code_event(problem):
 
 
 def main():
+    replace = False
     try:
         value = json.loads(sys.stdin.readline(16_384))
         username = value["username"]
         password = value["password"]
         realm = value["realm"]
-        if not isinstance(username, str) or not isinstance(password, str) or realm not in REALMS:
+        # One explicit Replace Other Session action permits ending an existing gateway session.
+        # Saved expiry times never establish who owns the session now.
+        replace = value.get("replace", False)
+        if not isinstance(username, str) or not isinstance(password, str) or realm not in REALMS \
+                or not isinstance(replace, bool):
             raise ValueError("Invalid account")
-        session = sign_in(Account(username, password, realm), obtain_code, allow_replacement=lambda: False)
+        session = sign_in(Account(username, password, realm), obtain_code, allow_replacement=lambda: replace)
         emit({"event": "session", "cookie": session.dsid, "authenticated_at": session.authenticated_at,
               "lifetime": min(session.max_session_seconds or 36000, 36000),
               "estimated": session.max_session_seconds is None})
-    except ExistingSessionError:
-        emit({"event": "error", "kind": "account", "message": "Another session is active. Disconnect it before retrying."})
+    except ExistingSessionError as error:
+        message = str(error) if replace else (
+            "Another session of your KAIST account is active, on another device or left open by an earlier "
+            "connection. KAIST allows one. Choose Replace Other Session to end it and connect here.")
+        emit({"event": "error", "kind": "session", "message": message})
     except CodeTimeout as error:
         emit({"event": "error", "kind": "code", "reason": error.reason, "message": str(error)})
     except GatewayError as error:

@@ -39,6 +39,42 @@ final class FakeNetwork: NetworkSystem {
 }
 
 struct NativeTests {
+    @Test func anUnresponsiveOwnedTransportIsKilledAfterTheGracePeriod() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let ready = folder.appendingPathComponent("ready")
+        let system = FakeNetwork()
+        var childPID: Int32 = 0
+        let helper = Helper(network: NetworkConfiguration(system: system), stopGrace: 0.05) { child in
+            // Ignore graceful signals and acknowledge readiness without contacting any network.
+            child.executableURL = URL(fileURLWithPath: "/bin/sh")
+            child.arguments = ["-c", "trap '' TERM HUP; : > \"$1\"; while :; do /bin/sleep 0.1; done", "transport-test", ready.path]
+            try child.run()
+            childPID = child.processIdentifier
+            let deadline = Date().addingTimeInterval(2)
+            while !FileManager.default.fileExists(atPath: ready.path), Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
+        }
+        let started = helper.handle(["operation": "start", "cookie": "synthetic-cookie", "lifetime": 36000.0], peer: 501)
+        #expect(started["running"] as? Bool == true)
+        #expect(FileManager.default.fileExists(atPath: ready.path))
+        _ = helper.handle(["operation": "stop"], peer: 501)
+        let lateHook = helper.handle(["operation": "network", "values": ["reason": "connect", "VPNPID": String(childPID)]], peer: 0)
+        #expect(lateHook["error"] == nil)
+        #expect(lateHook["phase"] as? String == "stopping")
+        #expect(system.commands.isEmpty)
+        let deadline = Date().addingTimeInterval(2)
+        var status: [String: Any] = [:]
+        repeat {
+            Thread.sleep(forTimeInterval: 0.005)
+            // Repeated stop requests must not keep extending the grace period.
+            _ = helper.handle(["operation": "stop"], peer: 501)
+            status = helper.handle(["operation": "status"], peer: 501)
+        } while status["running"] as? Bool == true && Date() < deadline
+        #expect(status["running"] as? Bool == false)
+        #expect(status["session_available"] as? Bool == false)
+    }
+
     func configuration(_ changes: [String: String] = [:]) throws -> TunnelConfiguration {
         var values = ["TUNDEV": "utun7", "INTERNAL_IP4_ADDRESS": "10.1.2.3", "VPNGATEWAY": "203.0.113.9",
                       "INTERNAL_IP4_DNS": "143.248.1.177 143.248.2.177"]

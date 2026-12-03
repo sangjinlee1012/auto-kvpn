@@ -54,7 +54,6 @@ final class Notifier {
 
     init(delegate: UNUserNotificationCenterDelegate) {
         center.delegate = delegate
-        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
     /// Show a new alert once. When the connection is healthy or off, clear what was shown.

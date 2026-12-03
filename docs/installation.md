@@ -1,0 +1,108 @@
+# Install, upgrade and remove Auto KVPN
+
+For account setup and everyday use, see [Using Auto KVPN](usage.md).
+
+## Requirements
+
+- A KAIST VPN account and a local build for this Mac. Development uses Apple silicon and macOS 27. Other macOS versions and Intel Macs are not yet live-qualified. The app records the build Mac's OS version as its minimum deployment version.
+- Apple's Command Line Tools with Swift 6, Homebrew Python 3.10 or newer, OpenConnect and Pandoc. Pandoc generates the offline help during the build. It is not part of the running app.
+- For automatic SMS, Messages on the Mac, iPhone Text Message Forwarding, a recent KVPN message and Full Disk Access for Auto KVPN.
+- Administrator authorization for installation, removal or helper repair. Routine Connect and Disconnect need no administrator prompt.
+
+Use one VPN client at a time. Disconnect Ivanti and stop any terminal-based OpenConnect before installing. The installer rejects another OpenConnect process. It cannot reliably detect every VPN product.
+
+## Install
+
+Install [Homebrew](https://brew.sh/) first if it is not available. Install the build prerequisites in Terminal:
+
+```sh
+xcode-select --install
+brew install python openconnect pandoc
+```
+
+If Command Line Tools are already installed, macOS says so. Then clone this repository and use the named installation candidate:
+
+```sh
+git clone https://github.com/sangjinlee1012/auto-kvpn.git
+cd auto-kvpn
+git switch --detach v0.3.1
+./scripts/test.sh
+./scripts/install.sh
+```
+
+Run the installer as your normal Mac user, without putting `sudo` before it. It builds the checked-out source, checks the packaged runtime, then asks `sudo` to install the helper. Terminal shows no characters while you type the administrator password. The app never receives that password.
+
+On the first build, macOS may separately ask whether `codesign` may use **Auto KVPN Local Signing**. Enter your login password in that macOS dialog and choose **Always Allow** if you want unattended future builds. The installer creates this local signing identity in the login Keychain. It needs no Apple Developer Program membership. Preserve this identity for subsequent builds on this Mac. The app is not notarized for general distribution.
+
+The shield appears in the menu bar. Settings opens when setup is incomplete. Follow [First connection](usage.md#first-connection). Installation does not imply that a VPN connection has succeeded.
+
+For command-line use, add the command directory to your shell's PATH. Put this line in your shell configuration, such as `~/.zshrc`, then open a new terminal:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+## Upgrade
+
+Read the candidate's release notes first. In your existing clone, fetch and select the new tag. For 0.3.1:
+
+```sh
+git fetch origin --tags
+git switch --detach v0.3.1
+./scripts/test.sh
+./scripts/install.sh
+```
+
+If Git reports local modifications, preserve or commit them before switching. Do not discard them to make installation proceed. A developer can also install a reviewed `main` checkout. About Auto KVPN identifies its commit and whether the build included local changes.
+
+The installer builds before stopping the installed app. Installing restarts the VPN transport, so SSH sessions, transfers and downloads may be interrupted. Choose a suitable time. The account, Keychain password, sign-in rate limit and saved Connect/Disconnect choice are preserved. A requested connection is retried after installation. A stopped connection stays stopped. KAIST may still report a session left by a failed logout. It is replaced only after you choose **Replace Other Session**.
+
+The same signing identity is intended to preserve privacy and Keychain access. Check **Settings → Setup** after an upgrade because macOS can still require renewed permission. If the signing identity or its private key is lost, fix that in Keychain Access, rebuild, then grant Full Disk Access and save the KAIST password again when requested. Never store the Mac password in a configuration file or script.
+
+The app and helper are installed together. Their internal protocol versions must match. **Open Installation Help** means to rerun the installer, not just restart the helper. The command below reports the running app, helper and copied OpenConnect versions:
+
+```sh
+auto-kvpn status --json
+```
+
+Homebrew updates do not replace the root-owned OpenConnect copy. Rebuild and reinstall to update it and the certificate snapshot. If Homebrew removes or changes the Python interpreter used by the app, rebuild and reinstall to record its new path.
+
+### Failed upgrades and downgrades
+
+A failure while replacing the system payload restores the previous app, helper and service definition and attempts to restart the previous service. The user installer also attempts to restart the installed app after a failure. Read its error before assuming service is restored. Build and installation output is saved in `build/install.log` in the source checkout.
+
+If recovery fails, the installer reports the retained staging directory under `/Library/PrivilegedHelperTools/auto-kvpn-install.*`. Do not delete it until recovery is complete. Rerunning the installer is the normal recovery path. If the system payload installed successfully but the login item could not start, fix the reported error and rerun installation. Power loss or a forced process kill cannot run the rollback handler. Those cases may require reinstalling from the checkout or recovering the retained files with administrator assistance.
+
+There is no one-click downgrade. Use a previously qualified source tag only after checking its settings format and platform requirements. Versions from 0.3.1 onward refuse to overwrite an unreadable or newer settings format. Earlier versions do not provide that protection. Keep a backup of the preferences before deliberately downgrading. Downgrading does not recover a gateway session or guarantee that older dependencies remain compatible.
+
+## Uninstall
+
+Choose **Settings → Setup → Remove Auto KVPN…**, or run this in the source checkout:
+
+```sh
+./scripts/uninstall.sh
+```
+
+Removal stops the helper and removes the app, helper payload, launchd definitions and command link. It refuses to erase installation files while the helper is still unloading or its route journal shows incomplete cleanup. Follow the reported recovery step and retry. Do not simply drag the app to Trash, because that leaves the privileged helper installed.
+
+Removal retains the account preferences and the Keychain item. It also retains the local signing identity so a later installation can use it. To forget the account completely after removal:
+
+1. In Finder, use **Go → Go to Folder…** and open `~/Library/Application Support/auto-kvpn`. Remove that folder.
+2. In Keychain Access, delete **Auto KVPN KAIST password**, whose service is `local.auto-kvpn`. Each saved account can have its own item.
+3. Remove Auto KVPN's Full Disk Access entry in System Settings if it remains.
+
+The signing identity is not the KAIST password. Keep it if you may reinstall. Legacy `kvpn` terminal-tool files and Keychain entries are separate and are not deleted by this uninstaller.
+
+## Installed files and retained data
+
+| Location | Purpose |
+| --- | --- |
+| `/Applications/AutoKVPN.app` | Menu app, command, authentication worker, generated offline guides and license |
+| `/Library/PrivilegedHelperTools/local.auto-kvpn` | Root-owned helper, OpenConnect, libraries, certificates, removal script and version metadata |
+| `/Library/LaunchDaemons/local.auto-kvpn.helper.plist` | Supervises the helper |
+| `~/Library/LaunchAgents/local.auto-kvpn.app.plist` | Starts the app after login and unexpected exits |
+| `~/.local/bin/auto-kvpn` | Link to the installed command |
+| `~/Library/Application Support/auto-kvpn/preferences.json` | Account name, realm, connection choice, recent sign-in times and format version. No password, cookie or SMS code. |
+| Login Keychain | KAIST password and the separate local signing identity |
+
+Activity and measurements are bounded in-memory history and reset with the app. The root route journal is temporary recovery state under `/var/run/auto-kvpn-helper`. Saved Wi-Fi/Ethernet DNS is not an Auto KVPN setting and is never rewritten.

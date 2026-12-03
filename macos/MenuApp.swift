@@ -20,6 +20,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     private var settingsWindow: NSWindow?
     private var setup: SetupModel!
     private var card: NSHostingView<StatusCard>?
+    private var administratorError = "The administrator operation could not be completed."
 
     static let loginItem = "local.auto-kvpn.app"
     static let loginItemPlist = NSHomeDirectory() + "/Library/LaunchAgents/local.auto-kvpn.app.plist"
@@ -41,6 +42,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
             setup = SetupModel(controller: controller)
             setup.perform = { [weak self] fix in self?.perform(fix) }
             setup.remove = { [weak self] in self?.remove() }
+            setup.checked = { [weak self] in self?.setupChecked() }
             notifier = Notifier(delegate: self)
             item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             let menu = NSMenu()
@@ -54,8 +56,15 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
                 DispatchQueue.main.sync { self?.controller.handle(body) ?? ["error": "App is stopping."] }
             }
             update()
-            // First use, or an account that went missing: open the Setup checklist instead of a silent icon.
-            if controller.settings.username.isEmpty { showSettings(tab: "setup") }
+            if UserDefaults.standard.bool(forKey: "settingsOpenAtExit") { showSettings(tab: nil) }
+            setup.refresh()
+            // Ask once on first launch. Declining leaves all guidance available in the menu.
+            UNUserNotificationCenter.current().getNotificationSettings { settings in
+                guard settings.authorizationStatus == .notDetermined else { return }
+                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in
+                    DispatchQueue.main.async { [weak self] in self?.setup.refresh() }
+                }
+            }
         } catch {
             let alert = NSAlert()
             alert.messageText = "Auto KVPN could not start"
@@ -82,7 +91,21 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         if !quitRequested { exit(EX_TEMPFAIL) }
     }
 
-    func menuWillOpen(_ menu: NSMenu) { controller.refresh(); update() }
+    func menuWillOpen(_ menu: NSMenu) {
+        controller.refresh()
+        if Date().timeIntervalSince(setup.checkedAt) > 30 { setup.refresh() }
+        update()
+    }
+
+    /// The first check after launch opens Setup when a step is missing, so a new installation or an upgrade
+    /// that lost a permission says what to do instead of showing a silent icon.
+    private var checkedOnce = false
+    private func setupChecked() {
+        update()
+        guard !checkedOnce else { return }
+        checkedOnce = true
+        if setup.missing != nil { showSettings(tab: "setup") }
+    }
 
     private func row(_ title: String, action: Selector? = nil, key: String = "") -> NSMenuItem {
         let row = NSMenuItem(title: title, action: action, keyEquivalent: key)
@@ -98,7 +121,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         item.button?.image?.isTemplate = true
         item.button?.toolTip = "Auto KVPN: \(state.title). \(controller.message)"
 
-        let snapshot = StatusSnapshot(controller)
+        var snapshot = StatusSnapshot(controller)
+        snapshot.setup = setup.missing
         if let card { card.rootView = StatusCard(snapshot: snapshot) } else { card = NSHostingView(rootView: StatusCard(snapshot: snapshot)) }
         card?.frame.size = card?.fittingSize ?? .zero
         menu.removeAllItems()
@@ -110,6 +134,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         if controller.awaitingCode && controller.finding?.fix != .enterCode {
             menu.addItem(row(Fix.enterCode.title, action: #selector(enterCode)))
         }
+        if setup.missing != nil { menu.addItem(row("Finish Setup…", action: #selector(openSetup))) }
         if controller.settings.desired && [.waiting, .needsYou].contains(state) {
             menu.addItem(row("Retry Now", action: #selector(retry)))
         }
@@ -143,6 +168,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
             NSWorkspace.shared.open(URL(string: "http://captive.apple.com/hotspot-detect.html")!)
         case .networkSettings: NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Network-Settings.extension")!)
         case .repairHelper: repairHelper()
+        case .reinstall:
+            if let url = Bundle.main.url(forResource: "installation", withExtension: "html") { NSWorkspace.shared.open(url) }
+        case .replaceSession: controller.replaceOtherSession()
         }
     }
 
@@ -153,7 +181,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         if administrator(commands, prompt: "Auto KVPN restarts its system helper.") {
             controller.retryNow()
         } else {
-            show("The system helper could not be restarted. Install Auto KVPN again with ./scripts/install.sh in its folder.")
+            show(administratorError + " Install Auto KVPN again with ./scripts/install.sh in its folder if the helper still does not answer.")
         }
     }
 
@@ -162,17 +190,23 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         let alert = NSAlert()
         alert.messageText = "Remove Auto KVPN?"
         alert.informativeText = "This disconnects and removes the app, its system helper and its login item. Your KAIST account "
-            + "settings and the Keychain password stay, so a later installation needs no setup."
+            + "settings and the Keychain password stay. Check permissions again after reinstalling."
         alert.addButton(withTitle: "Remove")
         alert.addButton(withTitle: "Cancel")
         NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertFirstButtonReturn, let script = Bundle.main.path(forResource: "uninstall-system", ofType: "sh") else { return }
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        // Only the protected installed payload may run with administrator privileges.
+        let script = helperRoot + "/uninstall-system.sh"
+        guard FileManager.default.fileExists(atPath: script) else {
+            show("The installed removal script is missing. Run ./scripts/uninstall.sh in the project folder in Terminal.")
+            return
+        }
         controller.disconnect()
         if administrator("/bin/bash '\(script)' \(getuid())", prompt: "Auto KVPN removes itself.") {
             quitRequested = true
             NSApp.terminate(nil)
         }
-        else { show("Auto KVPN was not removed.") }
+        else { show("Auto KVPN was not removed. " + administratorError) }
     }
 
     /// Runs fixed commands as root after macOS asks for an administrator. Returns whether they succeeded.
@@ -180,8 +214,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         let escaped = commands.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
         var error: NSDictionary?
         NSApp.activate(ignoringOtherApps: true)
-        NSAppleScript(source: "do shell script \"\(escaped)\" with prompt \"\(prompt)\" with administrator privileges")?
-            .executeAndReturnError(&error)
+        guard let script = NSAppleScript(source: "do shell script \"\(escaped)\" with prompt \"\(prompt)\" with administrator privileges") else {
+            administratorError = "The administrator dialog could not be created."
+            return false
+        }
+        script.executeAndReturnError(&error)
+        administratorError = error?[NSAppleScript.errorMessage] as? String ?? "The administrator operation could not be completed."
         return error == nil
     }
 
@@ -189,7 +227,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         DispatchQueue.main.async { [self] in
-            if let fix = controller.finding?.fix { perform(fix) } else { item.button?.performClick(nil) }
+            if let fix = controller.finding?.fix, fix != .replaceSession { perform(fix) } else { item.button?.performClick(nil) }
             completionHandler()
         }
     }
@@ -204,6 +242,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     @objc private func toggle() { controller.needsDisconnect ? controller.disconnect() : controller.connect() }
     @objc private func retry() { controller.retryNow() }
     @objc private func openSettings() { showSettings(tab: nil) }
+    @objc private func openSetup() { showSettings(tab: "setup") }
 
     private func showSettings(tab: String?) {
         if let tab { setup.tab = tab }
@@ -215,7 +254,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
             window.isReleasedWhenClosed = false
             window.center()
             settingsWindow = window
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
+                UserDefaults.standard.set(false, forKey: "settingsOpenAtExit")
+            }
         }
+        // Reopened after System Settings' Quit & Reopen, which a Full Disk Access change asks for.
+        UserDefaults.standard.set(true, forKey: "settingsOpenAtExit")
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
@@ -264,7 +308,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
 
     private func finishQuitIfPossible() {
         guard quitRequested else { return }
-        if controller.connection == .off && controller.tunnel["running"] as? Bool != true { NSApp.terminate(nil) }
+        if controller.disconnectConfirmed { NSApp.terminate(nil) }
         else if controller.connection == .needsYou {
             quitRequested = false
             let alert = NSAlert()

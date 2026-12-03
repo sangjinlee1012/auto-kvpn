@@ -4,6 +4,22 @@ import Testing
 @testable import KVPNCore
 
 struct PathTests {
+    @Test func dnsHealthRequiresAnAnswerToTheActualQuestion() {
+        // kaist.ac.kr A IN with one IPv4 answer, encoded independently of the probe.
+        let query: [UInt8] = [0x12, 0x34, 0x01, 0, 0, 1, 0, 0, 0, 0, 0, 0,
+                             5, 107, 97, 105, 115, 116, 2, 97, 99, 2, 107, 114, 0, 0, 1, 0, 1]
+        let response: [UInt8] = [0x12, 0x34, 0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0,
+                                5, 107, 97, 105, 115, 116, 2, 97, 99, 2, 107, 114, 0, 0, 1, 0, 1,
+                                0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 1]
+        #expect(Probe.isDNSAnswer(response, to: query))
+        for (index, value): (Int, UInt8) in [(0, 0x99), (2, 0x83), (3, 0x82), (7, 0), (13, 120)] {
+            var invalid = response
+            invalid[index] = value
+            #expect(!Probe.isDNSAnswer(invalid, to: query))
+        }
+        #expect(!Probe.isDNSAnswer(Array(response.prefix(12)), to: query))
+    }
+
     let time = Date(timeIntervalSince1970: 10_000)
     let wifi = NetworkObservation(service: "Wi-Fi", interface: "en0", address: "192.0.2.10", dnsServers: ["192.0.2.1"])
 
@@ -56,5 +72,23 @@ struct PathTests {
         for minute in 0..<90 { statistics.recordKAIST(Double(minute), at: time.addingTimeInterval(Double(minute) * 60)) }
         #expect(statistics.kaist.count == Statistics.sampleLimit)
         #expect(statistics.kaist.first?.milliseconds == 30)
+    }
+
+    @Test func oldDelaySamplesExpireAfterALongSleep() {
+        var statistics = Statistics()
+        statistics.recordKAIST(12, at: time)
+        statistics.recordKAIST(15, at: time.addingTimeInterval(7200))
+        #expect(statistics.kaist.count == 1)
+        #expect(statistics.kaist.first?.milliseconds == 15)
+    }
+
+    @Test func aGapAcrossMidnightCountsOnlyTodaysDuration() {
+        let midnight = Calendar.current.startOfDay(for: time)
+        var statistics = Statistics()
+        statistics.update(connected: true, requested: true, awake: true, at: midnight.addingTimeInterval(-120))
+        statistics.update(connected: false, requested: true, awake: true, at: midnight.addingTimeInterval(-60))
+        statistics.update(connected: true, requested: true, awake: true, at: midnight.addingTimeInterval(20))
+        #expect(statistics.interruptionsToday == 1)
+        #expect(statistics.longestGapToday == 20)
     }
 }

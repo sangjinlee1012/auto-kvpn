@@ -21,7 +21,8 @@ enum PathLink: String, CaseIterable {
 }
 
 /// What the person can do about a broken link. The menu shows it as the one button under the sentence,
-/// a notification click performs it, and `auto-kvpn status --json` names it.
+/// a notification click performs it (except Replace Other Session, which only opens the menu, because it
+/// ends a session that may be on another device), and `auto-kvpn status --json` names it.
 enum Fix: String {
     case enterCode = "enter-code"
     case fullDiskAccess = "full-disk-access"
@@ -30,6 +31,8 @@ enum Fix: String {
     case signInPage = "sign-in-page"
     case networkSettings = "network-settings"
     case repairHelper = "repair-helper"
+    case reinstall
+    case replaceSession = "replace-session"
 
     var title: String {
         switch self {
@@ -40,6 +43,8 @@ enum Fix: String {
         case .signInPage: return "Open Network Sign-in Page"
         case .networkSettings: return "Open Network Settings…"
         case .repairHelper: return "Repair Installation…"
+        case .reinstall: return "Open Installation Help"
+        case .replaceSession: return "Replace Other Session"
         }
     }
 }
@@ -251,13 +256,17 @@ private func savedSettings(_ service: SCNetworkService) -> (manualAddress: Bool,
 /// Small bounded network probes with BSD sockets. IPv4 only, like the tunnel.
 enum Probe {
     enum CaptiveResult { case success(Double), portal, failed }
+    // getaddrinfo cannot be cancelled. Limit abandoned resolver calls if the system resolver hangs.
+    private static let resolverSlots = DispatchSemaphore(value: 2)
 
     /// The system resolver, abandoned after `timeout`. A resolver that hangs finishes on its own thread later.
     static func resolve(_ host: String, timeout: TimeInterval) -> [sockaddr_in]? {
+        guard resolverSlots.wait(timeout: .now()) == .success else { return nil }
         final class Answer: @unchecked Sendable { var addresses: [sockaddr_in]? }
         let answer = Answer()
         let done = DispatchSemaphore(value: 0)
         DispatchQueue.global().async {
+            defer { resolverSlots.signal() }
             var hints = addrinfo(ai_flags: 0, ai_family: AF_INET, ai_socktype: SOCK_STREAM, ai_protocol: 0,
                                  ai_addrlen: 0, ai_canonname: nil, ai_addr: nil, ai_next: nil)
             var list: UnsafeMutablePointer<addrinfo>?
@@ -287,6 +296,7 @@ enum Probe {
 
     /// Apple's captive-portal check: a network that answers with anything but "Success" holds a sign-in page.
     static func captiveCheck(_ address: sockaddr_in, host: String, interface: String?, timeout: TimeInterval) -> CaptiveResult {
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
         guard let socket = openSocket(SOCK_STREAM, interface: interface) else { return .failed }
         defer { close(socket) }
         guard let time = handshake(socket, address, port: 80, timeout: timeout) else { return .failed }
@@ -295,6 +305,10 @@ enum Probe {
         var response = Data()
         var buffer = [UInt8](repeating: 0, count: 2048)
         while response.count < 16_384 {
+            let remaining = deadline - ProcessInfo.processInfo.systemUptime
+            guard remaining > 0 else { return .failed }
+            var bound = timeval(tv_sec: Int(remaining), tv_usec: Int32((remaining - floor(remaining)) * 1e6))
+            guard setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &bound, socklen_t(MemoryLayout<timeval>.size)) == 0 else { return .failed }
             let count = recv(socket, &buffer, buffer.count, 0)
             if count <= 0 { break }
             response.append(contentsOf: buffer.prefix(count))
@@ -305,47 +319,74 @@ enum Probe {
             ? .success(time) : .portal
     }
 
-    /// Round trip of one DNS query for kaist.ac.kr to a KAIST DNS server, in milliseconds.
-    static func dnsRoundTrip(server: String, timeout: TimeInterval) -> Double? {
+    /// Try the offered resolvers through the actual utun interface within one total time budget.
+    /// Binding prevents a working physical-network route from disguising a broken VPN route.
+    static func dnsRoundTrip(servers: [String], interface: String, timeout: TimeInterval) -> Double? {
+        guard validTunnel(interface), !servers.isEmpty else { return nil }
+        let end = ProcessInfo.processInfo.systemUptime + timeout
+        for (index, server) in servers.enumerated() {
+            let remaining = end - ProcessInfo.processInfo.systemUptime
+            guard remaining > 0 else { return nil }
+            let share = remaining / Double(servers.count - index)
+            if let time = dnsRoundTrip(server: server, interface: interface, timeout: share) { return time }
+        }
+        return nil
+    }
+
+    private static func dnsRoundTrip(server: String, interface: String, timeout: TimeInterval) -> Double? {
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         address.sin_family = sa_family_t(AF_INET)
         address.sin_port = in_port_t(53).bigEndian
         guard inet_pton(AF_INET, server, &address.sin_addr) == 1,
-              let socket = openSocket(SOCK_DGRAM, interface: nil) else { return nil }
+              let socket = openSocket(SOCK_DGRAM, interface: interface) else { return nil }
         defer { close(socket) }
+        // A connected datagram socket only accepts replies from the requested server and port.
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard connected == 0 else { return nil }
         let id = UInt16.random(in: 0...UInt16.max)
-        // Header: id, recursion desired, one question. Question: kaist.ac.kr, type A, class IN.
         var query: [UInt8] = [UInt8(id >> 8), UInt8(id & 0xff), 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0]
         for label in ["kaist", "ac", "kr"] { query.append(UInt8(label.utf8.count)); query += Array(label.utf8) }
         query += [0, 0, 1, 0, 1]
-        let start = DispatchTime.now()
-        let sent = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                sendto(socket, query, query.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
-            }
-        }
-        guard sent == query.count else { return nil }
-        let deadline = DispatchTime.now().uptimeNanoseconds + UInt64(timeout * 1e9)
+        let start = DispatchTime.now().uptimeNanoseconds
+        guard send(socket, query, query.count, 0) == query.count else { return nil }
+        let deadline = start + UInt64(timeout * 1e9)
         var reply = [UInt8](repeating: 0, count: 512)
-        while DispatchTime.now().uptimeNanoseconds < deadline {
+        while true {
+            let now = DispatchTime.now().uptimeNanoseconds
+            guard now < deadline else { return nil }
             var descriptor = pollfd(fd: socket, events: Int16(POLLIN), revents: 0)
-            let remaining = Int32((deadline - DispatchTime.now().uptimeNanoseconds) / 1_000_000)
-            guard poll(&descriptor, 1, max(1, remaining)) == 1 else { return nil }
+            guard poll(&descriptor, 1, max(1, Int32((deadline - now) / 1_000_000))) == 1 else { return nil }
             let count = recv(socket, &reply, reply.count, 0)
-            // A reply carries the same id and the response flag.
-            if count >= 12, reply[0] == UInt8(id >> 8), reply[1] == UInt8(id & 0xff), reply[2] & 0x80 != 0 {
-                return Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e6
+            guard count > 0 else { return nil }
+            if isDNSAnswer(Array(reply.prefix(count)), to: query) {
+                return Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
             }
         }
-        return nil
+    }
+
+    /// A matching, successful DNS response with an answer. SERVFAIL, truncation, wrong questions and
+    /// empty answers do not establish that the resolver can answer KAIST names.
+    static func isDNSAnswer(_ reply: [UInt8], to query: [UInt8]) -> Bool {
+        guard query.count > 12, reply.count > query.count,
+              reply[0...1] == query[0...1], reply[2] & 0xfa == 0x80, reply[3] & 0x0f == 0,
+              reply[4] == 0, reply[5] == 1, reply[6] != 0 || reply[7] != 0 else { return false }
+        return reply[12..<query.count] == query[12...]
     }
 
     private static func openSocket(_ type: Int32, interface: String?) -> Int32? {
         let socket = Darwin.socket(AF_INET, type, 0)
         guard socket >= 0 else { return nil }
         var enabled: Int32 = 1
-        setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size))
+        guard fcntl(socket, F_SETFD, FD_CLOEXEC) == 0,
+              setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size)) == 0 else {
+            close(socket)
+            return nil
+        }
         if let interface {
             var index = if_nametoindex(interface)
             guard index != 0, setsockopt(socket, IPPROTO_IP, IP_BOUND_IF, &index, socklen_t(MemoryLayout<UInt32>.size)) == 0 else {
@@ -361,7 +402,7 @@ enum Probe {
         var target = address
         target.sin_port = port.bigEndian
         let flags = fcntl(socket, F_GETFL)
-        _ = fcntl(socket, F_SETFL, flags | O_NONBLOCK)
+        guard flags >= 0, fcntl(socket, F_SETFL, flags | O_NONBLOCK) == 0 else { return nil }
         let start = DispatchTime.now()
         let result = withUnsafePointer(to: &target) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
@@ -375,10 +416,10 @@ enum Probe {
         var length = socklen_t(MemoryLayout<Int32>.size)
         guard getsockopt(socket, SOL_SOCKET, SO_ERROR, &error, &length) == 0, error == 0 else { return nil }
         let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e6
-        _ = fcntl(socket, F_SETFL, flags)
+        guard fcntl(socket, F_SETFL, flags) == 0 else { return nil }
         var bound = timeval(tv_sec: Int(timeout), tv_usec: 0)
-        setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &bound, socklen_t(MemoryLayout<timeval>.size))
-        setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &bound, socklen_t(MemoryLayout<timeval>.size))
+        guard setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &bound, socklen_t(MemoryLayout<timeval>.size)) == 0,
+              setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &bound, socklen_t(MemoryLayout<timeval>.size)) == 0 else { return nil }
         return elapsed
     }
 }

@@ -2,9 +2,22 @@
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 DESTINATION = ROOT / "build/helper/runtime"
+
+# Changing a load path voids the library's signature, and signing replaces the old one. Both tools say so
+# for every library. The copy is signed right after, so those notices are expected and are not shown.
+EXPECTED_NOTICES = ("will invalidate the code signature", "replacing existing signature")
+
+
+def quietly(command):
+    result = subprocess.run(command, capture_output=True, text=True)
+    for line in (result.stdout + result.stderr).splitlines():
+        if not any(notice in line for notice in EXPECTED_NOTICES):
+            print(line, file=sys.stderr)
+    result.check_returncode()
 
 
 def dependencies(path):
@@ -46,11 +59,11 @@ def main():
                 continue
             resolved = Path(dependency).resolve()
             if resolved == source:
-                subprocess.run(["/usr/bin/install_name_tool", "-id", "@loader_path/" + target.name, str(target)], check=True)
+                quietly(["/usr/bin/install_name_tool", "-id", "@loader_path/" + target.name, str(target)])
             else:
-                subprocess.run(["/usr/bin/install_name_tool", "-change", dependency,
-                                "@loader_path/" + copied[resolved].name, str(target)], check=True)
-        subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", str(target)], check=True)
+                quietly(["/usr/bin/install_name_tool", "-change", dependency,
+                         "@loader_path/" + copied[resolved].name, str(target)])
+        quietly(["/usr/bin/codesign", "--force", "--sign", "-", str(target)])
     result = subprocess.run([str(DESTINATION / "openconnect"), "--version"], capture_output=True, text=True, check=True)
     (ROOT / "build/runtime-version.txt").write_text(result.stdout + result.stderr)
     print("Bundled", len(copied), "local runtime files.")
