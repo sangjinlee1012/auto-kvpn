@@ -42,7 +42,7 @@ final class SetupModel: ObservableObject {
     var missing: String? {
         if helper.state == .needed { return "The system helper needs attention." }
         if account.state == .needed {
-            return controller.settings.loadFailure == nil ? "No KAIST account is saved." : "Saved settings need recovery."
+            return controller.settings.loadFailure == nil ? "KAIST account setup is incomplete." : "Saved settings need recovery."
         }
         if codes.state == .needed { return "SMS codes cannot be read automatically yet." }
         return nil
@@ -70,7 +70,9 @@ final class SetupModel: ObservableObject {
             account = !name.isEmpty && checks.account(name)
                 ? SetupItem(state: .done, detail: "\(name), \(controller.settings.realm). The password is in your login Keychain.",
                             button: "Change…", action: { self.tab = "account" })
-                : SetupItem(state: .needed, detail: "Save your KAIST ID and password.", button: "Set Up…", action: { self.tab = "account" })
+                : SetupItem(state: .needed, detail: name.isEmpty ? "Save your KAIST ID and password."
+                    : "The saved password is missing or inaccessible. Unlock your login Keychain and choose Check Again, or save the password in Account.",
+                    button: "Set Up…", action: { self.tab = "account" })
         }
         checks.helper { [weak self] value in
             guard let self else { return }

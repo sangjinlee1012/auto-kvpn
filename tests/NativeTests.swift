@@ -46,7 +46,9 @@ struct NativeTests {
         let ready = folder.appendingPathComponent("ready")
         let system = FakeNetwork()
         var childPID: Int32 = 0
+        var launches = 0
         let helper = Helper(network: NetworkConfiguration(system: system), stopGrace: 0.05) { child in
+            launches += 1
             // Ignore graceful signals and acknowledge readiness without contacting any network.
             child.executableURL = URL(fileURLWithPath: "/bin/sh")
             child.arguments = ["-c", "trap '' TERM HUP; : > \"$1\"; while :; do /bin/sleep 0.1; done", "transport-test", ready.path]
@@ -58,6 +60,8 @@ struct NativeTests {
         let started = helper.handle(["operation": "start", "cookie": "synthetic-cookie", "lifetime": 36000.0], peer: 501)
         #expect(started["running"] as? Bool == true)
         #expect(FileManager.default.fileExists(atPath: ready.path))
+        _ = helper.handle(["operation": "start", "cookie": "different-synthetic-cookie", "lifetime": 36000.0], peer: 501)
+        #expect(launches == 1)
         _ = helper.handle(["operation": "stop"], peer: 501)
         let lateHook = helper.handle(["operation": "network", "values": ["reason": "connect", "VPNPID": String(childPID)]], peer: 0)
         #expect(lateHook["error"] == nil)

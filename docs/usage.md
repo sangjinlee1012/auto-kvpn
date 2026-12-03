@@ -54,7 +54,9 @@ auto-kvpn disconnect
 auto-kvpn --version
 ```
 
-Connect and Disconnect are idempotent and start the installed app if needed. Their successful exit means the request was accepted, not that connection or cleanup has finished. Poll status for the result. Status and Activity alone do not start the app. There is no single-session mode, password argument, code argument or command to replace another session.
+Connect keeps connection intent on. Disconnect turns it off. Both start the installed app if needed. Their successful exit means the request was accepted, not that connection or cleanup has finished. Poll status for the result. Status and Activity alone do not start the app. There is no single-session mode, password argument, code argument or command to replace another session.
+
+While connecting or connected, repeated Connect requests keep the same attempt or transport. They do not request another code. After an error that needs attention, Connect retries within the sign-in limit. Opening the app again leaves the existing instance in charge.
 
 | JSON field | Meaning |
 | --- | --- |
@@ -73,7 +75,7 @@ These operations never return passwords, cookies or SMS codes. They do not grant
 - **Connected, but SSH fails:** Connected checks a KAIST DNS service, not your PC. Confirm the hostname, port and the remote machine's availability through an authorized route. Read the path and Activity first. A later silent tunnel becomes Waiting on its next probe.
 - **No automatic SMS:** follow the first-connection steps above and **Check Again**. A pending attempt can pick up restored Messages access. If macOS restarts the app, the cancelled attempt is not reused. A new attempt remains subject to the sign-in limit.
 - **Office Ethernet has no DNS after moving the dock:** macOS can create a different network service for a dock on another port. The menu may identify a sibling service with saved settings. Compare the services in Network Settings. For the KAIST office connection, the required DNS addresses may be `143.248.1.177` and `143.248.2.177`. Enter the values your network requires for the actual active service, or return to the original port. This is a diagnosis to check, not proof of the cause in every dock failure.
-- **Saved password cannot be used after an update:** save it again in **Settings → Account**. Keychain may require renewed access after a signing change.
+- **Saved password cannot be used or updated:** unlock the login Keychain in Keychain Access, review Auto KVPN's access, then use **Retry Now** or try **Save** again. A missing password must be saved in **Settings → Account**. Failed access never causes automatic deletion. If a signing change requires manually replacing the Keychain item, first make sure you know the KAIST password. Read errors do not prove that the stored password is wrong.
 - **Saved settings cannot be read:** the app preserves the file and explains its path. Restore it from backup, or move it aside and reopen the app to set up again. For an unsupported newer format, reinstall the newer application first.
 - **Helper unavailable:** use **Repair Installation…**. A protocol mismatch requires the [upgrade procedure](installation.md#upgrade) so both components match.
 - **Removal or update failed:** follow [installation recovery](installation.md#failed-upgrades-and-downgrades). Keep any reported backup until recovery is complete.

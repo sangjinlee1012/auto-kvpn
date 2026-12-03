@@ -70,11 +70,10 @@ func passwordForAccount(_ username: String) throws -> String {
     if status == errSecItemNotFound {
         throw KVPNError.message("No KAIST password is saved. Save it in Settings.")
     }
-    // Other failures mean the item exists but this build may not read it without a prompt,
-    // typically after an update signed differently. Saving again replaces the item.
+    // A failed read may mean a locked Keychain or denied access, not a missing password.
     guard status == errSecSuccess, let data = item as? Data, let password = String(data: data, encoding: .utf8) else {
-        throw KVPNError.message("This version of Auto KVPN is not yet allowed to use the saved KAIST password. "
-            + "Save the password again in Settings.")
+        throw KVPNError.message("The saved KAIST password could not be read (Keychain error \(status)). "
+            + "Unlock your login Keychain, then choose Retry Now. If access is still denied, review Auto KVPN's access in Keychain Access.")
     }
     return password
 }
@@ -90,27 +89,25 @@ func hasSavedPassword(username: String) -> Bool {
     return SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess
 }
 
-func savePassword(_ password: String, username: String) throws {
+/// Update an existing item or create a missing one. An access failure never deletes stored credentials.
+/// Tests substitute the two Security operations without opening a real Keychain.
+func savePassword(_ password: String, username: String,
+                  update: (CFDictionary, CFDictionary) -> OSStatus = { SecItemUpdate($0, $1) },
+                  add: (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }) throws {
     let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: "local.auto-kvpn", kSecAttrAccount as String: username]
     let changes = [kSecValueData as String: Data(password.utf8)]
-    var status = SecItemUpdate(query as CFDictionary, changes as CFDictionary)
-    if status != errSecSuccess && status != errSecItemNotFound {
-        // An item this build may not change (for example one created by a differently signed
-        // build) is replaced. The new item trusts only this app's signing identity.
-        status = SecItemDelete(query as CFDictionary)
-        if status == errSecSuccess { status = errSecItemNotFound }
-    }
+    var status = update(query as CFDictionary, changes as CFDictionary)
     if status == errSecItemNotFound {
         var addition = query
         addition[kSecValueData as String] = Data(password.utf8)
         addition[kSecAttrLabel as String] = "Auto KVPN KAIST password"
         // Default Keychain access is restricted to the creating application.
-        status = SecItemAdd(addition as CFDictionary, nil)
+        status = add(addition as CFDictionary)
     }
     guard status == errSecSuccess else {
-        throw KVPNError.message("macOS did not let Auto KVPN replace the saved password (error \(status)). In Keychain "
-            + "Access, delete “Auto KVPN KAIST password”, then save again.")
+        throw KVPNError.message("The KAIST password could not be saved (Keychain error \(status)). Existing items were not deleted. "
+            + "Unlock your login Keychain and allow Auto KVPN access, then try Save again.")
     }
 }
 

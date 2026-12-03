@@ -12,7 +12,24 @@ The build is local and signed with the **Auto KVPN Local Signing** certificate, 
 
 The build runs the separate packaged-runtime test lane, which checks that the transport loads, that its sandbox lets OpenConnect's `/bin/sh` start the network hook, and that it blocks user configuration reads and unapproved subprocesses. It produces `build/AutoKVPN.app` and a helper payload. `scripts/bundle-runtime.py` follows OpenConnect's dynamic library dependencies, copies them into the payload and rewrites their load paths to the private directory. Unknown non-absolute dependencies and conflicting library names fail the build. Runtime binaries are not committed.
 
-Python tests use standard `unittest` discovery and synthetic gateway pages and Messages databases. Native tests use Swift Testing through Swift Package Manager. A fake system boundary verifies network validation, split DNS domains, route rollback and cleanup after a location change. Controller tests inject path reports and KAIST answers and exercise the five states, the rule that no code is requested while the path is broken, explicit Stop, stale replies, existing-session recovery, expiry, persisted sign-in limits and the tunnel rebuild after KAIST falls silent. Path tests check which link is named, the dock sentence and the interruption count across sleep. Notification tests use a synthetic clock. Setup tests substitute helper, account metadata, Messages readiness and notification results. Settings tests cover the original preferences format, explicit Stop and preservation of damaged or newer files. Installer tests run the actual file transaction in a temporary tree with only service lifecycle commands substituted. They cover rollback, an unhealthy new helper, first-install failure and failed recovery. These tests do not establish privileged launchd or live macOS DNS behavior. Test commands never connect to a VPN or modify network settings.
+Python tests use standard `unittest` discovery with synthetic gateway pages and Messages databases. Native tests use Swift Testing and substitute the helper, clock, network operations and Keychain calls. Installer tests use real temporary file moves with launchd operations substituted. Test commands never connect to a VPN, read real credentials or modify network settings.
+
+## Failure coverage
+
+The failure model follows Apple's launchd and network guidance, OpenConnect's transport and cleanup model, and bounded retry practice. A repeated request must not duplicate its effects. A usable network path does not prove that the VPN or a particular remote service works. Temporary outages may recover automatically, while authentication or permission failures need a clear action.
+
+| Failure | Required behavior | Verification |
+| --- | --- | --- |
+| App opened twice or Connect repeated | One app owner, one sign-in and one transport. Preserve the current healthy connection. | Controller/helper tests. Actual simultaneous app launch remains a live check. |
+| Sleep, cable removal or changing networks | Discard stale replies, reuse a valid session, retry with capped delay. Explicit Stop stays stopped. | Controller tests plus physical transitions below. |
+| No DNS, captive portal, unreachable gateway or silent tunnel | Name the failed link. Do not request SMS for a known broken physical path. Confirm tunnel health separately. | Path/controller tests plus live DNS and portal checks. |
+| Expired session, wrong password, missing/stale SMS or another session | Fresh sign-in only when needed, three-per-hour limit, no silent session replacement, actionable manual recovery. | Gateway, SMS and controller tests. Real expiry remains a live check. |
+| Keychain locked, access denied or permission revoked | Preserve existing credentials, report recovery steps and stop repeated authentication. | Keychain/Setup tests. Real permission prompts remain a live check. |
+| Stop races with sign-in, helper is unresponsive or cleanup fails | Reject late results, bound owned-child shutdown, do not claim confirmed disconnection, retain route recovery state. | Controller/native failure tests plus privileged lifecycle checks. |
+| Interrupted upgrade, component mismatch, damaged settings or disk write failure | Restore or retain recoverable files, refuse incompatible operations and preserve unreadable settings. | Installer, settings and controller tests plus actual upgrade/removal checks. |
+| Invalid certificate, changed sign-in page, another VPN or unsupported routing | Keep certificate checks, reject unsafe/unsupported input and explain the supported limits. Never silently weaken security. | Gateway destination/parsing and native validation tests. Certificate, VPN conflict and platform cases also need live checks. |
+
+Certificate failures are rejected, but some lower-level failures still receive a general connection error. The app supports one installed Mac user and one VPN client at a time. Recovery after forced power loss may require reinstallation. The live checklist below is a bounded qualification set, not a claim to reproduce every network fault.
 
 The old terminal supervisor and its sudo-ticket/single-session interface were retired. Its command-specific tests were removed with that behavior. Authentication and SMS protections remain. Native coverage replaces route ownership, cookie validation and recovery-delay protections. Live privilege, lifecycle and transport behavior needs the separate checks below.
 
@@ -51,7 +68,7 @@ Use the current installed build and record actual results:
 2. Verify automatic SMS with Full Disk Access and manual SMS without it. Cancel and stop during every authentication stage. Confirm stale replies cannot restart a stopped connection.
 3. Connect and verify a known authorized KAIST service. Check with `scutil --dns` that the tunnel's resolver matches only KAIST domains, that a KAIST name resolves and that other names use the network's DNS. Record saved Wi-Fi/Ethernet DNS before connection, during connection and after disconnection. Saved values must remain identical.
 4. Disconnect and reconnect physical internet, switch Wi-Fi and Ethernet, move the dock to another port, close the lid for two minutes and for an hour, and try a captive network if one is available. Check the named link, recovery without a new SMS code where the session is still valid, bounded retries, explicit Stop and absence of overlapping sign-ins.
-5. Kill the app and the helper separately, and quit the app from System Settings' Quit & Reopen. Confirm launchd recovery, adoption of the running tunnel, route cleanup, no unwanted new connection after Stop and no orphan transport process.
+5. Open the app repeatedly and send concurrent Connect requests. Confirm one app, one transport and no extra SMS. Kill the app and the helper separately, and quit the app from System Settings' Quit & Reopen. Confirm launchd recovery, adoption of the running tunnel, route cleanup, no unwanted new connection after Stop and no orphan transport process.
 6. Exercise real session expiry. A simulated timer check does not establish that KAIST accepts ten-hour renewal.
 7. Review every state of the menu and Settings, including long setup failures, notification refusal and replacement consent. Measure idle CPU and memory over a stated observation interval. Verify an upgrade over a running connection, retained Stop intent, failed-upgrade recovery, Repair Installation and both removal paths. Confirm helper/app versions and saved permissions afterwards.
 
@@ -62,7 +79,9 @@ Do not describe those live checks as passed based on an offline build or test su
 - [OpenConnect manual](https://www.infradead.org/openconnect/manual.html): transport, signals and reconnect options.
 - [OpenConnect network script](https://www.infradead.org/openconnect/vpnc-script.html): separation of transport and routing/DNS configuration.
 - [Apple launchd jobs](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html): background service lifecycle.
-- [Apple Network framework](https://developer.apple.com/documentation/network): path-change observation.
+- [Apple network reachability guidance](https://developer.apple.com/documentation/systemconfiguration/scnetworkreachability-g7d): network observations and actual connection attempts.
+- [Apple Keychain access controls](https://developer.apple.com/documentation/security/access-control-lists): locked or denied access does not establish that an item is absent.
+- [AWS retry guidance](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/): timeouts, safe repeated requests and bounded retry load.
 - [Pandoc manual](https://pandoc.org/MANUAL.html): generating standalone offline guides from Markdown.
 - [Apple Keychain guidance](https://developer.apple.com/documentation/security/using-the-keychain-to-manage-user-secrets): credential storage.
 

@@ -10,6 +10,7 @@
 - Upgrades stage the payload, verify new-helper readiness and restore previous files on failure. Failed recovery retains its staging directory. Removal refuses to discard an incomplete route journal.
 - Added helper protocol compatibility checks, settings format protection and app/helper/OpenConnect identities in status.
 - The app's removal action runs the protected installed script and reports administrator-operation failures.
+- Failed Keychain updates preserve the existing password. Access errors explain unlocking and permissions before suggesting account recovery. Added duplicate-Connect and duplicate-transport coverage.
 - Split the user manual into installation and usage guides. Offline help is generated from the same Markdown. Added repository checks and release/maintenance guidance.
 
 Offline tests and packaged-runtime checks support installation testing. Current-build sleep/movement, real ten-hour renewal and privileged installation/removal qualification remain separate live checks.

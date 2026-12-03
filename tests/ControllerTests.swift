@@ -226,6 +226,20 @@ struct ControllerTests {
         #expect(fixture.authentication.starts == 1)
     }
 
+    @Test func repeatedConnectKeepsTheHealthyTransportAndDoesNotRequestAnotherCode() {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        fixture.advance(2)
+        #expect(fixture.controller.connection == .connected)
+        fixture.controller.connect()
+        fixture.controller.connect()
+        #expect(fixture.controller.connection == .connected)
+        #expect(fixture.authentication.starts == 1)
+        #expect(fixture.operations.filter { $0 == "start" }.count == 1)
+        #expect(!fixture.operations.contains("resume"))
+    }
+
     @Test func stopRejectsLateAuthenticationResultAndStaysStoppedOnNetworkChange() {
         let fixture = ControllerFixture()
         fixture.controller.connect()
