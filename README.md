@@ -1,84 +1,117 @@
-# kvpn
+# auto-kvpn
 
-Connect this Mac to the KAIST VPN from the terminal, and keep it connected. Ivanti Secure Access is not used. kvpn does the gateway's web sign-in itself, reads the SMS code from Messages, and hands the session to [OpenConnect](https://www.infradead.org/openconnect/), which carries the traffic. When the gateway ends the session (about every 10 hours), `kvpn auto` signs in again by itself.
+A small macOS menu bar app that keeps a KAIST KVPN connection requested until you explicitly disconnect. It uses OpenConnect for the tunnel and the KAIST sign-in portal for authentication.
 
-This is a trimmed and reorganized version of [choidjkaist/kvpn](https://github.com/choidjkaist/kvpn) 0.4.0rc2, itself based on [predict-woo/kaist-openconnect](https://github.com/predict-woo/kaist-openconnect) (MIT, see `LICENSE`). It is not affiliated with KAIST or Ivanti. The sign-in steps were worked out from KAIST's web pages, so a change there can break kvpn; it then stops with an error, and Ivanti still works.
+**Version 0.2.0 is a local installation candidate.** The native build and offline tests are available. Real gateway sign-in, ten-hour renewal, sleep recovery and dock changes still require verification on the installed app. Do not assume an uninterrupted connection while moving.
 
-## Commands
+## What it does
 
-| Command | What it does |
-|---|---|
-| `kvpn connect` | Sign in once and start the tunnel in the background; the SMS code is read from Messages when possible, otherwise you type it |
-| `kvpn connect --email` | The same, with an email code that you type |
-| `kvpn auto` | Keep the VPN up; leave this terminal open |
-| `kvpn auto stop` | Stop automatic reconnection, keep the current tunnel |
-| `kvpn status` | Tunnel state, sign-in time and when the session ends (`--json` for scripts) |
-| `kvpn disconnect` | Stop reconnection and the tunnel |
-| `kvpn doctor` | Local checks; never signs in or requests a code |
-| `kvpn logs` | OpenConnect output of the latest connection, secrets removed |
-| `kvpn forget` | Delete the saved account |
+- Shows connection, recovery, waiting and action-needed states in the menu bar.
+- Renews at the gateway's session limit, capped at ten hours. If the gateway provides no limit, ten hours is an estimate.
+- Keeps connection intent across sleep, network loss and app restart.
+- Reuses a live session when possible. Fresh sign-ins are limited to three per hour.
+- Reads a fresh verification SMS from Messages when macOS permission and iPhone forwarding allow it. Manual entry is available in the menu.
+- Keeps passwords in the login Keychain. The app never stores or receives your Mac administrator password.
+- Installs temporary VPN DNS without changing the DNS saved for Wi-Fi or Ethernet.
 
-`--sms-sender SENDER` (for `connect`, `auto` and `doctor`) names the Messages sender of KAIST codes when it cannot be found automatically.
+The project is independent of KAIST and is not the official KVPN client.
 
-## First setup
+## Requirements
 
-1. Install OpenConnect and kvpn, and put `kvpn` on your PATH:
-   ```bash
-   brew install openconnect
-   git clone https://github.com/sangjinlee1012/kvpn.git ~/projects/tools/kvpn
-   ln -s ~/projects/tools/kvpn/kvpn ~/.local/bin/kvpn
-   ```
-   To update later: `git -C ~/projects/tools/kvpn pull`. Releases are tagged `vX.Y.Z`; `CHANGELOG.md` says what each changed, and `kvpn --version` shows yours.
-2. In your terminal (for example iTerm), run `kvpn connect`. Enter your Mac password for sudo, then your KAIST ID, password and realm, then the SMS code. Answer `y` to save the password in the Keychain. Later sign-ins use the saved account and ask nothing but the code (if it cannot be read from Messages); to change account or realm, run `kvpn forget` and `kvpn connect`.
-3. For `kvpn auto`: check that KAIST texts reach this Mac's Messages app (iPhone > Settings > Messages > Text Message Forwarding). Then give the terminal app Full Disk Access (System Settings > Privacy & Security > Full Disk Access) and quit and reopen it. This permission is broad: everything run in that app can also read Mail, Safari history and other private data, so a terminal kept only for kvpn (such as Terminal.app) contains it best. `kvpn doctor` should show `Messages access ok` and a `Code sender`.
-4. Run `kvpn auto`, enter your Mac password once, and leave the terminal open.
+- A working KAIST VPN account and a locally built app for this Mac. Current development and offline testing use Apple silicon and macOS 27. Other macOS versions and Intel Macs are not yet qualified.
+- Apple's Command Line Tools with Swift 6 and Homebrew's `python3` and `openconnect`.
+- For automatic SMS: Messages on the Mac, iPhone SMS forwarding, a recent KVPN code message and Full Disk Access for Auto KVPN.
+- Administrator authorization during installation. Routine Connect and Disconnect do not use `sudo`.
 
-## What `kvpn auto` does and when it stops
+No paid Apple Developer Program membership is required for this locally built, ad-hoc-signed app. It is not notarized for general distribution. Rebuilding can require renewed Keychain or privacy permission.
 
-It checks the tunnel every 5 seconds. OpenConnect retries a dropped connection with the same session for 5 minutes. When the tunnel has ended, kvpn waits until the gateway answers, signs in with a fresh SMS code, and starts a new tunnel.
+## Build and install
 
-It stops, without retrying, when:
-- a sign-in fails or no code arrives within 2 minutes;
-- three sign-ins have happened within an hour;
-- the remembered sudo password has lapsed (kvpn renews it every minute, but cannot type it);
-- another OpenConnect process appears, or another session of your account is active (an unattended sign-in never replaces it);
-- you run `kvpn auto stop`, `kvpn disconnect`, or press Ctrl+C (Ctrl+C keeps the tunnel).
+Install prerequisites if needed:
 
-After a reboot or a stop, run `kvpn auto` again.
-
-## Where everything is stored
-
-| What | Where |
-|---|---|
-| KAIST password | login Keychain, entry `kvpn` (account = your KAIST ID) |
-| KAIST ID and realm | `~/.config/kvpn/config.json`, mode 0600 |
-| Tunnel state, scrubbed log, locks, `auto` status | `~/Library/Application Support/kvpn/`, directory 0700, files 0600 |
-| Mac password | nowhere: sudo asks and remembers it for a few minutes |
-| Gateway session cookie | memory only; passed to OpenConnect through a pipe |
-| SMS codes | not stored; Messages keeps the texts as usual |
-
-The only hosts contacted are `kvpn.kaist.ac.kr` and `kvpnportal.kaist.ac.kr:8443`. No sudo rule, login item or system setting is added.
-
-## How it works
-
-| File | Responsibility |
-|---|---|
-| `kvpn` | The commands |
-| `kvpn_gateway.py` | Web sign-in to the Ivanti gateway and the 2-factor portal, ending with the session cookie; the gateway's session limit |
-| `kvpn_credentials.py` | The saved account |
-| `kvpn_sms.py` | Picking the fresh code out of Messages |
-| `kvpn_tunnel.py` | Starting, identifying and stopping OpenConnect; state and scrubbed log |
-| `kvpn_supervisor.py` | The `auto` loop and its stopping rules |
-| `kvpn_doctor.py` | The local checks |
-
-Each file starts with a description of what it does and the files it uses.
-
-Tests use only fake pages, a synthetic Messages database, and fake `sudo` and `openconnect`. They need no account, network or root:
-
-```bash
-python3 -m unittest discover -s tests
+```sh
+xcode-select --install
+brew install python openconnect
 ```
 
-## Removing kvpn
+Clone and build as your normal user:
 
-Run `kvpn disconnect` and `kvpn forget`, then delete `~/.local/bin/kvpn`, the cloned folder, and `~/Library/Application Support/kvpn/`. Remove the terminal's Full Disk Access if nothing else needs it, and `brew uninstall openconnect` if wanted.
+```sh
+git clone --branch codex/menu-bar-app https://github.com/sangjinlee1012/auto-kvpn.git
+cd auto-kvpn
+./scripts/test.sh
+./scripts/build.sh
+./scripts/install.sh
+```
+
+The installer asks `sudo` for administrator authorization directly. Do not put that password in a configuration file, shell command, chat or the app's account form. Quit the old terminal reconnect tool and disconnect any existing OpenConnect session before installing. Use only one VPN client at a time.
+
+The installer creates:
+
+| Location | Purpose |
+| --- | --- |
+| `/Applications/AutoKVPN.app` | Menu app, command client, authentication worker and help |
+| `/Library/PrivilegedHelperTools/local.auto-kvpn` | Root-owned helper and private copy of OpenConnect with its libraries |
+| `/Library/LaunchDaemons/local.auto-kvpn.helper.plist` | Starts and supervises the system helper |
+| `~/Library/LaunchAgents/local.auto-kvpn.app.plist` | Starts the menu app after login and restarts it after a crash |
+| `~/.local/bin/auto-kvpn` | Command-line link |
+
+Add `~/.local/bin` to your shell's `PATH` if it is not already there. Homebrew updates do not change the installed root runtime. Rebuild and reinstall to update that copy and its snapshot of macOS root certificates. The transport requires the macOS `sandbox-exec` command. Apple has deprecated that command, so a future macOS release may require a different transport isolation design.
+
+## First connection
+
+1. Open **Auto KVPN** in Applications. Click its menu bar icon and choose **Account Settings…**.
+2. Save your KAIST ID, KAIST password and realm. This form is never asking for the Mac administrator password. Existing terminal-tool credentials are not automatically imported.
+3. To enable automatic codes, add **Auto KVPN** to **System Settings → Privacy & Security → Full Disk Access**. Quit and reopen the app after changing permission. iPhone SMS forwarding must also be enabled.
+4. Choose **Connect**. If automatic reading is unavailable, choose **Enter Verification Code…** and enter the fresh SMS code.
+5. Check that the icon becomes a checked shield and the menu reports a VPN address.
+
+Connect always enables automatic renewal. There is no single-session mode. **Disconnect** turns the request off until you choose Connect again. Closing the menu has no effect. **Quit and Disconnect** stops the request and quits the app.
+
+## Daily use and automation
+
+```sh
+auto-kvpn connect
+auto-kvpn status
+auto-kvpn status --json
+auto-kvpn logs
+auto-kvpn disconnect
+```
+
+Connect is idempotent and launches the installed app if necessary. A successful command means the request was accepted. Check status to determine whether a tunnel is configured or the app needs a code or account correction. The JSON status includes connection intent, state, explanation, next attempt and tunnel information. No password, cookie or verification code is returned.
+
+Agents running as your Mac user can use these same commands without a new administrator prompt. This does not grant permission to access remote machines. Any separate host-access authorization still applies.
+
+The menu shows the next renewal, VPN address and recent state changes. It does not continuously collect traffic statistics. Events are limited to the latest 100 entries in the app's memory and disappear when it exits.
+
+## Sleep, outages and limitations
+
+Auto KVPN does not prevent sleep or renew while the Mac is asleep. Wake and network-change events trigger recovery. Transport failure retries use delays of 2, 5, 10, 20 and at most 30 seconds. OpenConnect also performs bounded transport retries. Fresh sign-in has a separate three-per-hour limit, retained across app restarts. Invalid credentials, a conflicting account session or an unexpected sign-in page require attention instead of repeated SMS requests.
+
+A usable network interface is not proof of working internet. Captive portals require browser sign-in. The gateway, account, SMS forwarding and macOS permissions must work. A connected icon means the tunnel is configured, not that every remote host or application session is healthy. Failure detection may take tens of seconds. Existing SSH, transfers or downloads can fail while switching networks.
+
+This version supports IPv4 and rejects IPv6 tunnel addresses or excluded-route configurations. It uses OpenConnect's experimental `nc` protocol. It is not a traffic kill switch. It starts after login, not before login. Gateway changes can break authentication. A new sign-in will not silently replace a session already active on another device.
+
+## Troubleshooting and removal
+
+- **Action needed:** read the menu explanation. Correct Account Settings or complete the code, then use **Retry Now**.
+- **Waiting for internet:** restore Wi-Fi/Ethernet and complete any captive portal. Do not repeatedly request new SMS codes.
+- **Helper unavailable:** rerun the installer and inspect the service with `launchctl print system/local.auto-kvpn.helper`.
+- **Codes not read automatically:** check Messages forwarding, Full Disk Access and a recent unambiguous KVPN sender. Use manual code entry meanwhile.
+- **DNS disappeared after the old tool:** restore the DNS required by your network. For an office network that requires KAIST DNS, the addresses may be `143.248.1.177` and `143.248.2.177`. Auto KVPN does not automatically impose those settings on other networks.
+
+Remove the installed app and services:
+
+```sh
+./scripts/uninstall.sh
+```
+
+Removal keeps `~/Library/Application Support/auto-kvpn/preferences.json` and the Keychain item named **Auto KVPN KAIST password** with service `local.auto-kvpn`. Remove those separately if you also want to forget the account. Legacy terminal-tool files and its `kvpn` Keychain entry are separate and are not deleted.
+
+See [architecture and security](docs/architecture.md) for ownership and [development](docs/development.md) for tests and release checks. The app includes offline [usage help](docs/usage.html).
+
+## License and acknowledgments
+
+The project is MIT licensed. Its authentication flow derives from [choidjkaist/kvpn](https://github.com/choidjkaist/kvpn) and [predict-woo/kaist-openconnect](https://github.com/predict-woo/kaist-openconnect). Attribution is preserved in [LICENSE](LICENSE).
+
+OpenConnect and its dependencies have their own licenses. The build copies your locally installed runtime for local use. This repository does not distribute those binaries. See [OpenConnect](https://www.infradead.org/openconnect/) and your Homebrew packages for source and licensing before redistributing a bundled app.

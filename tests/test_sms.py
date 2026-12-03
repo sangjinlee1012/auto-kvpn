@@ -45,30 +45,24 @@ class SMSTests(unittest.TestCase):
         self.add("KAIST 인증 222222", outgoing=1)
         self.add("KAIST 인증 999999", sent_at=time.time() - 100)
         self.add()
-        self.assertEqual(self.reader.wait_for_code("KAIST-SENDER", mark), "123456")
+        self.assertEqual(self.reader.fresh_code("KAIST-SENDER", mark), "123456")
 
     def test_archived_message_body_is_read(self):
         mark = self.reader.mark()
         self.add(text=None, body=b"\xff" + "KAIST 인증번호 [123456]".encode() + b"\x00")
-        self.assertEqual(self.reader.wait_for_code("KAIST-SENDER", mark), "123456")
+        self.assertEqual(self.reader.fresh_code("KAIST-SENDER", mark), "123456")
 
     def test_old_code_is_never_reused(self):
         self.add()
         mark = self.reader.mark()
-        with patch("kvpn_sms.time.sleep"), patch("kvpn_sms.time.monotonic", side_effect=[0, 0, 200]):
-            with self.assertRaisesRegex(SMSError, "No fresh"):
-                self.reader.wait_for_code("KAIST-SENDER", mark)
+        self.assertIsNone(self.reader.fresh_code("KAIST-SENDER", mark))
 
     def test_two_fresh_codes_are_refused(self):
         mark = self.reader.mark()
         self.add()
         self.add("KAIST 인증 654321")
         with self.assertRaisesRegex(SMSError, "More than one"):
-            self.reader.wait_for_code("KAIST-SENDER", mark)
-
-    def test_cancel_stops_waiting(self):
-        with self.assertRaisesRegex(SMSError, "Stopped"):
-            self.reader.wait_for_code("KAIST-SENDER", (0, time.time()), cancelled=lambda: True)
+            self.reader.fresh_code("KAIST-SENDER", mark)
 
     def test_sender_is_found_only_when_unique(self):
         self.add("KVPN OTP number : [123456]")
@@ -89,10 +83,9 @@ class SMSTests(unittest.TestCase):
             SMSReader(missing).mark()
         self.assertFalse(missing.exists())
 
-    def test_permission_problem_names_the_terminal(self):
-        with patch.dict("os.environ", {"TERM_PROGRAM": "iTerm.app"}), \
-             patch("kvpn_sms.os.open", side_effect=PermissionError(1, "Operation not permitted")):
-            with self.assertRaisesRegex(SMSError, "Full Disk Access for iTerm"):
+    def test_permission_problem_names_the_app(self):
+        with patch("kvpn_sms.os.open", side_effect=PermissionError(1, "Operation not permitted")):
+            with self.assertRaisesRegex(SMSError, "Full Disk Access for Auto KVPN"):
                 self.reader.mark()
 
     def test_schema_problem_is_not_reported_as_permission(self):

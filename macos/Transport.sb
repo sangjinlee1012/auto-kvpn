@@ -1,0 +1,35 @@
+; Constrain the locally installed OpenConnect runtime and its fixed network hook.
+; ROOT is supplied only by the compiled helper, never by a client request.
+(version 1)
+(allow default)
+
+; Homebrew configuration is writable by the installing user. Do not read it as root.
+(deny file-read-data
+    (require-all
+        (require-any
+            (subpath "/opt/homebrew")
+            (subpath "/usr/local")
+            (subpath "/Users")
+            (subpath "/private/var/root"))
+        (require-not (subpath (param "ROOT")))))
+
+; Even a library's optional plug-in must come from the immutable installed runtime or macOS.
+(deny file-map-executable
+    (require-not
+        (require-any
+            (subpath (param "ROOT"))
+            (subpath "/System")
+            (subpath "/usr/lib")
+            (subpath "/usr/bin")
+            (subpath "/usr/sbin")
+            (subpath "/bin")
+            (subpath "/sbin")
+            (subpath "/private/preboot/Cryptexes/OS"))))
+
+; The only subprocess is OpenConnect's fixed shell invocation of the network hook.
+(deny process-exec
+    (require-not
+        (require-any
+            (literal "/bin/sh")
+            (literal (string-append (param "ROOT") "/runtime/openconnect"))
+            (literal (string-append (param "ROOT") "/AutoKVPNHelper")))))

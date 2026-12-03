@@ -15,7 +15,7 @@ requests without a browser and without running any page JavaScript:
   7. POST gateway login.cgi              ID + password + realm + token -> DSID cookie
 
 The DSID cookie is the gateway session. OpenConnect uses it to build the tunnel
-(see kvpn_tunnel). The flow was reverse-engineered from the live service by the
+(through the installed helper). The flow was reverse-engineered from the live service by the
 upstream projects, so a change to KAIST's pages can break it; every unexpected
 page stops the sign-in with an error instead of guessing.
 
@@ -30,8 +30,6 @@ import ssl
 import time
 import urllib.parse
 import urllib.request
-
-from kvpn_tunnel import redact
 
 GATEWAY = "https://kvpn.kaist.ac.kr"
 PORTAL = "https://kvpnportal.kaist.ac.kr:8443"
@@ -80,6 +78,21 @@ class GatewaySession:
 # --------------------------------------------------------------------------
 # HTTP helpers
 # --------------------------------------------------------------------------
+def _trusted_url(url):
+    parts = urllib.parse.urlsplit(url)
+    return (parts.scheme == "https" and parts.username is None and parts.password is None
+            and any(_same_origin(url, origin) for origin in (GATEWAY, PORTAL)))
+
+
+class _TrustedRedirects(urllib.request.HTTPRedirectHandler):
+    """Never forward authentication outside the two HTTPS service origins."""
+
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        if not _trusted_url(new_url):
+            raise GatewayError("Unexpected authentication redirect destination.")
+        return super().redirect_request(request, response, code, message, headers, new_url)
+
+
 class _ReturnRedirects(urllib.request.HTTPErrorProcessor):
     """Return 3xx/4xx responses unchanged so a redirect chain can be walked by hand."""
 
@@ -90,7 +103,7 @@ class _ReturnRedirects(urllib.request.HTTPErrorProcessor):
 
 
 def _opener(cookies, follow_redirects=True):
-    handlers = [urllib.request.HTTPCookieProcessor(cookies),
+    handlers = [_TrustedRedirects(), urllib.request.HTTPCookieProcessor(cookies),
                 urllib.request.HTTPSHandler(context=ssl.create_default_context())]
     if not follow_redirects:
         handlers.append(_ReturnRedirects)
@@ -101,6 +114,8 @@ def _opener(cookies, follow_redirects=True):
 
 def _request(opener, url, form=None, referer=None, headers=()):
     """Send one GET (form is None) or form POST; return (final URL, status, headers, body)."""
+    if not _trusted_url(url):
+        raise GatewayError("Unexpected authentication request destination.")
     body = urllib.parse.urlencode(form).encode() if form is not None else None
     request = urllib.request.Request(url, data=body)
     if form is not None:
@@ -219,7 +234,7 @@ class _Gateway:
                 raise ExistingSessionError("The gateway did not accept replacing the other session.")
         dsid = _cookie(self.cookies, "DSID")
         if not dsid:
-            raise GatewayError("The login did not return a session cookie (page: %s)." % redact(url))
+            raise GatewayError("The login did not return a session cookie. The sign-in page may have changed.")
         return dsid
 
     @staticmethod

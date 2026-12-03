@@ -1,0 +1,176 @@
+// Bounded local requests shared by the menu app, command client and root helper.
+import Foundation
+import Darwin
+
+let helperRoot = "/Library/PrivilegedHelperTools/local.auto-kvpn"
+let helperSocket = "/var/run/auto-kvpn-helper/control.sock"
+let appSocket = NSHomeDirectory() + "/Library/Application Support/auto-kvpn/control.sock"
+let maximumMessage = 16_384
+
+enum KVPNError: Error, LocalizedError {
+    case message(String)
+    case networkUnavailable
+    var errorDescription: String? {
+        if case .message(let value) = self { return value }
+        return "The VPN gateway has no usable physical-network route yet."
+    }
+}
+
+func socketAddress(_ path: String) throws -> sockaddr_un {
+    var address = sockaddr_un()
+    address.sun_family = sa_family_t(AF_UNIX)
+    address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+    let bytes = Array(path.utf8) + [0]
+    guard bytes.count <= MemoryLayout.size(ofValue: address.sun_path) else {
+        throw KVPNError.message("Local socket path is too long.")
+    }
+    withUnsafeMutableBytes(of: &address.sun_path) { target in target.copyBytes(from: bytes) }
+    return address
+}
+
+func withSocketAddress<T>(_ address: inout sockaddr_un, _ body: (UnsafePointer<sockaddr>, socklen_t) -> T) -> T {
+    withUnsafePointer(to: &address) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            body($0, socklen_t(MemoryLayout<sockaddr_un>.size))
+        }
+    }
+}
+
+func configureSocket(_ fd: Int32) {
+    fcntl(fd, F_SETFD, FD_CLOEXEC)
+    var timeout = timeval(tv_sec: 10, tv_usec: 0)
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout.size(ofValue: timeout)))
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout.size(ofValue: timeout)))
+    var enabled: Int32 = 1
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout.size(ofValue: enabled)))
+}
+
+func sendJSON(_ object: [String: Any], to fd: Int32) throws {
+    var data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+    data.append(10)
+    guard data.count <= maximumMessage else { throw KVPNError.message("Request is too large.") }
+    try data.withUnsafeBytes { bytes in
+        var sent = 0
+        while sent < bytes.count {
+            let count = Darwin.write(fd, bytes.baseAddress!.advanced(by: sent), bytes.count - sent)
+            guard count > 0 else { throw KVPNError.message("Local service did not accept the request.") }
+            sent += count
+        }
+    }
+}
+
+func receiveJSON(from fd: Int32) throws -> [String: Any] {
+    let deadline = DispatchTime.now().uptimeNanoseconds + 10_000_000_000
+    var data = Data()
+    var buffer = [UInt8](repeating: 0, count: 1024)
+    while data.count <= maximumMessage {
+        let now = DispatchTime.now().uptimeNanoseconds
+        guard now < deadline else { throw KVPNError.message("Local request timed out.") }
+        let remaining = deadline - now
+        var timeout = timeval(tv_sec: Int(remaining / 1_000_000_000), tv_usec: Int32(max(1, (remaining % 1_000_000_000) / 1000)))
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout.size(ofValue: timeout)))
+        let count = Darwin.read(fd, &buffer, buffer.count)
+        guard count > 0 else { throw KVPNError.message("Local service did not respond.") }
+        data.append(contentsOf: buffer.prefix(count))
+        if let newline = data.firstIndex(of: 10) {
+            guard newline <= maximumMessage,
+                  let result = try JSONSerialization.jsonObject(with: data.prefix(upTo: newline)) as? [String: Any] else {
+                throw KVPNError.message("Invalid local service response.")
+            }
+            return result
+        }
+    }
+    throw KVPNError.message("Request is too large.")
+}
+
+func request(_ path: String, _ body: [String: Any]) throws -> [String: Any] {
+    let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+    guard fd >= 0 else { throw KVPNError.message("Cannot create local socket.") }
+    defer { Darwin.close(fd) }
+    configureSocket(fd)
+    var address = try socketAddress(path)
+    guard withSocketAddress(&address, { Darwin.connect(fd, $0, $1) }) == 0 else {
+        throw KVPNError.message("Service is unavailable. Open Auto KVPN and check installation.")
+    }
+    var peer: uid_t = 0
+    var group: gid_t = 0
+    let expected: uid_t = path == helperSocket ? 0 : getuid()
+    guard getpeereid(fd, &peer, &group) == 0, peer == expected else {
+        throw KVPNError.message("Local service has an unexpected owner.")
+    }
+    try sendJSON(body, to: fd)
+    return try receiveJSON(from: fd)
+}
+
+final class LocalServer {
+    private var descriptor: Int32 = -1
+    private let queue = DispatchQueue(label: "local.auto-kvpn.socket")
+
+    func start(path: String, owner: uid_t, handler: @escaping ([String: Any], uid_t) -> [String: Any]) throws {
+        let directory = (path as NSString).deletingLastPathComponent
+        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        var info = stat()
+        guard lstat(directory, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR,
+              info.st_uid == geteuid(), chmod(directory, geteuid() == 0 ? 0o711 : 0o700) == 0 else {
+            throw KVPNError.message("Cannot protect local service directory.")
+        }
+        // The parent directory is private and was provisioned by the installer.
+        unlink(path)
+        descriptor = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        fcntl(descriptor, F_SETFD, FD_CLOEXEC)
+        guard descriptor >= 0 else { throw KVPNError.message("Cannot create local service.") }
+        var address = try socketAddress(path)
+        guard withSocketAddress(&address, { Darwin.bind(descriptor, $0, $1) }) == 0,
+              chown(path, owner, gid_t.max) == 0, chmod(path, 0o600) == 0,
+              listen(descriptor, 8) == 0 else {
+            throw KVPNError.message("Cannot bind local service.")
+        }
+        queue.async { [self] in
+            while true {
+                let client = accept(descriptor, nil, nil)
+                if client < 0 { continue }
+                configureSocket(client)
+                var user: uid_t = 0
+                var group: gid_t = 0
+                if getpeereid(client, &user, &group) == 0 && (user == owner || (geteuid() == 0 && user == 0)) {
+                    do {
+                        let incoming = try receiveJSON(from: client)
+                        try sendJSON(handler(incoming, user), to: client)
+                    } catch {
+                        try? sendJSON(["error": "Invalid or incomplete request."], to: client)
+                    }
+                }
+                Darwin.close(client)
+            }
+        }
+    }
+}
+
+// Only fixed executable paths and argument arrays are used. No shell is involved.
+@discardableResult
+func execute(_ path: String, _ arguments: [String], input: Data? = nil, timeout: TimeInterval = 5) throws -> (Int32, String) {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: path)
+    process.arguments = arguments
+    process.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"]
+    let output = Pipe()
+    process.standardOutput = output
+    process.standardError = output
+    let pipe = Pipe()
+    process.standardInput = pipe
+    try process.run()
+    let watchdog = DispatchWorkItem {
+        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+    }
+    DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: watchdog)
+    defer { watchdog.cancel() }
+    if let input { try pipe.fileHandleForWriting.write(contentsOf: input) }
+    try? pipe.fileHandleForWriting.close()
+    let data = output.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    if process.terminationReason == .uncaughtSignal && process.terminationStatus == SIGKILL {
+        throw KVPNError.message("A system network command timed out.")
+    }
+    return (process.terminationStatus, String(decoding: data.prefix(65_536), as: UTF8.self))
+}

@@ -110,5 +110,21 @@ class SessionLimitTests(unittest.TestCase):
                 self.assertIsNone(self.limit(value))
 
 
+class RequestDestinationTests(unittest.TestCase):
+    def test_untrusted_destination_is_rejected_before_the_request(self):
+        from unittest.mock import Mock
+        for url in ("http://kvpn.kaist.ac.kr/login", "https://other.test/login",
+                    "https://kvpn.kaist.ac.kr@other.test/login"):
+            with self.subTest(url=url):
+                opener = Mock()
+                with self.assertRaises(GatewayError):
+                    gateway._request(opener, url, {"password": "synthetic"})
+                opener.open.assert_not_called()
+
+    def test_redirect_to_another_origin_is_refused(self):
+        with self.assertRaises(GatewayError):
+            gateway._TrustedRedirects().redirect_request(None, None, 302, "", {}, "https://other.test/")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -9,7 +9,7 @@ read-only and accepts a code only when all of these hold:
 Anything ambiguous is refused rather than guessed. Message text is never
 printed or saved.
 
-macOS protects chat.db: the app that runs kvpn (your terminal) needs Full Disk
+macOS protects chat.db: the Auto KVPN app needs Full Disk
 Access in System Settings > Privacy & Security.
 """
 from contextlib import closing
@@ -21,9 +21,7 @@ import time
 
 # Messages stores dates as nanoseconds since 2001-01-01 (Apple's epoch).
 APPLE_EPOCH = 978307200
-CODE_WAIT_SECONDS = 120
 SENDER_SEARCH_DAYS = 30
-TERMINAL_NAMES = {"ghostty": "Ghostty", "Apple_Terminal": "Terminal", "iTerm.app": "iTerm"}
 
 
 class SMSError(Exception):
@@ -62,11 +60,9 @@ class SMSReader:
             raise SMSError("The Messages database does not exist. Open Messages on this Mac and "
                            "check that SMS forwarding from the iPhone works.") from None
         except PermissionError:
-            host = os.environ.get("TERM_PROGRAM", "").strip()
-            host = TERMINAL_NAMES.get(host, host or "the app running kvpn")
-            raise SMSError("macOS blocked access to Messages. Turn on Full Disk Access for %s in "
+            raise SMSError("macOS blocked access to Messages. Turn on Full Disk Access for Auto KVPN in "
                            "System Settings > Privacy & Security > Full Disk Access, then quit and "
-                           "reopen it." % host) from None
+                           "reopen it.") from None
         database = None
         try:
             database = sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=2)
@@ -78,10 +74,6 @@ class SMSReader:
             if database is not None:
                 database.close()
             raise SMSError("The Messages file is readable, but SQLite failed: %s." % error) from None
-
-    def check_access(self):
-        with closing(self._connect()):
-            return True
 
     def mark(self):
         """Record the newest message now, before a code is requested.
@@ -109,23 +101,15 @@ class SMSReader:
                    and extract_code(_message_text(text, body))}
         if len(senders) != 1:
             raise SMSError("Could not identify one KAIST VPN code sender in the last %d days of "
-                           "Messages. Sign in once with `kvpn connect` so a code text arrives, or pass "
-                           "--sms-sender." % SENDER_SEARCH_DAYS)
+                           "Messages. Sign in once and enter the code manually so a KVPN text is available for sender recognition." % SENDER_SEARCH_DAYS)
         return next(iter(senders))
 
-    def wait_for_code(self, sender, mark, cancelled=lambda: False):
-        """Poll every 2 seconds for a code newer than mark; give up after CODE_WAIT_SECONDS."""
+    def fresh_code(self, sender, mark):
+        """Return one fresh incoming code, or None. Refuse ambiguous messages."""
         after_row, requested_at = mark
-        deadline = time.monotonic() + CODE_WAIT_SECONDS
-        while time.monotonic() < deadline:
-            if cancelled():
-                raise SMSError("Stopped while waiting for the code.")
-            codes = {extract_code(_message_text(text, body))
-                     for source, text, body in self._incoming(requested_at, after_row) if source == sender}
-            codes.discard(None)
-            if len(codes) > 1:
-                raise SMSError("More than one fresh KAIST code arrived; refusing to pick one.")
-            if codes:
-                return next(iter(codes))
-            time.sleep(2)
-        raise SMSError("No fresh KAIST code arrived within %d seconds." % CODE_WAIT_SECONDS)
+        codes = {extract_code(_message_text(text, body))
+                 for source, text, body in self._incoming(requested_at, after_row) if source == sender}
+        codes.discard(None)
+        if len(codes) > 1:
+            raise SMSError("More than one fresh KAIST code arrived; refusing to pick one.")
+        return next(iter(codes)) if codes else None
