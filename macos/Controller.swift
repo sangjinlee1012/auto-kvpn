@@ -3,10 +3,28 @@ import AppKit
 import Network
 import SystemConfiguration
 
+/// What the person can do about the current state. The menu, notifications and
+/// `auto-kvpn status --json` all name it, so each place offers the same fix.
+enum UserAction: String {
+    case fullDiskAccess = "full-disk-access"
+    case messages = "messages"
+    case account = "account"
+
+    /// The sign-in worker's reason that Messages could not be read (see kvpn_sms.SMSError).
+    init?(smsReason: String?) {
+        switch smsReason {
+        case "permission": self = .fullDiskAccess
+        case "no-messages": self = .messages
+        default: return nil
+        }
+    }
+}
+
 final class Controller {
     var settings: AccountSettings
     private(set) var state = "off"
     private(set) var detail = "Disconnected."
+    private(set) var action: UserAction?
     private(set) var tunnel: [String: Any] = [:]
     private(set) var nextAttempt: Date?
     private(set) var stopNeedsSaving = false
@@ -80,6 +98,8 @@ final class Controller {
         refresh()
     }
 
+    var isOnline: Bool { online }
+
     var needsDisconnect: Bool {
         settings.desired || stopNeedsSaving || tunnel["running"] as? Bool == true ||
             !(tunnel["network_error"] as? String ?? "").isEmpty
@@ -87,6 +107,7 @@ final class Controller {
 
     func status() -> [String: Any] {
         ["version": applicationVersion, "desired": settings.desired, "state": state, "message": detail,
+         "action": action?.rawValue ?? "",
          "network_available": online, "next_attempt_at": nextAttempt?.timeIntervalSince1970 ?? 0,
          "tunnel": tunnel]
     }
@@ -131,6 +152,13 @@ final class Controller {
     }
 
     func retryNow() {
+        if authenticating && state == "code" {
+            // A pending code the person gave up on: request a fresh one with a new sign-in.
+            generation += 1
+            authentication.cancel()
+            authenticating = false
+            deadline?.invalidate()
+        }
         actionNeeded = false
         retry?.invalidate()
         nextAttempt = nil
@@ -247,9 +275,16 @@ final class Controller {
             schedule(max(1, 3600 - now.timeIntervalSince(first)))
             return
         }
+        let password: String
         do {
             guard !settings.username.isEmpty else { throw KVPNError.message("Open Account Settings to save your KAIST account.") }
-            let password = try password(settings.username)
+            password = try self.password(settings.username)
+        } catch {
+            actionNeeded = true
+            setState("attention", error.localizedDescription, action: .account)
+            return
+        }
+        do {
             settings.signIns.append(now)
             try save(settings)
             authenticating = true
@@ -274,7 +309,11 @@ final class Controller {
         switch value["event"] as? String {
         case "code":
             automaticCode = value["automatic"] as? Bool ?? false
-            setState("code", automaticCode ? "Waiting for the fresh SMS code in Messages." : "Enter the SMS code. Automatic Messages access is unavailable.")
+            if automaticCode { setState("code", "Waiting for the fresh SMS code in Messages.") }
+            else {
+                setState("code", value["message"] as? String ?? "Enter the SMS code by hand.",
+                         action: UserAction(smsReason: value["reason"] as? String))
+            }
         case "session":
             deadline?.invalidate()
             guard let cookie = value["cookie"] as? String, validCookie(cookie),
@@ -295,7 +334,11 @@ final class Controller {
             authenticating = false
             let message = value["message"] as? String ?? "Sign-in failed."
             if value["kind"] as? String == "network" { setState("recovering", message); schedule(policy.delayAfterFailure()) }
-            else { actionNeeded = true; setState("attention", message) }
+            else {
+                actionNeeded = true
+                let action = value["kind"] as? String == "code" ? UserAction(smsReason: value["reason"] as? String) : nil
+                setState("attention", message, action: action)
+            }
         case "ended":
             if authenticating && !busy { authenticating = false; actionNeeded = true; setState("attention", "Sign-in ended without a session. Retry to continue.") }
         default: break
@@ -334,7 +377,8 @@ final class Controller {
         changed?()
     }
 
-    private func setState(_ value: String, _ message: String) {
+    private func setState(_ value: String, _ message: String, action: UserAction? = nil) {
+        self.action = action
         if state != value || detail != message {
             let formatter = ISO8601DateFormatter()
             events.append("\(formatter.string(from: now())) \(value): \(message)")

@@ -2,11 +2,12 @@
 
 A small macOS menu bar app that keeps a KAIST KVPN connection requested until you explicitly disconnect. It uses OpenConnect for the tunnel and the KAIST sign-in portal for authentication.
 
-**Version 0.2.1 is a local installation candidate.** The native build and offline tests are available. Real gateway sign-in, ten-hour renewal, sleep recovery and dock changes still require verification on the installed app. Do not assume an uninterrupted connection while moving.
+**Version 0.2.2 is a local installation candidate.** The native build and offline tests are available. Real gateway sign-in, ten-hour renewal, sleep recovery and dock changes still require verification on the installed app. Do not assume an uninterrupted connection while moving.
 
 ## What it does
 
-- Shows connection, recovery, waiting and action-needed states in the menu bar.
+- Shows connection, recovery, waiting and action-needed states in the menu bar. When you must act, the menu says why and offers the matching button, such as opening the Full Disk Access settings.
+- Sends a macOS notification only when you must act, or when the VPN has been down for five minutes while the Mac is online. Recoveries it finishes alone stay silent.
 - Renews at the gateway's session limit, capped at ten hours. If the gateway provides no limit, ten hours is an estimate.
 - Keeps connection intent across sleep, network loss and app restart.
 - Reuses a live session when possible. Fresh sign-ins are limited to three per hour.
@@ -23,7 +24,7 @@ The project is independent of KAIST and is not the official KVPN client.
 - For automatic SMS: Messages on the Mac, iPhone SMS forwarding, a recent KVPN code message and Full Disk Access for Auto KVPN.
 - Administrator authorization during installation. Routine Connect and Disconnect do not use `sudo`.
 
-No paid Apple Developer Program membership is required for this locally built, ad-hoc-signed app. It is not notarized for general distribution. Rebuilding can require renewed Keychain or privacy permission.
+No paid Apple Developer Program membership is required. The installer creates a local code-signing certificate named **Auto KVPN Local Signing** in your login Keychain once, and every build is signed with it. macOS remembers Full Disk Access and Keychain trust by that identity, so updates keep them. If the certificate is deleted, the next install creates a new one and both permissions must be granted again. The app is not notarized for general distribution.
 
 ## Build and install
 
@@ -34,17 +35,16 @@ xcode-select --install
 brew install python openconnect
 ```
 
-Clone and build as your normal user:
+Clone, test and install as your normal user:
 
 ```sh
 git clone https://github.com/sangjinlee1012/auto-kvpn.git
 cd auto-kvpn
 ./scripts/test.sh
-./scripts/build.sh
 ./scripts/install.sh
 ```
 
-The installer asks `sudo` for administrator authorization directly. Do not put that password in a configuration file, shell command, chat or the app's account form. Quit the old terminal reconnect tool and disconnect any existing OpenConnect session before installing. Use only one VPN client at a time.
+The installer creates the signing certificate if it is missing, builds the app and installs it. To update, pull and run the installer again. The first build may show a macOS dialog asking whether `codesign` may use the key **Auto KVPN Local Signing**. Choose **Always Allow** and enter your Mac login password in that macOS dialog. The installer then asks `sudo` for administrator authorization directly. Do not put that password in a configuration file, shell command, chat or the app's account form. Quit the old terminal reconnect tool and disconnect any existing OpenConnect session before installing. Use only one VPN client at a time.
 
 The installer creates:
 
@@ -65,6 +65,8 @@ Add `~/.local/bin` to your shell's `PATH` if it is not already there. Homebrew u
 3. To enable automatic codes, add **Auto KVPN** to **System Settings → Privacy & Security → Full Disk Access**. Quit and reopen the app after changing permission. iPhone SMS forwarding must also be enabled.
 4. Choose **Connect**. If automatic reading is unavailable, choose **Enter Verification Code…** and enter the fresh SMS code.
 5. Check that the icon becomes a checked shield and the menu reports a VPN address.
+
+Allow notifications when macOS asks, so Auto KVPN can tell you when it needs a code or a setting. **About Auto KVPN** in the menu shows the installed version and commit.
 
 Connect always enables automatic renewal. There is no single-session mode. **Disconnect** turns the request off until you choose Connect again. Closing the menu has no effect. **Quit and Disconnect** stops the request and quits the app.
 
@@ -94,11 +96,12 @@ This version supports IPv4 and rejects IPv6 tunnel addresses or excluded-route c
 
 ## Troubleshooting and removal
 
-- **Action needed:** read the menu explanation. Correct Account Settings or complete the code, then use **Retry Now**.
+- **Action needed:** read the menu explanation and use the button below it, such as **Open Full Disk Access Settings…** or **Account Settings…**. Then use **Retry Now**.
 - **Waiting for internet:** restore Wi-Fi/Ethernet and complete any captive portal. Do not repeatedly request new SMS codes.
 - **Helper unavailable:** rerun the installer and inspect the service with `launchctl print system/local.auto-kvpn.helper`.
 - **Connected, but KAIST hosts are unreachable:** run `auto-kvpn status --json`. A working tunnel reports a `utun` interface and a VPN address under `tunnel`. Empty values mean the network setup did not run. Rebuild and reinstall the current version.
-- **Codes not read automatically:** check Messages forwarding, Full Disk Access and a recent unambiguous KVPN sender. Use manual code entry meanwhile.
+- **Codes not read automatically:** the menu names the cause: Full Disk Access is off, Messages has no texts (iPhone Text Message Forwarding is off), no KVPN code text arrived in the last 30 days, or two fresh codes arrived. Enter the code by hand meanwhile. After one hand-entered code, later codes are read automatically.
+- **The saved password cannot be used after an update:** open Account Settings and save the password again. The app replaces the old Keychain item.
 - **DNS disappeared after the old tool:** restore the DNS required by your network. For an office network that requires KAIST DNS, the addresses may be `143.248.1.177` and `143.248.2.177`. Auto KVPN does not automatically impose those settings on other networks.
 
 Remove the installed app and services:

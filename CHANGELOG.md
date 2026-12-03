@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.2 — 2026-12-03 (installation candidate)
+
+- Builds are signed with a local certificate created once by the installer, so Full Disk Access and Keychain trust survive updates.
+- The menu names the exact reason the SMS code cannot be read and offers the matching button: Open Full Disk Access Settings, Open Messages or Account Settings. `auto-kvpn status --json` reports the same `action`.
+- If you turn on Full Disk Access or Text Message Forwarding while a code is pending, the code is read without a new request. Retry Now during a code wait requests a fresh code.
+- A code wait that times out keeps that reason. Unexpected sign-in failures name the failure type instead of blaming the account.
+- Saving the password replaces a Keychain item that an earlier build created and this build may not change.
+- Added macOS notifications for situations that need you and for a connection down five minutes while online.
+- Added About Auto KVPN with version and commit, and an app icon. The installer always builds the checked-out version.
+
 ## 0.2.1 — 2026-12-03 (installation candidate)
 
 - Fixed a connection that reported Connected but carried no traffic. The transport sandbox blocked the shell that `/bin/sh` hands off to on macOS, so the network hook never configured the tunnel address, routes or DNS.

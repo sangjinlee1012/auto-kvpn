@@ -21,8 +21,9 @@ final class ControllerFixture {
     var saved = AccountSettings()
     var operations: [String] = []
     var helper: [String: Any] = ["running": false, "session_available": false, "phase": "stopped"]
+    var passwordError: Error?
     lazy var controller = Controller(settings: AccountSettings(username: "synthetic", realm: "KAIST Members"),
-        authentication: authentication, save: { self.saved = $0 }, password: { _ in "synthetic" },
+        authentication: authentication, save: { self.saved = $0 }, password: { _ in if let error = self.passwordError { throw error }; return "synthetic" },
         now: { self.now }, observesSystem: false,
         helperRequest: { body, completion in
             let operation = body["operation"] as! String
@@ -48,6 +49,31 @@ struct ControllerTests {
         fixture.now.addTimeInterval(2)
         fixture.controller.refresh()
         #expect(fixture.authentication.starts == 1)
+    }
+
+    @Test func unreadableMessagesOffersTheMatchingSettingUntilTheCodeTimesOut() {
+        let fixture = ControllerFixture()
+        fixture.controller.networkChanged(true)
+        fixture.controller.connect()
+        fixture.authentication.event?(["event": "code", "automatic": false, "reason": "permission",
+                                       "message": "Turn on Auto KVPN in Full Disk Access."])
+        #expect(fixture.controller.state == "code")
+        #expect(fixture.controller.detail == "Turn on Auto KVPN in Full Disk Access.")
+        #expect(fixture.controller.status()["action"] as? String == "full-disk-access")
+        fixture.authentication.event?(["event": "error", "kind": "code", "reason": "permission",
+                                       "message": "No verification code arrived within two minutes."])
+        #expect(fixture.controller.state == "attention")
+        #expect(fixture.controller.action == .fullDiskAccess)
+    }
+
+    @Test func missingPasswordPointsToAccountSettings() {
+        let fixture = ControllerFixture()
+        fixture.passwordError = KVPNError.message("No KAIST password is saved.")
+        fixture.controller.networkChanged(true)
+        fixture.controller.connect()
+        #expect(fixture.controller.state == "attention")
+        #expect(fixture.controller.action == .account)
+        #expect(fixture.authentication.starts == 0)
     }
 
     @Test func repeatedConnectDoesNotOverlapAuthentication() {

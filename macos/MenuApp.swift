@@ -1,10 +1,13 @@
 // Native status-item interface. Closing the menu does not stop renewal.
 import AppKit
 import Darwin
+import UserNotifications
 
-final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
     private var item: NSStatusItem!
     private var controller: Controller!
+    private var notifier: Notifier?
+    private var notificationPolicy = NotificationPolicy()
     private let server = LocalServer()
     private var quitRequested = false
     private var instanceLock: Int32 = -1
@@ -21,6 +24,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try account.save()
             }
             controller = Controller(settings: account)
+            notifier = Notifier(delegate: self)
             item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             let menu = NSMenu()
             menu.delegate = self
@@ -83,17 +87,74 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let address = controller.tunnel["address"] as? String, !address.isEmpty { menu.addItem(row("VPN address: \(address)")) }
         menu.addItem(row(controller.settings.desired ? "Automatic renewal: on" : "Automatic renewal: off"))
         menu.addItem(.separator())
+        if let action = controller.action { menu.addItem(row(Self.title(of: action), action: #selector(performAction))) }
         menu.addItem(row(controller.needsDisconnect ? "Disconnect" : "Connect", action: #selector(toggle)))
         if controller.state == "code" { menu.addItem(row("Enter Verification Code…", action: #selector(enterCode))) }
-        if controller.settings.desired && ["attention", "waiting", "recovering"].contains(controller.state) {
+        if controller.settings.desired && (["attention", "waiting", "recovering"].contains(controller.state)
+                                           || (controller.state == "code" && !controller.automaticCode)) {
             menu.addItem(row("Retry Now", action: #selector(retry)))
         }
         menu.addItem(.separator())
-        menu.addItem(row("Account Settings…", action: #selector(settings)))
+        if controller.action != .account { menu.addItem(row("Account Settings…", action: #selector(settings))) }
         menu.addItem(row("Recent Events…", action: #selector(events)))
         menu.addItem(row("Help and Limitations", action: #selector(help)))
         menu.addItem(.separator())
+        menu.addItem(row("About Auto KVPN", action: #selector(about)))
         menu.addItem(row("Quit and Disconnect", action: #selector(quit)))
+        let alert = notificationPolicy.alert(state: controller.state, detail: controller.detail,
+            automaticCode: controller.automaticCode, desired: controller.settings.desired,
+            online: controller.isOnline, now: Date())
+        notifier?.show(alert, resolved: controller.state == "connected" || !controller.settings.desired)
+    }
+
+    private static func title(of action: UserAction) -> String {
+        switch action {
+        case .fullDiskAccess: return "Open Full Disk Access Settings…"
+        case .messages: return "Open Messages"
+        case .account: return "Account Settings…"
+        }
+    }
+
+    @objc private func performAction() {
+        switch controller.action {
+        case .fullDiskAccess:
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
+        case .messages:
+            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Messages.app"))
+        case .account: settings()
+        case nil: break
+        }
+    }
+
+    /// A notification click does what the menu would offer first for the current state.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        DispatchQueue.main.async { [self] in
+            if controller.action != nil { performAction() }
+            else if controller.state == "code" { enterCode() }
+            else { item.button?.performClick(nil) }
+            completionHandler()
+        }
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
+    }
+
+    @objc private func about() {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let credits = NSAttributedString(
+            string: "Keeps a KAIST KVPN connection and renews it until you disconnect.\n"
+                + "Not the official KAIST client. MIT License. Uses OpenConnect.\n"
+                + "github.com/sangjinlee1012/auto-kvpn",
+            attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+                         .foregroundColor: NSColor.secondaryLabelColor])
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .applicationVersion: applicationVersion,
+            .version: info["AutoKVPNCommit"] as? String ?? "local build",
+            .credits: credits])
     }
 
     @objc private func toggle() { controller.needsDisconnect ? controller.disconnect() : controller.connect() }

@@ -7,9 +7,9 @@ let package = Package(
     platforms: [.macOS(.v13)],
     products: [],
     targets: [
-        .target(name: "KVPNCore", path: "macos", exclude: ["Transport.sb", "MenuApp.swift", "Client.swift", "HelperMain.swift"],
-                sources: ["IPC.swift", "Recovery.swift", "Validation.swift", "SystemNetwork.swift", "NetworkConfiguration.swift", "Helper.swift", "Authentication.swift", "Controller.swift", "Version.swift"]),
-        .testTarget(name: "KVPNTests", dependencies: ["KVPNCore"], path: "tests", exclude: ["__pycache__", "support.py", "test_gateway.py", "test_sms.py", "test_runtime.py", "test_auth_worker.py"], sources: ["NativeTests.swift", "ControllerTests.swift"])
+        .target(name: "KVPNCore", path: "macos", exclude: ["Transport.sb", "AppIcon.icns", "MenuApp.swift", "Client.swift", "HelperMain.swift"],
+                sources: ["IPC.swift", "Recovery.swift", "Validation.swift", "SystemNetwork.swift", "NetworkConfiguration.swift", "Helper.swift", "Authentication.swift", "Controller.swift", "Notifications.swift", "Version.swift"]),
+        .testTarget(name: "KVPNTests", dependencies: ["KVPNCore"], path: "tests", exclude: ["__pycache__", "support.py", "test_gateway.py", "test_sms.py", "test_runtime.py", "test_auth_worker.py"], sources: ["NativeTests.swift", "ControllerTests.swift", "NotificationTests.swift"])
     ],
     swiftLanguageModes: [.v5]
 )

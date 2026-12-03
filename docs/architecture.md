@@ -16,7 +16,8 @@ flowchart LR
 
 ## Ownership
 
-- `macos/MenuApp.swift` owns native menu controls and account/code dialogs.
+- `macos/MenuApp.swift` owns native menu controls, account/code dialogs, the About window and the action buttons.
+- `macos/Notifications.swift` decides when the person is interrupted and delivers macOS notifications.
 - `macos/Controller.swift` owns persistent connection intent, authentication limits, wake/network events and renewal.
 - `macos/Authentication.swift` owns Keychain operations and private pipes to `auth_worker.py`. The Python worker reuses `kvpn_gateway.py` and `kvpn_sms.py`.
 - `macos/Helper.swift` owns exactly one OpenConnect child. It signals its own child, never a caller-supplied process ID.
@@ -52,4 +53,8 @@ The app listens for macOS power and network-path events. It checks the helper ev
 
 Connection intent remains enabled during outages and errors. Missing account access, failed credentials and unsupported configurations stop automatic authentication until corrected. An existing gateway session is resumed before requesting another sign-in. Retry backoff is capped at thirty seconds. Fresh sign-ins have an independent three-per-hour limit. The app starts after user login. A crash restarts the app through launchd and reconciles the helper's existing tunnel.
 
-The helper reports connected only after the network hook has configured the tunnel address and routes. OpenConnect keeps an encrypted link open even when its network script fails, so a failed hook is reported as action needed instead. The icon is an operational indication, not an end-to-end reachability measurement. No transport can preserve arbitrary application sessions through every network transition. The README states the supported limits.
+The helper reports connected only after the network hook has configured the tunnel address and routes. OpenConnect keeps an encrypted link open even when its network script fails, so a failed hook is reported as action needed instead. Every state the controller reports may carry one user action: open the Full Disk Access settings, open Messages or open Account Settings. The menu, notifications and `auto-kvpn status --json` (`action`) name the same action. The sign-in worker passes the reason Messages could not be read (`permission`, `no-messages`, `no-sender`, `ambiguous`, `database`) with its explanation, instead of a generic failure.
+
+Notifications appear only when the person must act, or when a requested connection has been down for five minutes while the Mac is online. Time offline does not count. A healthy connection clears them.
+
+The icon is an operational indication, not an end-to-end reachability measurement. No transport can preserve arbitrary application sessions through every network transition. The README states the supported limits.

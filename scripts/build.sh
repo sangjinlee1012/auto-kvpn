@@ -2,15 +2,24 @@
 # Build a local macOS app and root helper. No administrator privileges are used.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# A stable identity keeps Full Disk Access and Keychain trust across rebuilds.
+identity="Auto KVPN Local Signing"
+if ! /usr/bin/security find-certificate -c "$identity" >/dev/null 2>&1; then
+    echo "Missing the \"$identity\" certificate. Run ./scripts/create-signing-certificate.sh once." >&2
+    exit 1
+fi
+commit=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
+[[ -z $(git status --porcelain 2>/dev/null) ]] || commit="$commit with local changes"
 rm -rf build/AutoKVPN.app build/helper
 mkdir -p build/AutoKVPN.app/Contents/MacOS build/AutoKVPN.app/Contents/Resources build/helper
 APP=build/AutoKVPN.app/Contents
-xcrun swiftc -O -o "$APP/MacOS/AutoKVPN" macos/Version.swift macos/IPC.swift macos/Recovery.swift macos/Validation.swift macos/Authentication.swift macos/Controller.swift macos/MenuApp.swift
+xcrun swiftc -O -o "$APP/MacOS/AutoKVPN" macos/Version.swift macos/IPC.swift macos/Recovery.swift macos/Validation.swift macos/Authentication.swift macos/Controller.swift macos/Notifications.swift macos/MenuApp.swift
 xcrun swiftc -O -o "$APP/MacOS/auto-kvpn" macos/Version.swift macos/IPC.swift macos/Client.swift
 xcrun swiftc -O -o build/helper/AutoKVPNHelper macos/IPC.swift macos/Recovery.swift macos/Validation.swift macos/SystemNetwork.swift macos/NetworkConfiguration.swift macos/Helper.swift macos/HelperMain.swift
 cp auth_worker.py kvpn_gateway.py kvpn_sms.py "$APP/Resources/"
 command -v python3 > "$APP/Resources/python-path"
 cp docs/usage.html "$APP/Resources/usage.html"
+cp macos/AppIcon.icns "$APP/Resources/AppIcon.icns"
 cat > "$APP/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -21,6 +30,9 @@ cat > "$APP/Info.plist" <<PLIST
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$(cat VERSION)</string>
 <key>CFBundleVersion</key><string>$(cat VERSION)</string>
+<key>AutoKVPNCommit</key><string>$commit</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>NSHumanReadableCopyright</key><string>MIT License</string>
 <key>LSUIElement</key><true/>
 <key>LSMinimumSystemVersion</key><string>$(sw_vers -productVersion | cut -d. -f1,2)</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -31,8 +43,8 @@ cp macos/Transport.sb build/helper/Transport.sb
 [[ -s build/helper/ca.pem ]]
 python3 scripts/bundle-runtime.py
 /usr/bin/sandbox-exec -D "ROOT=$PWD/build/helper" -f build/helper/Transport.sb "$PWD/build/helper/runtime/openconnect" --version > build/sandbox-runtime-version.txt 2>&1
-codesign --force --sign - "$APP/MacOS/auto-kvpn"
-codesign --force --sign - build/helper/AutoKVPNHelper
-codesign --force --sign - build/AutoKVPN.app
+codesign --force --sign "$identity" --identifier local.auto-kvpn.command "$APP/MacOS/auto-kvpn"
+codesign --force --sign "$identity" --identifier local.auto-kvpn.helper build/helper/AutoKVPNHelper
+codesign --force --sign "$identity" build/AutoKVPN.app
 AUTO_KVPN_TEST_BUILT_RUNTIME=1 python3 -m unittest discover -s tests -p test_runtime.py -v
 printf 'Built %s/build/AutoKVPN.app\n' "$PWD"

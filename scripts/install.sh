@@ -3,7 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $EUID != 0 ]] || { echo 'Run this installer as your normal Mac user.' >&2; exit 1; }
-[[ -x build/AutoKVPN.app/Contents/MacOS/AutoKVPN ]] || ./scripts/build.sh
+./scripts/create-signing-certificate.sh
+# Always build, so the installed app is the checked-out version signed with that identity.
+./scripts/build.sh
 if pgrep -x openconnect >/dev/null; then
     echo 'Disconnect the previous OpenConnect session before installing.' >&2
     exit 1

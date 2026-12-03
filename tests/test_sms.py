@@ -61,16 +61,23 @@ class SMSTests(unittest.TestCase):
         mark = self.reader.mark()
         self.add()
         self.add("KAIST 인증 654321")
-        with self.assertRaisesRegex(SMSError, "More than one"):
+        with self.assertRaises(SMSError) as caught:
             self.reader.fresh_code("KAIST-SENDER", mark)
+        self.assertEqual(caught.exception.reason, "ambiguous")
 
     def test_sender_is_found_only_when_unique(self):
         self.add("KVPN OTP number : [123456]")
         self.add("KAIST 인증번호는 654321 입니다.", sender=2)  # a general KAIST login, not KVPN
         self.assertEqual(self.reader.find_sender(), "KAIST-SENDER")
         self.add("KVPN OTP number : [654321]", sender=2)
-        with self.assertRaisesRegex(SMSError, "one KAIST VPN code sender"):
+        with self.assertRaisesRegex(SMSError, "more than one sender"):
             self.reader.find_sender()
+
+    def test_missing_sender_asks_for_one_manual_code(self):
+        with self.assertRaises(SMSError) as caught:
+            self.reader.find_sender()
+        self.assertEqual(caught.exception.reason, "no-sender")
+        self.assertIn("by hand once", str(caught.exception))
 
     def test_database_is_read_only(self):
         with closing(self.reader._connect()) as database:
@@ -79,20 +86,24 @@ class SMSTests(unittest.TestCase):
 
     def test_missing_database_is_not_created(self):
         missing = self.path.with_name("missing.db")
-        with self.assertRaises(SMSError):
+        with self.assertRaises(SMSError) as caught:
             SMSReader(missing).mark()
+        self.assertEqual(caught.exception.reason, "no-messages")
         self.assertFalse(missing.exists())
 
     def test_permission_problem_names_the_app(self):
         with patch("kvpn_sms.os.open", side_effect=PermissionError(1, "Operation not permitted")):
-            with self.assertRaisesRegex(SMSError, "Full Disk Access for Auto KVPN"):
+            with self.assertRaises(SMSError) as caught:
                 self.reader.mark()
+        self.assertEqual(caught.exception.reason, "permission")
+        self.assertIn("Turn on Auto KVPN in Full Disk Access", str(caught.exception))
 
     def test_schema_problem_is_not_reported_as_permission(self):
         self.database.execute("DROP TABLE message")
         self.database.commit()
-        with self.assertRaisesRegex(SMSError, "readable, but SQLite failed"):
+        with self.assertRaises(SMSError) as caught:
             self.reader.mark()
+        self.assertEqual(caught.exception.reason, "database")
 
 
 if __name__ == "__main__":
