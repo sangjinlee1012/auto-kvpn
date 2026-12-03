@@ -5,6 +5,7 @@
 - Fixed a connection that reported Connected but carried no traffic. The transport sandbox blocked the shell that `/bin/sh` hands off to on macOS, so the network hook never configured the tunnel address, routes or DNS.
 - Connected is now reported only after the tunnel is configured. A failed network hook is shown as action needed.
 - The packaged-runtime checks now start the real network hook inside the sandbox.
+- Reinstalling no longer fails with "Bootstrap failed: 5" while the previous helper is still closing.
 
 ## 0.2.0 — 2026-12-03 (installation candidate)
 

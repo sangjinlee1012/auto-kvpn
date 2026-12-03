@@ -33,6 +33,9 @@ if [[ -e /Applications/AutoKVPN.app ]]; then
     [[ $installed_id == local.auto-kvpn.app ]] || { echo 'An unrelated app occupies the installation path.' >&2; exit 1; }
 fi
 /bin/launchctl bootout system/local.auto-kvpn.helper 2>/dev/null || true
+# bootout returns before the old helper has exited (it allows itself three seconds to close the
+# tunnel). Bootstrapping while it is still loaded fails with "Input/output error".
+for _ in {1..40}; do /bin/launchctl print system/local.auto-kvpn.helper >/dev/null 2>&1 || break; sleep 0.5; done
 if [[ -e "$root" ]]; then /bin/mv "$root" "$stage/previous-helper"; fi
 if [[ -e /Applications/AutoKVPN.app ]]; then /bin/mv /Applications/AutoKVPN.app "$stage/previous-app"; fi
 /bin/mv "$stage/helper" "$root"
