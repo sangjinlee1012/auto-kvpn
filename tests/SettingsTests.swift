@@ -4,6 +4,18 @@ import Testing
 @testable import KVPNCore
 
 struct SettingsTests {
+    @Test func displayRefreshDefaultsAndPersistsWithoutChangingAccountSettings() {
+        let name = "AutoKVPN.DisplayTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let preferences = DisplayPreferences(defaults: defaults)
+        #expect(preferences.refreshInterval == .fiveSeconds)
+        preferences.refreshInterval = .tenSeconds
+        #expect(DisplayPreferences(defaults: defaults).refreshInterval == .tenSeconds)
+        defaults.set(-10, forKey: "statisticsRefreshSeconds")
+        #expect(DisplayPreferences(defaults: defaults).refreshInterval == .fiveSeconds)
+    }
+
     @Test func existingUnversionedSettingsKeepAccountIntentAndSignInLimit() throws {
         let data = Data(#"{"username":"example","realm":"KAIST Members","desired":true,"signIns":[10,20,30]}"#.utf8)
         let settings = try JSONDecoder().decode(AccountSettings.self, from: data)

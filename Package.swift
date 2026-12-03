@@ -8,8 +8,8 @@ let package = Package(
     products: [],
     targets: [
         .target(name: "KVPNCore", path: "macos", exclude: ["Transport.sb", "AppIcon.icns", "MenuApp.swift", "Client.swift", "HelperMain.swift", "SettingsWindow.swift"],
-                sources: ["IPC.swift", "Recovery.swift", "Validation.swift", "SystemNetwork.swift", "NetworkConfiguration.swift", "Helper.swift", "Authentication.swift", "PathCheck.swift", "Statistics.swift", "Controller.swift", "Notifications.swift", "Setup.swift", "Version.swift", "StatusCard.swift", "StatusMenu.swift"]),
-        .testTarget(name: "KVPNTests", dependencies: ["KVPNCore"], path: "tests", exclude: ["__pycache__", "support.py", "test_gateway.py", "test_sms.py", "test_runtime.py", "test_auth_worker.py", "test_install.py"], sources: ["NativeTests.swift", "ControllerTests.swift", "NotificationTests.swift", "PathTests.swift", "SetupTests.swift", "SettingsTests.swift", "KeychainTests.swift", "StatisticsTests.swift", "MenuTests.swift"])
+                sources: ["IPC.swift", "Recovery.swift", "Validation.swift", "SystemNetwork.swift", "NetworkConfiguration.swift", "Helper.swift", "Authentication.swift", "PathCheck.swift", "Statistics.swift", "Controller.swift", "Notifications.swift", "Setup.swift", "Version.swift", "StatusCard.swift", "StatusPopover.swift", "DisplayPreferences.swift", "ConnectionHistory.swift"]),
+        .testTarget(name: "KVPNTests", dependencies: ["KVPNCore"], path: "tests", exclude: ["__pycache__", "support.py", "test_gateway.py", "test_sms.py", "test_runtime.py", "test_auth_worker.py", "test_install.py"], sources: ["NativeTests.swift", "ControllerTests.swift", "NotificationTests.swift", "PathTests.swift", "SetupTests.swift", "SettingsTests.swift", "KeychainTests.swift", "StatisticsTests.swift", "PopoverTests.swift"])
     ],
     swiftLanguageModes: [.v5]
 )

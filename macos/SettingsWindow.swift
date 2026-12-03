@@ -1,19 +1,41 @@
-// The Settings window: the Setup checklist, the KAIST account and recent activity.
+// The Settings window: display preferences, the Setup checklist, the KAIST account and recent activity.
 import AppKit
 import SwiftUI
 import UserNotifications
 
 struct SettingsView: View {
     @ObservedObject var model: SetupModel
+    @ObservedObject var preferences: DisplayPreferences
 
     var body: some View {
         TabView(selection: $model.tab) {
+            GeneralView(preferences: preferences).tabItem { Label("General", systemImage: "gearshape") }.tag("general")
             SetupView(model: model).tabItem { Label("Setup", systemImage: "checklist") }.tag("setup")
             AccountView(model: model).tabItem { Label("Account", systemImage: "person.crop.circle") }.tag("account")
             ActivityView(model: model).tabItem { Label("Activity", systemImage: "clock") }.tag("activity")
         }
         .padding(20)
         .frame(width: 520, height: 420)
+    }
+}
+
+struct GeneralView: View {
+    @ObservedObject var preferences: DisplayPreferences
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("Statistics refresh")
+                Spacer()
+                Picker("Statistics refresh", selection: $preferences.refreshInterval) {
+                    ForEach(DisplayRefreshInterval.allCases) { interval in Text(interval.title).tag(interval) }
+                }.labelsHidden().frame(width: 180)
+            }
+            Text("While the status panel is open. Connection status and actions update immediately.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text("Network checks still run about once per minute. A faster display refresh does not send extra probes or sign-in requests.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 

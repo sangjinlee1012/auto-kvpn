@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.3 — 2026-12-04 (installation candidate)
+
+- Replaced the frozen custom menu with a live native popover. Connection changes and recovery actions appear immediately, including transitions after automatic SMS verification. Removed Update Info.
+- Statistics refresh every five seconds while the panel is visible. Settings → General offers 2, 5, 10 or 30 seconds. Closing stops the display timer. Network probes and authentication keep their independent timing.
+- Grouped actions with the connection message and separated History, Performance and Connection Details. Entire disclosure headings are clickable and retain expansion through updates.
+- Click or drag on history to inspect an exact time and observed state. The selected time remains fixed during automatic updates. Unknown spans remain unknown.
+- Paused automatic GitHub Actions triggers until 1.0.0 preparation. Development uses focused local tests and builds while the interface settles.
+
 ## 0.3.2 — 2026-12-04 (installation candidate)
 
 - Fixed blank menu content by keeping one native hosting view and preparing it before tracking. The menu is a timestamped snapshot with in-place Update Info, scrolling details and reopening at the top. The shield continues updating independently.

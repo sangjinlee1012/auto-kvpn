@@ -1,0 +1,164 @@
+// A live menu-bar popover with a persistent SwiftUI view and visible-only statistics refresh.
+import AppKit
+import Combine
+import SwiftUI
+
+enum StatusCommand: Equatable {
+    case fix(Fix)
+    case enterCode
+    case setup
+    case retry
+    case connect
+    case disconnect
+    case settings
+    case help
+    case about
+    case quit
+    case compareRoutes
+}
+
+private final class StatusPopoverModel: ObservableObject {
+    @Published var snapshot: StatusSnapshot
+    @Published var height: CGFloat = 640
+    @Published var period = HistoryPeriod.hour
+    @Published var opening = 0
+
+    init(_ snapshot: StatusSnapshot) { self.snapshot = snapshot }
+}
+
+private struct StatusPopoverView: View {
+    @ObservedObject var model: StatusPopoverModel
+    @ObservedObject var preferences: DisplayPreferences
+    let perform: (StatusCommand, StatusSnapshot) -> Void
+
+    var body: some View {
+        let shown = model.snapshot
+        VStack(spacing: 0) {
+            ScrollViewReader { scroll in
+                ScrollView {
+                    StatusCard(snapshot: shown, period: $model.period,
+                               perform: { perform($0, shown) }).id("status-top")
+                }
+                .onReceive(model.$opening.dropFirst()) { _ in scroll.scrollTo("status-top", anchor: .top) }
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("Updated \(ReadingFormat.time(shown.capturedAt, relativeTo: shown.capturedAt, seconds: true))")
+                    Spacer()
+                    Text("Statistics every \(preferences.refreshInterval.rawValue) s")
+                }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                HStack(spacing: 16) {
+                    Button("Settings…") { perform(.settings, shown) }.keyboardShortcut(",")
+                    Button("Help") { perform(.help, shown) }
+                    Spacer()
+                    Menu {
+                        Button("About Auto KVPN") { perform(.about, shown) }
+                        Divider()
+                        Button("Quit and Disconnect") { perform(.quit, shown) }.keyboardShortcut("q")
+                    } label: { Image(systemName: "ellipsis") }
+                    .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("More actions")
+                }.buttonStyle(.borderless)
+            }.padding(16)
+        }
+        .frame(width: 420, height: model.height)
+        .transaction { $0.animation = nil }
+    }
+}
+
+final class StatusPopover: NSObject, NSPopoverDelegate {
+    let popover = NSPopover()
+    private let readSnapshot: () -> StatusSnapshot
+    private let prepare: () -> Void
+    private let perform: (StatusCommand) -> Void
+    private let staleAction: () -> Void
+    private let preferences: DisplayPreferences
+    private let model: StatusPopoverModel
+    private var timer: Timer?
+    private var preferenceChange: AnyCancellable?
+    private(set) var isOpen = false
+
+    var snapshot: StatusSnapshot { model.snapshot }
+    var refreshTimerInterval: TimeInterval? { timer?.timeInterval }
+
+    init(preferences: DisplayPreferences, readSnapshot: @escaping () -> StatusSnapshot,
+         perform: @escaping (StatusCommand) -> Void, staleAction: @escaping () -> Void,
+         prepare: @escaping () -> Void = {}) {
+        self.preferences = preferences
+        self.readSnapshot = readSnapshot
+        self.prepare = prepare
+        self.perform = perform
+        self.staleAction = staleAction
+        model = StatusPopoverModel(readSnapshot())
+        super.init()
+        popover.behavior = .transient
+        popover.animates = false
+        popover.delegate = self
+        popover.contentViewController = NSHostingController(rootView: StatusPopoverView(model: model, preferences: preferences) { [weak self] command, snapshot in
+            self?.activate(command, from: snapshot)
+        })
+        preferenceChange = preferences.$refreshInterval.dropFirst().sink { [weak self] interval in
+            self?.scheduleRefresh(interval)
+        }
+    }
+
+    deinit { timer?.invalidate() }
+
+    func toggle(from button: NSView) {
+        if popover.isShown { popover.performClose(nil); return }
+        let available = (button.window?.screen?.visibleFrame.height ?? 800) - 70
+        model.height = min(640, max(300, available))
+        popover.contentSize = NSSize(width: 420, height: model.height)
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
+    func popoverWillShow(_ notification: Notification) {
+        isOpen = true
+        prepare()
+        update()
+        model.opening += 1
+        scheduleRefresh(preferences.refreshInterval)
+    }
+
+    func popoverWillClose(_ notification: Notification) {
+        isOpen = false
+        timer?.invalidate()
+        timer = nil
+    }
+
+    /// Push connection changes immediately. Timer ticks only copy readings, never request network work.
+    func update() {
+        guard isOpen else { return }
+        model.snapshot = readSnapshot()
+    }
+
+    private func scheduleRefresh(_ interval: DisplayRefreshInterval) {
+        timer?.invalidate()
+        timer = nil
+        guard isOpen else { return }
+        timer = Controller.scheduleTimer(interval: TimeInterval(interval.rawValue), repeats: true) { [weak self] _ in self?.update() }
+        timer?.tolerance = 0.2
+    }
+
+    /// A click retains its meaning if a background transition replaces its account or connection.
+    func activate(_ command: StatusCommand, from shown: StatusSnapshot) {
+        let current = readSnapshot()
+        let sameContext = shown.actionGeneration == current.actionGeneration
+        let allowed: Bool
+        switch command {
+        case .fix(let fix): allowed = sameContext && shown.finding == current.finding && current.finding?.fix == fix
+        case .enterCode: allowed = sameContext && current.awaitingCode
+        case .retry: allowed = sameContext && current.requested && [.waiting, .actionRequired].contains(current.connection)
+        default: allowed = true
+        }
+        guard allowed else { update(); staleAction(); return }
+        switch command {
+        case .settings, .setup, .enterCode, .help, .about, .quit: popover.performClose(nil)
+        case .fix(let fix) where fix != .replaceSession: popover.performClose(nil)
+        default: break
+        }
+        perform(command)
+        update()
+    }
+}

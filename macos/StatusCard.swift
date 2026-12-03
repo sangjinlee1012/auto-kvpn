@@ -1,7 +1,7 @@
-// A timestamped view of connection health, recent checks and session history.
+// Live connection presentation with separate status, history, performance and technical details.
 import SwiftUI
 
-/// A single read of the controller. Refresh and route comparison are explicit menu actions.
+/// A coherent read of the controller for one display update. Route comparison remains explicit.
 struct StatusSnapshot {
     var connection = Connection.off
     var message = "Disconnected."
@@ -75,71 +75,19 @@ extension Connection {
 struct StatusCard: View {
     let snapshot: StatusSnapshot
     @Binding var period: HistoryPeriod
-    let compare: () -> Void
+    let perform: (StatusCommand) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: snapshot.connection.symbol).foregroundStyle(snapshot.connection.tint)
-                Text(snapshot.connection.title)
-            }.font(.headline)
-            VStack(alignment: .leading, spacing: 4) {
-                if snapshot.connection == .connected {
-                    if let expiry = snapshot.renewsAt {
-                        Text(expiry > snapshot.capturedAt
-                             ? "Renews in \(ReadingFormat.duration(expiry.timeIntervalSince(snapshot.capturedAt))) · at \(time(expiry))"
-                             : "Renewal is due. The next controller check will handle it.")
-                            .font(.callout)
-                    }
-                    Text(snapshot.routes == "full" ? "All IPv4 internet traffic uses KVPN."
-                         : snapshot.routes == "split" ? "KVPN carries KAIST traffic only." : "Routing information is unavailable.")
-                        .font(.caption).foregroundStyle(.secondary)
-                } else {
-                    Text(snapshot.message).font(.callout).fixedSize(horizontal: false, vertical: true)
-                    if !snapshot.links.isEmpty { PathChain(links: snapshot.links) }
-                }
-                if let setup = snapshot.setup {
-                    Label(setup + " Choose Finish Setup.", systemImage: "exclamationmark.circle.fill")
-                        .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-                }
-                if snapshot.connection == .connected, let since = snapshot.statistics.connectedSince {
-                    Text("Connected for \(ReadingFormat.duration(snapshot.capturedAt.timeIntervalSince(since))).")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                if let start = snapshot.sessionStartedAt, let end = snapshot.renewsAt, end > start, snapshot.connection == .connected {
-                    ProgressView(value: min(1, max(0, snapshot.capturedAt.timeIntervalSince(start) / end.timeIntervalSince(start))))
-                        .accessibilityLabel("Current session elapsed")
-                }
-            }
+        VStack(alignment: .leading, spacing: 0) {
+            connectionSection.padding(.bottom, 20)
             if snapshot.requested || snapshot.statistics.firstConnectedAt != nil {
                 Divider()
-                Picker("History period", selection: $period) {
-                    ForEach(HistoryPeriod.allCases) { value in Text(value.rawValue).tag(value) }
-                }.pickerStyle(.segmented)
-                ConnectionTimeline(statistics: snapshot.statistics, at: snapshot.capturedAt, period: period)
-                VStack(alignment: .leading, spacing: 4) {
-                    let recoveries = snapshot.statistics.recoveries(in: period, at: snapshot.capturedAt)
-                    let assisted = recoveries.filter(\.neededAttention).count
-                    Text("Monitoring since \(time(snapshot.statistics.monitoringSince)) · gaps have no data")
-                        .font(.caption).foregroundStyle(.secondary)
-                    HStack(alignment: .top) {
-                        metric("Automatic recoveries", recoveries.count - assisted)
-                        Spacer()
-                        metric("Session renewals", snapshot.statistics.renewalCount(in: period, at: snapshot.capturedAt))
-                    }
-                    if let recovery = recoveries.last {
-                        Text("Last recovery: \(ReadingFormat.duration(recovery.seconds)) · \(recovery.neededAttention ? "required action" : "automatic") at \(time(recovery.completedAt))")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    if assisted > 0 {
-                        Text(assisted == 1 ? "1 recovery required action." : "\(assisted) recoveries required action.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
+                historySection.padding(.vertical, 20)
             }
-            DisclosureGroup("Performance") {
-                VStack(alignment: .leading, spacing: 10) {
-                    RouteComparisonReading(snapshot: snapshot, period: period, compare: compare)
+            Divider()
+            StatusDisclosure(title: "Performance") {
+                VStack(alignment: .leading, spacing: 16) {
+                    RouteComparisonReading(snapshot: snapshot, period: period, compare: { perform(.compareRoutes) })
                     Divider()
                     ProbeReading(title: "VPN check", scope: "KAIST DNS through KVPN",
                                  summary: ProbeSummary(snapshot.statistics.kaist, at: snapshot.capturedAt, period: period))
@@ -149,10 +97,11 @@ struct StatusCard: View {
                         .font(.caption).foregroundStyle(.secondary)
                     Text("Different checks. Their difference is not VPN slowdown. See Help for interpretation.")
                         .font(.caption).foregroundStyle(.secondary)
-                }.padding(.top, 8)
-            }.font(.callout)
-            DisclosureGroup("Connection Details") {
-                VStack(alignment: .leading, spacing: 8) {
+                }
+            }.padding(.vertical, 16)
+            Divider()
+            StatusDisclosure(title: "Connection Details") {
+                VStack(alignment: .leading, spacing: 10) {
                     detail("Network", snapshot.network ?? "Not checked")
                     detail("VPN address", snapshot.address ?? "Unavailable")
                     detail("First connection observed", snapshot.statistics.firstConnectedAt.map(time) ?? "None yet")
@@ -167,18 +116,99 @@ struct StatusCard: View {
                     }
                     Text("Recovery times exclude sleep. History is observed app state, not continuous SSH availability.")
                         .font(.caption).foregroundStyle(.secondary)
-                }.padding(.top, 8)
-            }.font(.callout)
+                }
+            }.padding(.top, 16)
         }
-        .padding(14)
+        .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private var connectionSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(snapshot.connection.title, systemImage: snapshot.connection.symbol)
+                .font(.title3.weight(.semibold)).foregroundStyle(snapshot.connection.tint)
+            VStack(alignment: .leading, spacing: 6) {
+                if snapshot.connection == .connected {
+                    if let expiry = snapshot.renewsAt {
+                        Text(expiry > snapshot.capturedAt
+                             ? "Renews in \(ReadingFormat.duration(expiry.timeIntervalSince(snapshot.capturedAt))) · at \(time(expiry))"
+                             : "Renewal is due. The next controller check will handle it.")
+                            .font(.callout)
+                    }
+                    Text(snapshot.routes == "full" ? "All IPv4 internet traffic uses KVPN."
+                         : snapshot.routes == "split" ? "KVPN carries KAIST traffic only." : "Routing information is unavailable.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    if let since = snapshot.statistics.connectedSince {
+                        Text("Connected for \(ReadingFormat.duration(snapshot.capturedAt.timeIntervalSince(since))).")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let start = snapshot.sessionStartedAt, let end = snapshot.renewsAt, end > start {
+                        ProgressView(value: min(1, max(0, snapshot.capturedAt.timeIntervalSince(start) / end.timeIntervalSince(start))))
+                            .accessibilityLabel("Current session elapsed")
+                    }
+                } else {
+                    Text(snapshot.message).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    if !snapshot.links.isEmpty { PathChain(links: snapshot.links) }
+                }
+                if let setup = snapshot.setup {
+                    Label(setup, systemImage: "exclamationmark.circle.fill")
+                        .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            connectionActions
+        }
+    }
+
+    private var connectionActions: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let fix = snapshot.finding?.fix {
+                Button(fix.title) { perform(.fix(fix)) }.buttonStyle(.borderedProminent)
+            }
+            if snapshot.awaitingCode && snapshot.finding?.fix != .enterCode {
+                Button(Fix.enterCode.title) { perform(.enterCode) }
+            }
+            if snapshot.setup != nil { Button("Finish Setup…") { perform(.setup) } }
+            HStack(spacing: 12) {
+                if snapshot.requested && [.waiting, .actionRequired].contains(snapshot.connection) {
+                    Button("Retry Now") { perform(.retry) }
+                }
+                if snapshot.needsDisconnect { Button("Disconnect") { perform(.disconnect) } }
+                else { Button("Connect") { perform(.connect) }.buttonStyle(.borderedProminent) }
+            }
+        }.controlSize(.regular)
+    }
+
+    private var historySection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("History").font(.headline)
+            Picker("History period", selection: $period) {
+                ForEach(HistoryPeriod.allCases) { value in Text(value.rawValue).tag(value) }
+            }.pickerStyle(.segmented).labelsHidden()
+            ConnectionTimeline(statistics: snapshot.statistics, at: snapshot.capturedAt, period: period)
+            let recoveries = snapshot.statistics.recoveries(in: period, at: snapshot.capturedAt)
+            let assisted = recoveries.filter(\.neededAttention).count
+            HStack(alignment: .top, spacing: 20) {
+                metric("Automatic recoveries", recoveries.count - assisted)
+                metric("Session renewals", snapshot.statistics.renewalCount(in: period, at: snapshot.capturedAt))
+            }.padding(.top, 4)
+            if let recovery = recoveries.last {
+                Text("Last recovery: \(ReadingFormat.duration(recovery.seconds)) · \(recovery.neededAttention ? "required action" : "automatic") at \(time(recovery.completedAt))")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if assisted > 0 {
+                Text(assisted == 1 ? "1 recovery required action." : "\(assisted) recoveries required action.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Text("Monitoring since \(time(snapshot.statistics.monitoringSince)) · gaps have no data")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
     private func metric(_ name: String, _ value: Int) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(String(value)).font(.title2.monospacedDigit())
             Text(name).font(.caption).foregroundStyle(.secondary)
-        }
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func time(_ date: Date) -> String { ReadingFormat.time(date, relativeTo: snapshot.capturedAt) }
@@ -189,6 +219,28 @@ struct StatusCard: View {
             Spacer(minLength: 8)
             Text(value).multilineTextAlignment(.trailing).textSelection(.enabled)
         }.font(.caption)
+    }
+}
+
+/// The complete heading is a button, not just the small chevron. Expansion survives live updates.
+private struct StatusDisclosure<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Button { expanded.toggle() } label: {
+                HStack(spacing: 8) {
+                    Text(title).font(.headline)
+                    Spacer()
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption.weight(.semibold))
+                }.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            if expanded { content() }
+        }
     }
 }
 
@@ -233,66 +285,6 @@ struct PathChain: View {
         let shown = PathLink.allCases.prefix { links[$0] == true } + PathLink.allCases.filter { links[$0] == false }.prefix(1)
         Text(shown.map { (links[$0] == true ? "✓ " : "✕ ") + $0.title }.joined(separator: " › "))
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// Recent observed states, not measured continuous uptime. Blank spans have no retained observation.
-struct ConnectionTimeline: View {
-    let statistics: Statistics
-    let at: Date
-    let period: HistoryPeriod
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Connection history").font(.callout).fontWeight(.medium)
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 3).stroke(Color.secondary.opacity(0.3))
-                    ForEach(Array(statistics.intervals(at: at, period: period).enumerated()), id: \.offset) { _, interval in
-                        Rectangle().fill(color(interval.state))
-                            .frame(width: max(1, geometry.size.width * interval.end.timeIntervalSince(interval.start) / period.seconds))
-                            .offset(x: geometry.size.width * interval.start.timeIntervalSince(at.addingTimeInterval(-period.seconds)) / period.seconds)
-                            .accessibilityLabel("\(label(interval.state)) from \(ReadingFormat.time(interval.start, relativeTo: at)) to \(ReadingFormat.time(interval.end, relativeTo: at))")
-                    }
-                }.clipShape(RoundedRectangle(cornerRadius: 3))
-            }.frame(height: 16)
-            HStack {
-                Text(ReadingFormat.time(at.addingTimeInterval(-period.seconds), relativeTo: at))
-                Spacer()
-                Text(ReadingFormat.time(at, relativeTo: at))
-            }.font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                legend(.connected)
-                legend(.recovering)
-                legend(.needsAttention)
-                legend(.inactive)
-            }
-        }
-    }
-
-    private func legend(_ state: ObservedState) -> some View {
-        HStack(spacing: 3) {
-            Circle().fill(color(state)).frame(width: 5, height: 5)
-            Text(label(state)).font(.caption2)
-        }
-    }
-
-    private func color(_ state: ObservedState) -> Color {
-        switch state {
-        case .connected: return .green
-        case .recovering: return .orange
-        case .needsAttention: return .red
-        case .inactive: return .secondary.opacity(0.5)
-        }
-    }
-
-    private func label(_ state: ObservedState) -> String {
-        switch state {
-        case .connected: return "Connected"
-        case .recovering: return "Recovering"
-        case .needsAttention: return "Awaiting action"
-        case .inactive: return "Off/asleep"
-        }
     }
 }
 

@@ -19,7 +19,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     private var instanceLock: Int32 = -1
     private var settingsWindow: NSWindow?
     private var setup: SetupModel!
-    private var statusMenu: StatusMenu!
+    private var statusPopover: StatusPopover!
+    private let displayPreferences = DisplayPreferences()
     private var administratorError = "The administrator operation could not be completed."
 
     static let loginItem = "local.auto-kvpn.app"
@@ -45,18 +46,19 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             setup.checked = { [weak self] in self?.setupChecked() }
             notifier = Notifier(delegate: self)
             item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-            statusMenu = StatusMenu(readSnapshot: { [unowned self] in
+            statusPopover = StatusPopover(preferences: displayPreferences, readSnapshot: { [unowned self] in
                 var snapshot = StatusSnapshot(controller)
                 snapshot.setup = setup.missing
                 return snapshot
             }, perform: { [weak self] command in self?.performMenuCommand(command) }, staleAction: { [weak self] in
-                DispatchQueue.main.async { self?.show("The connection changed after this snapshot. Update the menu and choose the current action.") }
-            }, prepareSnapshot: { [weak self] in
+                DispatchQueue.main.async { self?.show("The connection changed. Choose the current action.") }
+            }, prepare: { [weak self] in
                 guard let self else { return }
                 controller.refresh()
                 if Date().timeIntervalSince(setup.checkedAt) > 30 { setup.refresh() }
             })
-            item.menu = statusMenu.menu
+            item.button?.target = self
+            item.button?.action = #selector(toggleStatus)
             controller.changed = { [weak self] in
                 self?.update()
                 self?.finishQuitIfPossible()
@@ -112,6 +114,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
 
     private func update() {
         guard item != nil else { return }
+        statusPopover?.update()
         let state = controller.connection
         item.button?.image = NSImage(systemSymbolName: state.symbol, accessibilityDescription: "Auto KVPN: \(state.title)")
         item.button?.image?.isTemplate = true
@@ -125,7 +128,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
 
     // MARK: Fixes
 
-    private func performMenuCommand(_ command: MenuCommand) {
+    @objc private func toggleStatus() {
+        guard let button = item.button else { return }
+        statusPopover.toggle(from: button)
+    }
+
+    private func performMenuCommand(_ command: StatusCommand) {
         switch command {
         case .fix(let fix): perform(fix)
         case .enterCode: enterCode()
@@ -137,7 +145,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         case .help: help()
         case .about: about()
         case .quit: quit()
-        case .compareRoutes: controller.compareRoutes { [weak self] in self?.statusMenu.updateInfo() }
+        case .compareRoutes: controller.compareRoutes { [weak self] in self?.statusPopover.update() }
         }
     }
 
@@ -231,7 +239,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         if let tab { setup.tab = tab }
         setup.refresh()
         if settingsWindow == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: setup)))
+            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: setup, preferences: displayPreferences)))
             window.title = "Auto KVPN Settings"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false

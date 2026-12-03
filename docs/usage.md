@@ -13,7 +13,7 @@ Open **Settings → Setup** from the shield menu. The checklist says what is mis
 
 Choose **Connect**. Automatic reading also requires identifying KAIST's sender from a recent KVPN code text. If none arrived in the last 30 days, or the sender cannot be identified safely, use **Enter Verification Code…** for that attempt. Later codes can be automatic once the sender is recognizable. The app reads only fresh matching messages for the pending attempt.
 
-## Reading the menu
+## Reading the status panel
 
 | Shield | State | Meaning |
 | --- | --- | --- |
@@ -25,15 +25,17 @@ Choose **Connect**. Automatic reading also requires identifying KAIST's sender f
 
 The path lists the links that work and the first known failure: **Network › Internet › KVPN server › Sign-in › Tunnel › KAIST**. The first action may be **Open Network Sign-in Page**, **Open Network Settings…**, **Open Full Disk Access Settings…** or **Enter Verification Code…**. **Retry Now** rechecks the path. It does not bypass the fresh-sign-in limit.
 
-**Replace Other Session** ends a session KAIST reports for this account, which may be on another device. Choose it only if you intend to disconnect that session. Permission applies to one fresh attempt, stays within the sign-in limit, and is cancelled by Disconnect, account changes, sleep or a network change. A saved expiry time never establishes session ownership. The command interface and notification clicks do not authorize replacement.
+**Replace Other Session** ends a session KAIST reports for this account, which may be on another device. Choose it only if you intend to disconnect that session. Permission applies to one fresh attempt, stays within the sign-in limit, and is cancelled by Disconnect, account changes, sleep or a network change. A saved expiry time never establishes session ownership. The command interface and notification clicks do not authorize replacement. This conflict is checked after SMS verification, so reaching it means that code was already accepted. Another SMS will not remove the conflict without replacement consent.
 
-The menu is a timestamped snapshot. Opening it refreshes the information and returns to the top. **Update Info** copies the latest collected readings without closing the menu or starting extra network checks. Expanding details and changing the history period leave the snapshot time unchanged. Connection management and the shield continue updating independently.
+Click the shield to open the live status panel. Connection changes and their actions appear immediately while it is open. Statistics, elapsed times and the history axis refresh every five seconds by default. Choose **Settings → General → Statistics refresh** for 2, 5, 10 or 30 seconds. The timer stops when the panel closes. This controls display refresh only, not network-check or authentication frequency. Each probe retains its actual measurement time.
 
-The top shows the current state, routing mode, connection duration and time until renewal. The progress bar shows how much of the current session has elapsed. **Settings → Activity** lists recent state changes. **About Auto KVPN** identifies the installed version and source commit.
+The action for a connection problem appears beside its explanation. Click anywhere on the **Performance** or **Connection Details** heading to expand it. These sections keep their expansion state through updates. Opening the panel returns to the top. **Help**, **Settings** and the **More actions** menu stay at the bottom.
+
+The top shows the current state, routing mode, connection duration and time until renewal. The progress bar shows how much of the current session has elapsed. **Settings → Activity** lists recent state changes. **More actions → About Auto KVPN** identifies the installed version and source commit.
 
 ### Connection history
 
-Choose **15 min**, **1 h**, **6 h** or **24 h**. The timeline, recovery counts, renewal count and performance summaries all use that period ending at the snapshot time. The selection lasts until the app restarts.
+Choose **15 min**, **1 h**, **6 h** or **24 h**. The timeline, recovery counts, renewal count and performance summaries all use that period ending at the latest display update. The period selection lasts until the app restarts. Click or drag on the history bar to see the exact time and observed state. A selected time stays fixed while the axis advances. Unknown spans say **No observation**. Changing the period clears the selected point. VoiceOver can adjust the bar to inspect times.
 
 | Reading | Meaning |
 | --- | --- |
@@ -57,7 +59,7 @@ History summaries cover at most 24 hours. Their bounded observations are held in
 - **Extra delay via KVPN:** choose **Compare Routes** for two concurrent DNS requests to the same KAIST DNS server, one bound to the tunnel and one to the physical interface. A result such as **20 ms more through KVPN** means that request took 20 ms longer via the VPN. A faster VPN path is shown as **less through KVPN**. Both paths must answer. If direct access is blocked, the comparison is unavailable.
 - **VPN check / Network check:** routine observations of KAIST DNS through the tunnel and Apple's connectivity service outside the tunnel. They test different destinations and protocols. Subtracting them would not measure VPN slowdown.
 
-Compare Routes refreshes the snapshot when it starts and when the bounded check finishes. It does not disconnect the VPN, sign in, change routes or run a download test. One comparison can be in flight. Results from a changed connection are discarded. The direct request deliberately travels outside KVPN, including when the gateway supplies full routing.
+Compare Routes updates its result automatically when the bounded check finishes. It does not disconnect the VPN, sign in, change routes or run a download test. One comparison can be in flight. Results from a changed connection are discarded. The direct request deliberately travels outside KVPN, including when the gateway supplies full routing.
 
 The paired result measures the difference between two routes to one DNS service. It includes network and server variation. It cannot isolate encryption overhead, predict every SSH host, or measure download-speed loss. Repeat it when useful and look at **Typical**, the median after at least three successful pairs in the selected period. A single pair is only one observation. A long selected period can include different networks or DNS servers, so use a shorter period when comparing the current location.
 
@@ -142,4 +144,4 @@ When reporting a problem, include the app/helper/runtime versions, macOS version
 - The app starts after login. It cannot renew while the Mac is asleep or logged out, without internet, or when authentication requires user action.
 - Automatic SMS depends on iPhone forwarding, macOS permissions and recognizing the sender. KAIST can change its sign-in pages and break this unofficial client.
 - The copied OpenConnect `nc` protocol is experimental. The transport uses deprecated macOS `sandbox-exec`. Future OS compatibility is not guaranteed.
-- Version 0.3.2 is a candidate. Offline checks do not establish real ten-hour renewal or every physical network transition.
+- Version 0.3.3 is a candidate. Offline checks do not establish real ten-hour renewal or every physical network transition.

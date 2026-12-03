@@ -107,8 +107,8 @@ def main():
               "estimated": session.max_session_seconds is None})
     except ExistingSessionError as error:
         message = str(error) if replace else (
-            "Another session of your KAIST account is active, on another device or left open by an earlier "
-            "connection. KAIST allows one. Choose Replace Other Session to end it and connect here.")
+            "KAIST reports another active session. Choose Replace Other Session to connect here. "
+            "This disconnects that session, which may be on another device.")
         emit({"event": "error", "kind": "session", "message": message})
     except CodeTimeout as error:
         emit({"event": "error", "kind": "code", "reason": error.reason, "message": str(error)})

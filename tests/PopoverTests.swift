@@ -1,0 +1,88 @@
+// Live popover ownership, visible-only refresh and action semantics. Fixtures never start a VPN or read personal settings.
+import AppKit
+import Testing
+@testable import KVPNCore
+
+@MainActor @Suite(.serialized)
+struct PopoverTests {
+    private func preferences() -> DisplayPreferences {
+        DisplayPreferences(defaults: UserDefaults(suiteName: "AutoKVPN.PopoverTests")!)
+    }
+
+    @Test func liveUpdatesKeepTheHostAndOnlyRefreshWhileVisible() throws {
+        _ = NSApplication.shared
+        let preferences = preferences()
+        preferences.refreshInterval = .twoSeconds
+        defer { UserDefaults.standard.removePersistentDomain(forName: "AutoKVPN.PopoverTests") }
+        var current = StatusSnapshot()
+        current.connection = .connecting
+        let panel = StatusPopover(preferences: preferences, readSnapshot: { current }, perform: { _ in }, staleAction: {})
+        let view = try #require(panel.popover.contentViewController?.view)
+        #expect(panel.refreshTimerInterval == nil)
+        panel.popoverWillShow(Notification(name: NSPopover.willShowNotification))
+        #expect(panel.refreshTimerInterval == 2)
+        current.connection = .actionRequired
+        current.message = "The code was accepted. Another session is active."
+        panel.update()
+        #expect(panel.snapshot.connection == .actionRequired)
+        #expect(panel.popover.contentViewController?.view === view)
+        // A timed reading update needs no connection event or manual refresh.
+        current.capturedAt = current.capturedAt.addingTimeInterval(10)
+        let end = Date().addingTimeInterval(2.5)
+        while panel.snapshot.capturedAt != current.capturedAt && Date() < end {
+            _ = RunLoop.main.run(mode: .default, before: end)
+        }
+        #expect(panel.snapshot.capturedAt == current.capturedAt)
+        preferences.refreshInterval = .thirtySeconds
+        #expect(panel.refreshTimerInterval == 30)
+        panel.popoverWillClose(Notification(name: NSPopover.willCloseNotification))
+        #expect(panel.refreshTimerInterval == nil)
+        current.connection = .connected
+        panel.update()
+        #expect(panel.snapshot.connection == .actionRequired)
+        panel.popoverWillShow(Notification(name: NSPopover.willShowNotification))
+        #expect(panel.snapshot.connection == .connected)
+        panel.popoverWillClose(Notification(name: NSPopover.willCloseNotification))
+    }
+
+    @Test func aDisplayedDisconnectNeverTurnsIntoConnect() {
+        _ = NSApplication.shared
+        var current = StatusSnapshot()
+        current.needsDisconnect = true
+        var commands: [StatusCommand] = []
+        let panel = StatusPopover(preferences: preferences(), readSnapshot: { current }, perform: { commands.append($0) }, staleAction: {})
+        let shown = panel.snapshot
+        current.needsDisconnect = false
+        panel.activate(.disconnect, from: shown)
+        #expect(commands == [.disconnect])
+    }
+
+    @Test func aRecoveryActionCannotActOnAReplacementContext() {
+        _ = NSApplication.shared
+        var current = StatusSnapshot()
+        current.finding = Finding(link: .signIn, sentence: "Other session", fix: .replaceSession)
+        var commands: [StatusCommand] = []
+        var stale = false
+        let panel = StatusPopover(preferences: preferences(), readSnapshot: { current }, perform: { commands.append($0) }, staleAction: { stale = true })
+        let shown = panel.snapshot
+        current.actionGeneration += 1
+        panel.activate(.fix(.replaceSession), from: shown)
+        #expect(commands.isEmpty)
+        #expect(stale)
+    }
+
+    @Test func controllerDeadlinesRunDuringMenuTrackingAndCanBeCancelled() {
+        _ = NSApplication.shared
+        var fired = false
+        let timer = Controller.scheduleTimer(interval: 0.01, repeats: false) { _ in fired = true }
+        let deadline = Date().addingTimeInterval(0.5)
+        while !fired && Date() < deadline { _ = RunLoop.main.run(mode: .eventTracking, before: deadline) }
+        timer.invalidate()
+        #expect(fired)
+        var cancelledFired = false
+        let cancelled = Controller.scheduleTimer(interval: 0.01, repeats: false) { _ in cancelledFired = true }
+        cancelled.invalidate()
+        _ = RunLoop.main.run(mode: .eventTracking, before: Date().addingTimeInterval(0.03))
+        #expect(!cancelledFired)
+    }
+}

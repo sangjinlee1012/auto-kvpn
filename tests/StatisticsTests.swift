@@ -5,6 +5,22 @@ import Testing
 
 struct StatisticsTests {
     let time = Date(timeIntervalSince1970: 1_700_000_000)
+    @Test func historyInspectionMapsThePointerAndPreservesUnknownSpans() {
+        var stats = Statistics(startedAt: time)
+        stats.update(connected: true, requested: true, awake: true, at: time)
+        stats.update(connected: false, requested: true, awake: true, needsAttention: true, at: time.addingTimeInterval(60))
+        let end = time.addingTimeInterval(120)
+        #expect(HistoryPoint.time(at: 0.5, endingAt: end, period: .hour) == end.addingTimeInterval(-1800))
+        #expect(HistoryPoint.time(at: -1, endingAt: end, period: .hour) == end.addingTimeInterval(-3600))
+        #expect(HistoryPoint.time(at: 2, endingAt: end, period: .hour) == end)
+        #expect(HistoryPoint(time: time.addingTimeInterval(-1), statistics: stats, at: end, period: .hour).state == nil)
+        #expect(HistoryPoint(time: time.addingTimeInterval(30), statistics: stats, at: end, period: .hour).state == .connected)
+        let selected = time.addingTimeInterval(60)
+        #expect(HistoryPoint(time: selected, statistics: stats, at: end, period: .hour).state == .needsAttention)
+        #expect(HistoryPoint(time: selected, statistics: stats, at: end.addingTimeInterval(5), period: .hour).time == selected)
+        #expect(HistoryPoint(time: end, statistics: stats, at: end, period: .hour).state == .needsAttention)
+    }
+
     @Test func aLostTunnelThatComesBackIsOneInterruptionAndSleepIsNotAGap() {
         var statistics = Statistics()
         statistics.update(connected: false, requested: true, awake: true, at: time)
