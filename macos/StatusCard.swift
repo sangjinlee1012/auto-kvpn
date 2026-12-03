@@ -183,7 +183,6 @@ struct StatusCard: View {
         VStack(alignment: .leading, spacing: 10) {
             if let fix = snapshot.finding?.fix {
                 Button(fix.title) { perform(.fix(fix)) }.buttonStyle(.borderedProminent)
-                    .disabled(fix == .replaceSession && (snapshot.confirmationExpiresAt ?? .distantPast) <= snapshot.capturedAt)
             }
             if snapshot.awaitingCode && snapshot.finding?.fix != .enterCode {
                 Button(Fix.enterCode.title) { perform(.enterCode) }

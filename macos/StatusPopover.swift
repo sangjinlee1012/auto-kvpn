@@ -162,7 +162,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         guard allowed else { update(); staleAction(); return }
         switch command {
         case .settings, .setup, .enterCode, .help, .about, .quit, .activity: popover.performClose(nil)
-        case .fix(let fix) where fix != .replaceSession: popover.performClose(nil)
+        case .fix(let fix) where fix != .replaceSession && fix != .restartReplacement: popover.performClose(nil)
         default: break
         }
         perform(command)

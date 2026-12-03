@@ -10,7 +10,6 @@ from kvpn_gateway import Account, ExistingSessionError, GatewayError, REALMS, si
 from kvpn_sms import SMSReader, SMSError
 
 CODE_WAIT_SECONDS = 120
-REPLACEMENT_WAIT_SECONDS = 120
 # Causes the person can fix while a code is pending. The others need a code typed by hand.
 RECOVERABLE = {"permission", "no-messages"}
 
@@ -97,14 +96,19 @@ def code_event(problem):
     return {"event": "code", "automatic": False, "reason": problem.reason, "message": str(problem)}
 
 
-def confirm_replacement():
+class ReplacementExpired(ExistingSessionError):
+    """The verified exchange expired before the user confirmed replacement."""
+
+
+def confirm_replacement(expires_at):
     """Keep this verified HTTPS sign-in alive while the app asks for explicit consent.
 
     Consent applies to this pending gateway confirmation only. Closing the pipe or
     reaching the deadline ends the attempt without replacing another session.
     """
-    deadline = time.monotonic() + REPLACEMENT_WAIT_SECONDS
-    emit({"event": "replacement", "expires_at": time.time() + REPLACEMENT_WAIT_SECONDS,
+    # The replacement wait uses the remaining sign-in budget rather than starting a shorter clock.
+    deadline = time.monotonic() + (expires_at - time.time())
+    emit({"event": "replacement", "expires_at": expires_at,
           "message": "SMS verification succeeded, but another KVPN session is active. "
                      "Choose Replace Other Session to disconnect it and finish connecting here, "
                      "or Disconnect to leave it alone. No new SMS is needed."})
@@ -120,24 +124,29 @@ def confirm_replacement():
             if (isinstance(value, dict) and set(value) == {"replace"} and value["replace"] is True
                     and time.monotonic() < deadline):
                 return True
-    raise ExistingSessionError("Session confirmation expired. The other session was not replaced. "
-                               "Choose Retry Now for a new sign-in, or Disconnect to stop.")
+    raise ReplacementExpired("Session confirmation expired. The other session was not replaced.")
 
 
 def main():
     try:
         value = json.loads(sys.stdin.readline(16_384))
-        if not isinstance(value, dict) or set(value) != {"username", "password", "realm"}:
+        if not isinstance(value, dict) or set(value) != {"username", "password", "realm", "expires_at"}:
             raise ValueError("Invalid account request")
         username = value["username"]
         password = value["password"]
         realm = value["realm"]
+        expires_at = value["expires_at"]
         if not isinstance(username, str) or not isinstance(password, str) or realm not in REALMS:
             raise ValueError("Invalid account")
-        session = sign_in(Account(username, password, realm), obtain_code, allow_replacement=confirm_replacement)
+        if type(expires_at) not in (int, float) or not 0 < expires_at - time.time() < float("inf"):
+            raise ValueError("Invalid sign-in deadline")
+        session = sign_in(Account(username, password, realm), obtain_code,
+                          allow_replacement=lambda: confirm_replacement(expires_at))
         emit({"event": "session", "cookie": session.dsid, "authenticated_at": session.authenticated_at,
               "lifetime": min(session.max_session_seconds or 36000, 36000),
               "estimated": session.max_session_seconds is None})
+    except ReplacementExpired as error:
+        emit({"event": "error", "kind": "replacement-expired", "message": str(error)})
     except ExistingSessionError as error:
         emit({"event": "error", "kind": "session", "message": str(error)})
     except CodeTimeout as error:

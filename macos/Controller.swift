@@ -48,6 +48,7 @@ final class Controller {
     /// The current verified sign-in is waiting for replacement consent until this deadline.
     private(set) var confirmationExpiresAt: Date?
     private var authenticationExpiresAt: Date?
+    private static let authenticationTimeout: TimeInterval = 300
     private var smsRequested = false
     /// Retains the required action across sleep and network changes until an explicit retry.
     private var authenticationFailure: Finding?
@@ -249,6 +250,10 @@ final class Controller {
 
     /// Continue this verified attempt. Consent is never carried into a later sign-in.
     func replaceOtherSession() {
+        if settings.desired, !authenticating, finding?.fix == .restartReplacement {
+            retryConnection()
+            return
+        }
         guard settings.desired, authenticating, finding?.fix == .replaceSession,
               let expiry = confirmationExpiresAt else { return }
         guard expiry > now() else { expireReplacement(); return }
@@ -265,11 +270,16 @@ final class Controller {
 
     /// Retry is not offered while another authentication step is pending.
     var retryAvailable: Bool {
-        settings.desired && !authenticating && [.waiting, .actionRequired].contains(connection)
+        settings.desired && !authenticating && finding?.fix != .restartReplacement
+            && [.waiting, .actionRequired].contains(connection)
     }
 
     func retryNow() {
         guard retryAvailable else { return }
+        retryConnection()
+    }
+
+    private func retryConnection() {
         statistics.noteIntervention()
         blocked = false
         authenticationFailure = nil
@@ -586,15 +596,16 @@ final class Controller {
             smsRequested = false
             authenticating = true
             confirmationExpiresAt = nil
-            authenticationExpiresAt = now.addingTimeInterval(300)
+            let expiry = now.addingTimeInterval(Self.authenticationTimeout)
+            authenticationExpiresAt = expiry
             show(.connecting, "Signing in to KAIST. No action is needed yet.")
             let token = generation
-            try authentication.start(settings: settings, password: password) { [weak self] value in
+            try authentication.start(settings: settings, password: password, expiresAt: expiry) { [weak self] value in
                 guard let self, self.generation == token else { return }
                 self.authenticationEvent(value)
             }
             deadline?.invalidate()
-            if observesSystem { deadline = Self.scheduleTimer(interval: 300, repeats: false) { [weak self] _ in
+            if observesSystem { deadline = Self.scheduleTimer(interval: Self.authenticationTimeout, repeats: false) { [weak self] _ in
                 guard let self else { return }
                 if self.confirmationExpiresAt != nil { self.expireReplacement(); return }
                 self.invalidateWork()
@@ -624,9 +635,9 @@ final class Controller {
                                                   fix: Fix(smsReason: value["reason"] as? String) ?? .enterCode))
             }
         case "replacement":
-            guard authenticating, let expiry = value["expires_at"] as? Double else { return }
+            guard authenticating, let expiry = value["expires_at"] as? Double, let authenticationExpiresAt else { return }
             codePrompt = nil
-            confirmationExpiresAt = min(Date(timeIntervalSince1970: expiry), authenticationExpiresAt ?? now().addingTimeInterval(120))
+            confirmationExpiresAt = min(Date(timeIntervalSince1970: expiry), authenticationExpiresAt)
             let sentence = value["message"] as? String ?? "Another session is active. Choose Replace Other Session to finish this sign-in, or Disconnect to leave it alone."
             show(.actionRequired, sentence, Finding(link: .signIn, sentence: sentence, fix: .replaceSession))
         case "session":
@@ -648,19 +659,21 @@ final class Controller {
                 } else { self.schedule(2) }
             }
         case "error":
+            let kind = value["kind"] as? String
+            if kind == "replacement-expired" { expireReplacement(); return }
             deadline?.invalidate()
             confirmationExpiresAt = nil
             authenticationExpiresAt = nil
             authenticating = false
             codePrompt = nil
             let sentence = value["message"] as? String ?? "Sign-in failed."
-            let kind = value["kind"] as? String
             if kind == "network" && !smsRequested {
                 // The sign-in service stopped answering: check the path again before the next attempt.
                 path = nil
                 show(.waiting, sentence, Finding(link: .signIn, sentence: sentence, waiting: true, notifyAfter: 60))
                 schedule(policy.delayAfterFailure())
             } else {
+                if kind == "session" { pauseAuthentication(restartReplacementFinding(sentence)); return }
                 let fix: Fix? = kind == "code" ? Fix(smsReason: value["reason"] as? String)
                     : kind == "account" ? .account : nil
                 let explanation = kind == "network"
@@ -693,16 +706,24 @@ final class Controller {
     /// No confirmation was accepted, so the other session was left alone.
     private func expireReplacement() {
         invalidateWork()
-        let sentence = "Session confirmation expired. The other session was not replaced. Choose Retry Now for a new sign-in, or Disconnect to stop."
-        pauseAuthentication(Finding(link: .signIn, sentence: sentence))
+        pauseAuthentication(restartReplacementFinding("This sign-in expired before replacing the other session."))
+    }
+
+    private func restartReplacementFinding(_ reason: String) -> Finding {
+        let sentence = reason + " Choose Replace Other Session… to sign in again. KAIST may send a new SMS and ask for confirmation again."
+        return Finding(link: .signIn, sentence: sentence, fix: .restartReplacement)
     }
 
     /// Cancels work tied to an old request, account or network. Helper effects already queued are
     /// ordered on the worker queue, but their replies must not update the new state.
     private func invalidateWork(pauseRequestedSMS: Bool = false) {
-        if pauseRequestedSMS && authenticating && smsRequested {
-            let sentence = "Sign-in was interrupted after an SMS was requested. Choose Retry Now for a new attempt. Automatic sign-in is paused to avoid repeated codes."
-            pauseAuthentication(Finding(link: .signIn, sentence: sentence))
+        if pauseRequestedSMS && authenticating {
+            if confirmationExpiresAt != nil {
+                pauseAuthentication(restartReplacementFinding("This sign-in was interrupted before replacing the other session."))
+            } else if smsRequested {
+                let sentence = "Sign-in was interrupted after an SMS was requested. Choose Retry Now for a new attempt. Automatic sign-in is paused to avoid repeated codes."
+                pauseAuthentication(Finding(link: .signIn, sentence: sentence))
+            }
         }
         smsRequested = false
         generation += 1

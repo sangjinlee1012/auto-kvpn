@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.8 — 2026-12-04 (installation candidate)
+
+- **Replace Other Session…** remains available after the verified exchange expires or is interrupted. It starts a fresh sign-in if needed. If KAIST still reports a conflict, the app asks for confirmation against the new exchange.
+- Removed the separate two-minute replacement timer. Confirmation uses the time left in the bounded sign-in attempt.
+
 ## 0.3.7 — 2026-12-04 (installation candidate)
 
 - Replacement confirmation shows minutes and seconds. A response at or after expiry cannot replace the other session. The panel explains the expiry and offers **Retry Now** for a fresh sign-in.

@@ -9,7 +9,7 @@ final class FakeAuthentication: AuthenticationSession {
     var submitted = 0
     var cancellations = 0
     var event: (([String: Any]) -> Void)?
-    func start(settings: AccountSettings, password: String, event: @escaping ([String: Any]) -> Void) throws {
+    func start(settings: AccountSettings, password: String, expiresAt: Date, event: @escaping ([String: Any]) -> Void) throws {
         starts += 1
         self.event = event
     }
@@ -306,18 +306,32 @@ struct ControllerTests {
         #expect(!fixture.operations.contains("start"))
     }
 
-    @Test func clickingExpiredConfirmationShowsRetryWithoutWaitingForWorker() {
+    @Test func clickingExpiredConfirmationKeepsReplacementAvailableForFreshSignIn() {
         let fixture = ControllerFixture()
         fixture.controller.connect()
         fixture.authentication.event?(["event": "replacement", "expires_at": fixture.now.addingTimeInterval(120).timeIntervalSince1970])
         fixture.advance(121)
         fixture.controller.replaceOtherSession()
         #expect(fixture.authentication.confirmations == 0)
-        #expect(fixture.controller.finding?.fix == nil)
-        #expect(fixture.controller.message.contains("other session was not replaced"))
+        #expect(fixture.controller.finding?.fix == .restartReplacement)
+        #expect(fixture.controller.message.contains("expired before replacing the other session"))
         #expect(fixture.controller.confirmationExpiresAt == nil)
-        #expect(fixture.controller.retryAvailable)
-        fixture.controller.retryNow()
+        #expect(!fixture.controller.retryAvailable)
+        #expect(fixture.authentication.starts == 1)
+        fixture.controller.replaceOtherSession()
+        #expect(fixture.authentication.starts == 2)
+        #expect(fixture.authentication.confirmations == 0)
+    }
+
+    @Test func workerExpiryKeepsReplacementAvailableEvenWhenThePanelIsClosed() {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        fixture.authentication.event?(["event": "replacement", "expires_at": fixture.now.addingTimeInterval(300).timeIntervalSince1970])
+        fixture.authentication.event?(["event": "error", "kind": "replacement-expired"])
+        fixture.advance(3600)
+        #expect(fixture.controller.finding?.fix == .restartReplacement)
+        #expect(fixture.authentication.starts == 1)
+        fixture.controller.replaceOtherSession()
         #expect(fixture.authentication.starts == 2)
         #expect(fixture.authentication.confirmations == 0)
     }

@@ -110,7 +110,7 @@ func savePassword(_ password: String, username: String,
 }
 
 protocol AuthenticationSession {
-    func start(settings: AccountSettings, password: String, event: @escaping ([String: Any]) -> Void) throws
+    func start(settings: AccountSettings, password: String, expiresAt: Date, event: @escaping ([String: Any]) -> Void) throws
     func submit(code: String) throws
     /// Continue the current verified sign-in after the person agrees to replace another session.
     func confirmReplacement() throws
@@ -123,7 +123,7 @@ final class Authentication: AuthenticationSession {
     private let queue = DispatchQueue(label: "local.auto-kvpn.authentication")
     private var generation = UUID()
 
-    func start(settings: AccountSettings, password: String, event: @escaping ([String: Any]) -> Void) throws {
+    func start(settings: AccountSettings, password: String, expiresAt: Date, event: @escaping ([String: Any]) -> Void) throws {
         let child = Process()
         guard let resources = Bundle.main.resourcePath else { throw KVPNError.message("App resources are missing.") }
         let python = try String(contentsOfFile: resources + "/python-path", encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -141,7 +141,7 @@ final class Authentication: AuthenticationSession {
         input = stdin.fileHandleForWriting
         try child.run()
         var data = try JSONSerialization.data(withJSONObject: ["username": settings.username,
-            "password": password, "realm": settings.realm])
+            "password": password, "realm": settings.realm, "expires_at": expiresAt.timeIntervalSince1970])
         data.append(10)
         try stdin.fileHandleForWriting.write(contentsOf: data)
         queue.async { [weak self] in

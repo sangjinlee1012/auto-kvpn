@@ -18,7 +18,7 @@ enum ActivityCause: String {
         switch finding.fix {
         case .signInPage: self = .portal
         case .account: self = .account
-        case .replaceSession: self = .otherSession
+        case .replaceSession, .restartReplacement: self = .otherSession
         case .repairHelper, .reinstall: self = .installation
         default:
             switch finding.link {

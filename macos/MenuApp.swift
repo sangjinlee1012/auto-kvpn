@@ -171,7 +171,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         case .repairHelper: repairHelper()
         case .reinstall:
             if let url = Bundle.main.url(forResource: "installation", withExtension: "html") { NSWorkspace.shared.open(url) }
-        case .replaceSession: controller.replaceOtherSession()
+        case .replaceSession, .restartReplacement: controller.replaceOtherSession()
         }
     }
 
@@ -228,7 +228,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         DispatchQueue.main.async { [self] in
-            if let fix = controller.finding?.fix, fix != .replaceSession { perform(fix) } else { item.button?.performClick(nil) }
+            if let fix = controller.finding?.fix, fix != .replaceSession, fix != .restartReplacement {
+                perform(fix)
+            } else { item.button?.performClick(nil) }
             completionHandler()
         }
     }

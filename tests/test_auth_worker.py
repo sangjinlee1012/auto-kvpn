@@ -1,5 +1,7 @@
 """Verification polling belongs to the short-lived authentication worker."""
 import io
+import json
+import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -116,8 +118,9 @@ class CodeWaitTests(unittest.TestCase):
 
 class ExistingSessionTests(unittest.TestCase):
     def test_confirmation_resumes_one_verified_sign_in_without_another_sms(self):
-        incoming = io.StringIO('{"username":"u","password":"p","realm":"KAIST Members"}\n'
-                               '{"replace":true}\n')
+        expiry = time.time() + 300
+        request = {"username": "u", "password": "p", "realm": "KAIST Members", "expires_at": expiry}
+        incoming = io.StringIO(json.dumps(request) + '\n{"replace":true}\n')
         send = Mock()
         events = []
 
@@ -141,19 +144,20 @@ class ExistingSessionTests(unittest.TestCase):
         login.assert_called_once()
         send.assert_called_once_with("sms")
         self.assertEqual([event["event"] for event in events], ["replacement", "session"])
+        self.assertEqual(events[0]["expires_at"], expiry)
 
     def test_closed_pipe_leaves_the_other_session_alone(self):
         incoming = io.StringIO("")
         with patch.object(auth_worker.sys, "stdin", incoming), patch.object(auth_worker, "emit"), \
              patch.object(auth_worker.select, "select", return_value=([incoming], [], [])):
             with self.assertRaisesRegex(ExistingSessionError, "not replaced"):
-                auth_worker.confirm_replacement()
+                auth_worker.confirm_replacement(time.time() + 120)
 
     def test_expired_confirmation_leaves_the_other_session_alone(self):
         with patch.object(auth_worker, "emit") as emit, \
              patch.object(auth_worker.time, "monotonic", side_effect=[0, 121]):
-            with self.assertRaisesRegex(ExistingSessionError, "confirmation expired"):
-                auth_worker.confirm_replacement()
+            with self.assertRaisesRegex(auth_worker.ReplacementExpired, "confirmation expired"):
+                auth_worker.confirm_replacement(time.time() + 120)
         self.assertIn("Replace Other Session", emit.call_args.args[0]["message"])
 
     def test_confirmation_that_finishes_reading_at_expiry_is_not_accepted(self):
@@ -162,7 +166,7 @@ class ExistingSessionTests(unittest.TestCase):
              patch.object(auth_worker.select, "select", return_value=([incoming], [], [])), \
              patch.object(auth_worker.time, "monotonic", side_effect=[0, 119, 119.5, 120, 120]):
             with self.assertRaisesRegex(ExistingSessionError, "not replaced"):
-                auth_worker.confirm_replacement()
+                auth_worker.confirm_replacement(time.time() + 120)
 
     def test_only_an_explicit_boolean_confirmation_is_accepted(self):
         for message in ['{"replace":false}', '{"replace":1}', '{"replace":"true"}',
@@ -172,7 +176,7 @@ class ExistingSessionTests(unittest.TestCase):
                 with patch.object(auth_worker.sys, "stdin", incoming), patch.object(auth_worker, "emit"), \
                      patch.object(auth_worker.select, "select", return_value=([incoming], [], [])):
                     with self.assertRaises(ExistingSessionError):
-                        auth_worker.confirm_replacement()
+                        auth_worker.confirm_replacement(time.time() + 120)
 
     def test_startup_request_cannot_grant_replacement_consent(self):
         incoming = io.StringIO('{"username":"u","password":"p","realm":"KAIST Members","replace":true}\n')

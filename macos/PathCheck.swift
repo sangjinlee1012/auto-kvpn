@@ -21,8 +21,7 @@ enum PathLink: String, CaseIterable {
 }
 
 /// What the person can do about a broken link. The menu shows it as the one button under the sentence,
-/// a notification click performs it (except Replace Other Session, which only opens the menu, because it
-/// ends a session that may be on another device), and `auto-kvpn status --json` names it.
+/// a notification click performs it (replacement actions only open the menu), and CLI status names it.
 enum Fix: String {
     case enterCode = "enter-code"
     case fullDiskAccess = "full-disk-access"
@@ -33,6 +32,7 @@ enum Fix: String {
     case repairHelper = "repair-helper"
     case reinstall
     case replaceSession = "replace-session"
+    case restartReplacement = "restart-replacement"
 
     var title: String {
         switch self {
@@ -45,6 +45,7 @@ enum Fix: String {
         case .repairHelper: return "Repair Installation…"
         case .reinstall: return "Open Installation Help"
         case .replaceSession: return "Replace Other Session"
+        case .restartReplacement: return "Replace Other Session…"
         }
     }
 }
