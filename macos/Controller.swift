@@ -27,6 +27,12 @@ enum Connection: String {
 }
 
 final class Controller {
+    private struct Renewal {
+        let id = UUID()
+        let startedAt: Date
+        var neededAction = false
+    }
+
     var settings: AccountSettings
     private(set) var connection = Connection.off
     /// What happens now, or what is wrong, in one sentence.
@@ -86,6 +92,7 @@ final class Controller {
     private var saveFailure: String?
     /// An account change or renewal must discard the helper's cookie before any new sign-in.
     private var clearingSession = false
+    private var renewal: Renewal?
     /// Raised when an intent, account or network changes. Earlier asynchronous replies are discarded.
     private var generation = 0
     /// At least one successful probe belongs to this tunnel. Consecutive failures separately revoke health.
@@ -103,6 +110,14 @@ final class Controller {
 
     /// A menu action tied to an old account, network or connection request must not act on its replacement.
     var actionGeneration: Int { generation }
+
+    /// Leave time to log out before expiry, without consuming a large fraction of a short session.
+    var renewsAt: Date? {
+        guard let expiry = tunnel["expires_at"] as? Double, expiry > 0 else { return nil }
+        let start = tunnel["session_started_at"] as? Double ?? 0
+        let lead = min(60, max(0, expiry - start) / 10)
+        return Date(timeIntervalSince1970: expiry - lead)
+    }
 
     init(settings: AccountSettings = AccountSettings.load(),
          authentication: AuthenticationSession = Authentication(),
@@ -230,6 +245,7 @@ final class Controller {
         settings.desired = false
         disconnectConfirmed = false
         clearingSession = false
+        endRenewal()
         do { try save(settings); stopNeedsSaving = false }
         catch { stopNeedsSaving = true; saveFailure = error.localizedDescription }
         invalidateWork()
@@ -299,6 +315,7 @@ final class Controller {
         try save(updated)
         settings = updated
         if let change = activityTracker.endRequest() { recordActivity?(change) }
+        endRenewal()
         statistics.accountChanged()
         invalidateWork()
         disconnectConfirmed = false
@@ -367,9 +384,7 @@ final class Controller {
             tunnelStatus["address"] = tunnel["address"] as? String ?? ""
             tunnelStatus["routes"] = tunnel["routes"] as? String ?? ""
             if let since = statistics.connectedSince { tunnelStatus["connected_at"] = iso.string(from: since) }
-            if let expiry = tunnel["expires_at"] as? Double, expiry > 0 {
-                tunnelStatus["renews_at"] = iso.string(from: Date(timeIntervalSince1970: expiry))
-            }
+            if let renewsAt { tunnelStatus["renews_at"] = iso.string(from: renewsAt) }
             if let start = tunnel["session_started_at"] as? Double, start > 0 {
                 tunnelStatus["session_started_at"] = iso.string(from: Date(timeIntervalSince1970: start))
             }
@@ -454,20 +469,28 @@ final class Controller {
                                          fix: tunnel["incompatible"] as? Bool == true ? .reinstall : .repairHelper))
             return
         }
+        let running = tunnel["running"] as? Bool == true
+        let phase = tunnel["phase"] as? String
+        let sessionAvailable = tunnel["session_available"] as? Bool == true
+        if clearingSession {
+            guard phase == "stopped", !running, !sessionAvailable else {
+                show(.connecting, "Closing the previous session before signing in.")
+                if phase == "stopping" { schedule(2) }
+                else { stopSessionBeforeSignIn() }
+                return
+            }
+            clearingSession = false
+            if let renewal {
+                let outcome = (tunnel["logout"] as? String).flatMap(LogoutOutcome.init(rawValue:)) ?? .unconfirmed
+                recordActivity?(.logout(renewal.id, outcome))
+                note(outcome.title + ".")
+            }
+        }
         if let networkError = tunnel["network_error"] as? String, !networkError.isEmpty {
             stopProbes()
             blocked = true
             show(.actionRequired, networkError, Finding(link: .tunnel, sentence: networkError))
             return
-        }
-        let running = tunnel["running"] as? Bool == true
-        if clearingSession {
-            guard tunnel["running"] as? Bool == false, tunnel["session_available"] as? Bool == false else {
-                show(.connecting, "Closing the previous session before signing in.")
-                stopSessionBeforeSignIn()
-                return
-            }
-            clearingSession = false
         }
         if online == false {
             stopProbes()
@@ -479,21 +502,26 @@ final class Controller {
             show(.actionRequired, failure.sentence, failure)
             return
         }
-        if running, let expires = tunnel["expires_at"] as? Double, expires > 0, expires <= now().timeIntervalSince1970 {
-            stopProbes()
-            show(.connecting, "Renewing the session, which KAIST ends after ten hours.")
-            clearingSession = true
-            stopSessionBeforeSignIn()
+        if phase == "stopping" {
+            show(.connecting, "Waiting for the old tunnel to close.")
+            schedule(2)
             return
         }
-        if running && tunnel["phase"] as? String == "connected" {
+        // A detached, valid session needs its child back before that child can log it out.
+        let canLogOut = running && (phase == "connected" || phase == "recovering")
+        if renewal == nil, helperRequests == 0, !authenticating, !blocked, canLogOut || !sessionAvailable,
+           let renewsAt, renewsAt <= now() {
+            beginRenewal()
+            return
+        }
+        if running && phase == "connected" {
             let identity = "\(tunnel["interface"] ?? ""): \(tunnel["started_at"] ?? "")"
             if measuredTunnel != identity { stopProbes(); measuredTunnel = identity }
             if kaistAnswered && kaistFailures == 0 {
                 policy.networkChanged()
                 var sentence = "Connected."
-                if let expires = tunnel["expires_at"] as? Double, expires > 0 {
-                    sentence += " Renews at \(Self.clock.string(from: Date(timeIntervalSince1970: expires)))."
+                if let renewsAt {
+                    sentence += " Renews at \(Self.clock.string(from: renewsAt))."
                 }
                 show(.connected, sentence)
             } else if kaistFailures > 0 {
@@ -514,7 +542,7 @@ final class Controller {
             schedule(found.link == .network && found.notifyAfter == nil ? 60 : policy.delayAfterFailure())
             return
         }
-        if tunnel["session_available"] as? Bool == true {
+        if sessionAvailable {
             show(.connecting, "Restoring the existing VPN session.")
             callHelper(["operation": "resume"]) { [weak self] result in
                 guard let self else { return }
@@ -531,6 +559,23 @@ final class Controller {
             self.tunnel = result
             self.schedule(2)
         }
+    }
+
+    private func beginRenewal() {
+        let attempt = Renewal(startedAt: now())
+        renewal = attempt
+        clearingSession = true
+        recordActivity?(.add(ActivityEntry(id: attempt.id, startedAt: attempt.startedAt, cause: nil,
+                                           outcome: .waiting, recoverySeconds: nil)))
+        stopProbes()
+        show(.connecting, "Renewing the KVPN session.")
+        stopSessionBeforeSignIn()
+    }
+
+    private func endRenewal() {
+        guard let renewal else { return }
+        self.renewal = nil
+        recordActivity?(.finish(renewal.id, .ended, nil))
     }
 
     private func reconcileStopped() {
@@ -645,11 +690,21 @@ final class Controller {
             confirmationExpiresAt = nil
             authenticationExpiresAt = nil
             codePrompt = nil
-            guard let cookie = value["cookie"] as? String, validCookie(cookie),
-                  let lifetime = value["lifetime"] as? Double else { return }
             authenticating = false
+            guard let cookie = value["cookie"] as? String, validCookie(cookie),
+                  let lifetime = value["lifetime"] as? Double, (1...36_000).contains(lifetime),
+                  let authenticatedAt = value["authenticated_at"] as? Double,
+                  authenticatedAt.isFinite, authenticatedAt > 0 else {
+                pauseAuthentication(Finding(link: .signIn, sentence: "Sign-in returned invalid session data. Choose Retry Now."))
+                return
+            }
+            let remaining = lifetime - max(0, now().timeIntervalSince1970 - authenticatedAt)
+            guard remaining >= 1 else {
+                pauseAuthentication(Finding(link: .signIn, sentence: "The session expired before the tunnel could start. Choose Retry Now."))
+                return
+            }
             show(.connecting, "Starting the tunnel.")
-            callHelper(["operation": "start", "cookie": cookie, "lifetime": lifetime]) { [weak self] result in
+            callHelper(["operation": "start", "cookie": cookie, "lifetime": remaining]) { [weak self] result in
                 guard let self else { return }
                 guard self.settings.desired else { return }
                 self.tunnel = result
@@ -764,7 +819,8 @@ final class Controller {
             show(.waiting, sentence, Finding(link: .network, sentence: sentence, waiting: true, notifyAfter: nil))
         } else {
             // A running tunnel is rebuilt over the new network. Events come in bursts while a dock settles.
-            if !clearingSession, tunnel["running"] as? Bool == true || tunnel["session_available"] as? Bool == true {
+            if !clearingSession, renewsAt.map({ $0 > now() }) ?? true,
+               tunnel["running"] as? Bool == true || tunnel["session_available"] as? Bool == true {
                 show(.connecting, "Rebuilding the tunnel over the current network.")
                 callHelper(["operation": "resume"]) { [weak self] result in self?.tunnel = result }
             }
@@ -825,6 +881,10 @@ final class Controller {
             } else {
                 self.kaistFailures += 1
                 if self.kaistFailures >= 2 {
+                    if self.renewal == nil, let renewsAt = self.renewsAt, renewsAt <= self.now() {
+                        self.reconcile()
+                        return
+                    }
                     self.stopProbes()
                     self.show(.connecting, "KAIST did not answer through the tunnel. Rebuilding it.")
                     self.callHelper(["operation": "resume"]) { [weak self] result in
@@ -865,19 +925,31 @@ final class Controller {
         let at = now()
         let connected = connection == .connected
         let recoveries = statistics.automaticRecoveries + statistics.recoveriesNeedingAttention
-        let renewals = statistics.renewals
+        // A routine manual SMS prompt and sleep are not problems on their own.
+        let cause = awaitingCode || sleeping ? nil : finding.map(ActivityCause.init)
+        let recordsRecovery = renewal == nil || activityTracker.hasPendingProblem || cause != nil
+        observeRenewal(at: at, connected: connected)
         statistics.update(connected: connected, requested: settings.desired, awake: !sleeping,
-                          needsAttention: connection == .actionRequired, at: at)
-        if connected {
-            statistics.verifiedSession(expiresAt: (tunnel["expires_at"] as? Double).map(Date.init(timeIntervalSince1970:)), at: at)
-        }
-        guard let recordActivity else { return }
-        // A routine manual SMS prompt is an authentication step. Record a problem if it fails.
-        let cause = awaitingCode ? nil : finding.map(ActivityCause.init)
+                          needsAttention: connection == .actionRequired, recordsRecovery: recordsRecovery, at: at)
         let recovery = statistics.automaticRecoveries + statistics.recoveriesNeedingAttention > recoveries ? statistics.lastRecovery : nil
         let changes = activityTracker.observe(at: at, requested: settings.desired, awake: !sleeping, connected: connected,
-            cause: cause, recovery: recovery, renewed: statistics.renewals > renewals)
-        changes.forEach(recordActivity)
+            cause: cause, recovery: recovery)
+        for change in changes { recordActivity?(change) }
+    }
+
+    private func observeRenewal(at time: Date, connected: Bool) {
+        guard let renewal else { return }
+        if connected {
+            self.renewal = nil
+            statistics.recordRenewal(at: time)
+            let outcome: ActivityOutcome = renewal.neededAction ? .renewedAfterAction : .renewed
+            recordActivity?(.finish(renewal.id, outcome, max(0, time.timeIntervalSince(renewal.startedAt))))
+            return
+        }
+        if connection == .actionRequired && !renewal.neededAction {
+            self.renewal?.neededAction = true
+            recordActivity?(.renewalNeedsAction(renewal.id))
+        }
     }
 
     /// Connection work must continue during AppKit menu tracking and modal dialogs, not just idle UI time.

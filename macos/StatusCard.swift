@@ -38,7 +38,7 @@ extension StatusSnapshot {
         links = controller.links
         let tunnel = controller.tunnel
         address = (tunnel["address"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        if let expiry = tunnel["expires_at"] as? Double, expiry > 0 { renewsAt = Date(timeIntervalSince1970: expiry) }
+        renewsAt = controller.renewsAt
         if let start = tunnel["session_started_at"] as? Double, start > 0 { sessionStartedAt = Date(timeIntervalSince1970: start) }
         routes = tunnel["routes"] as? String
         network = controller.path?.network?.service
@@ -112,7 +112,7 @@ struct StatusCard: View {
                     detail("Network", snapshot.network ?? "Not checked")
                     detail("VPN address", snapshot.address ?? "Unavailable")
                     detail("First connection observed", snapshot.statistics.firstConnectedAt.map(milestone) ?? "None yet")
-                    detail("Last expiry renewal", snapshot.statistics.lastRenewalAt.map(milestone) ?? "None observed")
+                    detail("Last session renewal", snapshot.statistics.lastRenewalAt.map(milestone) ?? "None observed")
                     detail("Recovered interruptions today", String(snapshot.statistics.interruptionsToday))
                     detail("Longest observed gap today", ReadingFormat.duration(snapshot.statistics.longestGapToday))
                     if let traffic = snapshot.traffic {

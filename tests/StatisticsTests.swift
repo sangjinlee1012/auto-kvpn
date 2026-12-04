@@ -93,23 +93,6 @@ struct StatisticsTests {
         #expect(ProbeSummary([], at: time).median == nil)
     }
 
-    @Test func renewalsRequireAVerifiedNewSessionAfterExpiryAndContinuousIntent() {
-        var stats = Statistics(startedAt: time)
-        let expiry = time.addingTimeInterval(36000)
-        stats.verifiedSession(expiresAt: expiry, at: time)
-        stats.verifiedSession(expiresAt: expiry, at: time.addingTimeInterval(200))
-        #expect(stats.renewals == 0) // Re-adoption and recovery of the same cookie.
-        stats.verifiedSession(expiresAt: expiry.addingTimeInterval(36000), at: expiry.addingTimeInterval(30))
-        #expect(stats.renewals == 1)
-        #expect(stats.lastRenewalAt == expiry.addingTimeInterval(30))
-        stats.endSessionContinuity()
-        stats.verifiedSession(expiresAt: expiry.addingTimeInterval(108000), at: expiry.addingTimeInterval(72000))
-        #expect(stats.renewals == 1) // Explicit Stop and later Connect are not renewal.
-        stats.accountChanged()
-        stats.verifiedSession(expiresAt: expiry.addingTimeInterval(180000), at: expiry.addingTimeInterval(144000))
-        #expect(stats.renewals == 1)
-    }
-
     @Test func recoverySeparatesAutomaticWorkFromAttentionAndExcludesSleep() {
         var stats = Statistics(startedAt: time)
         stats.update(connected: true, requested: true, awake: true, at: time)

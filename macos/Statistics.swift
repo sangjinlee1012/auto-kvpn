@@ -155,7 +155,6 @@ struct Statistics {
     private(set) var firstConnectedAt: Date?
     private(set) var renewals = 0
     private(set) var lastRenewalAt: Date?
-    private var previousSessionExpiry: Date?
     private var recoveryHistory: [RecoveryEvent] = []
     private var renewalHistory: [Date] = []
     private(set) var comparisons: [RouteComparison] = []
@@ -179,25 +178,17 @@ struct Statistics {
 
     init(startedAt: Date = Date()) { monitoringSince = startedAt }
 
-    /// Count only a verified replacement of an expired session while connection intent stayed on.
-    /// Re-adoption on app launch, transport recovery and early replacement are not expiry renewals.
-    mutating func verifiedSession(expiresAt expiry: Date?, at time: Date) {
-        guard let expiry, expiry > time else { return }
-        if let previousSessionExpiry, previousSessionExpiry != expiry, previousSessionExpiry <= time {
-            renewals += 1
-            renewalHistory.append(time)
-            renewalHistory.removeAll { $0 <= time.addingTimeInterval(-Self.retention) }
-            if renewalHistory.count > Self.stateLimit { renewalHistory.removeFirst(renewalHistory.count - Self.stateLimit) }
-            lastRenewalAt = time
-        }
-        previousSessionExpiry = expiry
+    /// The controller calls this once when the new tunnel for a scheduled renewal answers.
+    mutating func recordRenewal(at time: Date) {
+        renewals += 1
+        renewalHistory.append(time)
+        renewalHistory.removeAll { $0 <= time.addingTimeInterval(-Self.retention) }
+        if renewalHistory.count > Self.stateLimit { renewalHistory.removeFirst(renewalHistory.count - Self.stateLimit) }
+        lastRenewalAt = time
     }
-
-    mutating func endSessionContinuity() { previousSessionExpiry = nil }
 
     /// An account change starts a different connection, not recovery of the old account's tunnel.
     mutating func accountChanged() {
-        endSessionContinuity()
         clearGap()
         hadTunnel = false
         connectedSince = nil
@@ -281,8 +272,10 @@ struct Statistics {
     }
 
     /// Called on every controller state change. A tunnel that comes back after being lost counts as one
-    /// interruption, including the reconnection after wake. The first connection after Connect does not.
-    mutating func update(connected: Bool, requested: Bool, awake: Bool, needsAttention: Bool = false, at time: Date) {
+    /// interruption, including reconnection after wake. A scheduled renewal without a problem
+    /// remains visible on the timeline without counting as an interruption or recovery.
+    mutating func update(connected: Bool, requested: Bool, awake: Bool, needsAttention: Bool = false,
+                         recordsRecovery: Bool = true, at time: Date) {
         recordState(!requested || !awake ? .inactive : connected ? .connected : needsAttention ? .needsAttention : .recovering, at: time)
         let midnight = Calendar.current.startOfDay(for: time)
         let today = Calendar.current.dateComponents([.year, .month, .day], from: time)
@@ -295,7 +288,7 @@ struct Statistics {
         if needsAttention && hadTunnel { gapNeededAttention = true }
         if connected {
             if firstConnectedAt == nil { firstConnectedAt = time }
-            if let gapBeganAt, gapStart != nil || gapAwakeSeconds > 0 {
+            if recordsRecovery, let gapBeganAt, gapStart != nil || gapAwakeSeconds > 0 {
                 let active = gapStart.map { max(0, time.timeIntervalSince($0)) } ?? 0
                 let activeToday = gapStart.map { max(0, time.timeIntervalSince(max($0, midnight))) } ?? 0
                 interruptionsToday += 1
@@ -314,13 +307,13 @@ struct Statistics {
             return
         }
         connectedSince = nil
-        guard requested else { clearGap(); hadTunnel = false; endSessionContinuity(); return }
+        guard requested else { clearGap(); hadTunnel = false; return }
         // Sleep pauses a gap: the time asleep is not an outage the person would notice.
         if !awake {
             if let gapStart {
                 gapAwakeSeconds += max(0, time.timeIntervalSince(gapStart))
                 gapAwakeSecondsToday += max(0, time.timeIntervalSince(max(gapStart, midnight)))
-                longestGapToday = max(longestGapToday, gapAwakeSecondsToday)
+                if recordsRecovery { longestGapToday = max(longestGapToday, gapAwakeSecondsToday) }
             }
             gapStart = nil
             return
@@ -329,7 +322,7 @@ struct Statistics {
             gapStart = time
             if gapBeganAt == nil { gapBeganAt = time }
         }
-        if let gapStart {
+        if recordsRecovery, let gapStart {
             longestGapToday = max(longestGapToday, gapAwakeSecondsToday + max(0, time.timeIntervalSince(max(gapStart, midnight))))
         }
     }

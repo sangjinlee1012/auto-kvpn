@@ -82,6 +82,48 @@ struct NativeTests {
         #expect(status["running"] as? Bool == false)
         #expect(status["session_available"] as? Bool == false)
         #expect(status["session_started_at"] as? Double == 0)
+        #expect(status["logout"] as? String == "forced")
+    }
+
+    @Test func repeatedStopAllowsTheFirstLogoutToFinish() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let ready = folder.appendingPathComponent("ready").path
+        let loggingOut = folder.appendingPathComponent("logging-out").path
+        let helper = Helper(network: NetworkConfiguration(system: FakeNetwork()), stopGrace: 2) { child in
+            child.executableURL = URL(fileURLWithPath: "/bin/sh")
+            child.arguments = ["-c", """
+                logout() {
+                    trap 'printf "%s\n" "Logout failed."; exit' TERM
+                    : > "$2"
+                    /bin/sleep 0.2
+                    printf '%s\n' 'private diagnostic detail' 'Logout successful.'
+                    exit
+                }
+                trap 'logout "$@"' TERM
+                : > "$1"
+                while :; do /bin/sleep 0.01; done
+                """, "transport-test", ready, loggingOut]
+            try child.run()
+        }
+        let started = helper.handle(["operation": "start", "cookie": "synthetic-cookie", "lifetime": 36000.0], peer: 501)
+        #expect(started["running"] as? Bool == true)
+        let deadline = Date().addingTimeInterval(2)
+        while !FileManager.default.fileExists(atPath: ready) && Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
+        try #require(FileManager.default.fileExists(atPath: ready))
+        _ = helper.handle(["operation": "stop"], peer: 501)
+        while !FileManager.default.fileExists(atPath: loggingOut) && Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
+        try #require(FileManager.default.fileExists(atPath: loggingOut))
+        let repeated = helper.handle(["operation": "stop"], peer: 501)
+        #expect(repeated["phase"] as? String == "stopping")
+        var status = repeated
+        while status["phase"] as? String != "stopped" && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.01)
+            status = helper.handle(["operation": "status"], peer: 501)
+        }
+        #expect(status["logout"] as? String == "succeeded")
+        #expect(!String(describing: status).contains("private diagnostic detail"))
     }
 
     func configuration(_ changes: [String: String] = [:]) throws -> TunnelConfiguration {

@@ -9,6 +9,23 @@ let maximumMessage = 16_384
 /// Increment only when the helper request/status protocol becomes incompatible.
 let helperProtocolVersion = 1
 
+/// Fixed helper outcomes. A successful request is not proof that KAIST released the session slot.
+enum LogoutOutcome: String {
+    case succeeded
+    case failed
+    case forced
+    case unconfirmed
+
+    var title: String {
+        switch self {
+        case .succeeded: return "Logout request succeeded"
+        case .failed: return "Logout request failed"
+        case .forced: return "Tunnel had to be stopped forcibly"
+        case .unconfirmed: return "Logout result unavailable"
+        }
+    }
+}
+
 /// A missing or mismatched protocol is an incompatible installation, not a stopped tunnel.
 func isHelperStatus(_ value: [String: Any]) -> Bool {
     value["error"] == nil && value["protocol"] as? Int == helperProtocolVersion &&

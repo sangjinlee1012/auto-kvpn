@@ -28,12 +28,13 @@ struct ActivityPage {
     let automaticRecoveries: Int
     let recoveriesAfterAction: Int
     let renewals: Int
+    let renewalAttempts: Int
 
     func count(_ filter: ActivityFilter) -> Int {
         switch filter {
-        case .all: return problems + renewals
+        case .all: return problems + renewalAttempts
         case .problems: return problems
-        case .renewals: return renewals
+        case .renewals: return renewalAttempts
         }
     }
 }
@@ -146,13 +147,19 @@ final class ActivityDatabase {
                             started REAL NOT NULL,
                             cause TEXT,
                             outcome TEXT NOT NULL,
-                            seconds REAL
+                            seconds REAL,
+                            logout TEXT
                         )
                         """)
                     try run("CREATE INDEX activity_started ON activity(started)")
-                    try run("PRAGMA user_version = 1")
+                    try run("PRAGMA user_version = 2")
                 }
-            case 1: break
+            case 1:
+                try transaction {
+                    try run("ALTER TABLE activity ADD COLUMN logout TEXT")
+                    try run("PRAGMA user_version = 2")
+                }
+            case 2: break
             default: throw Failure.format
             }
             try run("UPDATE activity SET outcome = ? WHERE outcome = ?",
@@ -171,15 +178,23 @@ final class ActivityDatabase {
         try transaction {
             switch change {
             case .add(let entry):
-                try run("INSERT INTO activity VALUES (?, ?, ?, ?, ?)", [
+                try run("INSERT INTO activity (id, started, cause, outcome, seconds, logout) VALUES (?, ?, ?, ?, ?, ?)", [
                     .text(entry.id.uuidString), .number(entry.startedAt.timeIntervalSince1970),
                     entry.cause.map { .text($0.rawValue) } ?? .null, .text(entry.outcome.rawValue),
-                    entry.recoverySeconds.map(Value.number) ?? .null
+                    entry.recoverySeconds.map(Value.number) ?? .null,
+                    entry.logout.map { .text($0.rawValue) } ?? .null
                 ])
             case .finish(let id, let outcome, let seconds):
                 // An entry removed by retention or Clear Activity stays removed.
-                try run("UPDATE activity SET outcome = ?, seconds = ? WHERE id = ? AND outcome = ?",
+                try run("UPDATE activity SET outcome = ?, seconds = ? WHERE id = ? AND outcome IN (?, ?)",
                         [.text(outcome.rawValue), seconds.map(Value.number) ?? .null, .text(id.uuidString),
+                         .text(ActivityOutcome.waiting.rawValue), .text(ActivityOutcome.renewalNeedsAction.rawValue)])
+            case .logout(let id, let result):
+                try run("UPDATE activity SET logout = ? WHERE id = ? AND cause IS NULL",
+                        [.text(result.rawValue), .text(id.uuidString)])
+            case .renewalNeedsAction(let id):
+                try run("UPDATE activity SET outcome = ? WHERE id = ? AND cause IS NULL AND outcome = ?",
+                        [.text(ActivityOutcome.renewalNeedsAction.rawValue), .text(id.uuidString),
                          .text(ActivityOutcome.waiting.rawValue)])
             }
             try prune(at: now)
@@ -198,17 +213,19 @@ final class ActivityDatabase {
             SELECT COUNT(cause),
                    COUNT(CASE WHEN outcome = ? THEN 1 END),
                    COUNT(CASE WHEN outcome = ? THEN 1 END),
+                   COUNT(CASE WHEN outcome IN (?, ?) THEN 1 END),
                    COUNT(*) - COUNT(cause)
               FROM activity WHERE started >= ? AND started <= ?
-            """, [.text(ActivityOutcome.automaticRecovery.rawValue), .text(ActivityOutcome.recoveryAfterAction.rawValue)] + range) {
+            """, [.text(ActivityOutcome.automaticRecovery.rawValue), .text(ActivityOutcome.recoveryAfterAction.rawValue),
+                   .text(ActivityOutcome.renewed.rawValue), .text(ActivityOutcome.renewedAfterAction.rawValue)] + range) {
                 (Int(sqlite3_column_int($0, 0)), Int(sqlite3_column_int($0, 1)),
-                 Int(sqlite3_column_int($0, 2)), Int(sqlite3_column_int($0, 3)))
+                 Int(sqlite3_column_int($0, 2)), Int(sqlite3_column_int($0, 3)), Int(sqlite3_column_int($0, 4)))
             }
-        let counts = totals.first ?? (0, 0, 0, 0)
+        let counts = totals.first ?? (0, 0, 0, 0, 0)
         let rows = try entries(from: since, through: now, filter: filter, limit: ActivityStore.pageSize,
                                offset: max(0, index) * ActivityStore.pageSize)
         return ActivityPage(entries: rows, oldest: oldest, problems: counts.0, automaticRecoveries: counts.1,
-                            recoveriesAfterAction: counts.2, renewals: counts.3)
+                            recoveriesAfterAction: counts.2, renewals: counts.3, renewalAttempts: counts.4)
     }
 
     func clear() throws {
@@ -217,7 +234,7 @@ final class ActivityDatabase {
 
     private func entries(from start: Date, through end: Date, filter: ActivityFilter, limit: Int, offset: Int) throws -> [ActivityEntry] {
         try query("""
-            SELECT id, started, cause, outcome, seconds FROM activity
+            SELECT id, started, cause, outcome, seconds, logout FROM activity
              WHERE started >= ? AND started <= ?\(filter.condition)
              ORDER BY started DESC, rowid DESC LIMIT ? OFFSET ?
             """, [.number(start.timeIntervalSince1970), .number(end.timeIntervalSince1970),
@@ -227,9 +244,10 @@ final class ActivityDatabase {
                   let outcome = string(statement, at: 3).flatMap(ActivityOutcome.init(rawValue:)) else { throw Failure.format }
             let cause = string(statement, at: 2)
             let activityCause = cause.flatMap(ActivityCause.init(rawValue:))
-            guard (cause == nil) == (outcome == .renewed), cause == nil || activityCause != nil else { throw Failure.format }
+            guard cause == nil || activityCause != nil else { throw Failure.format }
             return ActivityEntry(id: id, startedAt: started, cause: activityCause, outcome: outcome,
-                                 recoverySeconds: number(statement, at: 4))
+                                 recoverySeconds: number(statement, at: 4),
+                                 logout: string(statement, at: 5).flatMap(LogoutOutcome.init(rawValue:)))
         }
     }
 

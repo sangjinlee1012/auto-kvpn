@@ -24,6 +24,7 @@ final class ControllerFixture {
     var saved = AccountSettings()
     var operations: [String] = []
     var helper: [String: Any] = ["protocol": 1, "running": false, "session_available": false, "phase": "stopped"]
+    var delayedLogout = false
     var passwordError: Error?
     var saveError: Error?
     var network: NetworkObservation? = NetworkObservation(service: "Wi-Fi", interface: "en0", address: "192.0.2.10",
@@ -55,11 +56,16 @@ final class ControllerFixture {
         helperRequest: { body, completion in
             let operation = body["operation"] as! String
             self.operations.append(operation)
-            if operation == "stop" { self.helper = ["protocol": 1, "running": false, "session_available": false, "phase": "stopped"] }
+            if operation == "stop" {
+                self.helper = ["protocol": 1, "running": self.delayedLogout, "session_available": false,
+                               "phase": self.delayedLogout ? "stopping" : "stopped"]
+            }
             if operation == "resume" { self.helper["running"] = true; self.helper["phase"] = "connecting" }
             if operation == "start" {
+                let lifetime = body["lifetime"] as! Double
                 self.helper = ["protocol": 1, "running": true, "session_available": true, "phase": "connected", "dns": ["192.0.2.53"], "interface": "utun7", "started_at": self.now.timeIntervalSince1970,
-                               "expires_at": self.now.addingTimeInterval(36_000).timeIntervalSince1970]
+                               "session_started_at": self.now.timeIntervalSince1970,
+                               "expires_at": self.now.addingTimeInterval(lifetime).timeIntervalSince1970]
             }
             if self.deferredHelpers { self.helperReplies.append((operation, self.helper, completion)) }
             else { completion(self.helper) }
@@ -84,13 +90,22 @@ final class ControllerFixture {
         now.addTimeInterval(seconds)
         controller.refresh()
     }
+
+    func sessionEvent(authenticatedAt: Date? = nil) -> [String: Any] {
+        ["event": "session", "cookie": "synthetic-cookie", "lifetime": 36_000.0,
+         "authenticated_at": (authenticatedAt ?? now).timeIntervalSince1970]
+    }
+
+    func deliverSession(authenticatedAt: Date? = nil) {
+        authentication.event?(sessionEvent(authenticatedAt: authenticatedAt))
+    }
 }
 
 struct ControllerTests {
     @Test func repeatedWaitingProducesOneProblemWithARecoveryOutcome() throws {
         let fixture = ControllerFixture()
         fixture.controller.connect()
-        fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        fixture.deliverSession()
         fixture.advance(2)
         #expect(fixture.controller.connection == .connected)
         fixture.controller.networkChanged(false)
@@ -135,7 +150,7 @@ struct ControllerTests {
         fixture.controller.compareRoutes {}
         #expect(fixture.comparisons.isEmpty)
         fixture.controller.connect()
-        fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        fixture.deliverSession()
         fixture.advance(2)
         #expect(fixture.comparisons.isEmpty)
         fixture.controller.compareRoutes {}
@@ -156,7 +171,7 @@ struct ControllerTests {
     @Test func comparisonFromAnOldNetworkIsDiscardedBeforeAnotherCanStart() {
         let fixture = ControllerFixture()
         fixture.controller.connect()
-        fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        fixture.deliverSession()
         fixture.advance(2)
         fixture.controller.compareRoutes {}
         fixture.controller.networkChanged(false)
@@ -171,7 +186,7 @@ struct ControllerTests {
         let fixture = ControllerFixture()
         fixture.kaistAnswers = [10, nil, nil, 15]
         fixture.controller.connect()
-        fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        fixture.deliverSession()
         fixture.advance(2)
         fixture.controller.compareRoutes {}
         fixture.controller.measure()
@@ -186,27 +201,86 @@ struct ControllerTests {
 
     @Test func aRenewalIsCountedOnlyAfterTheNewTunnelAnswers() throws {
         let fixture = ControllerFixture()
+        let signedInAt = fixture.now
         fixture.controller.connect()
-        fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        fixture.now.addTimeInterval(20)
+        fixture.deliverSession(authenticatedAt: signedInAt)
         fixture.advance(2)
+        let scheduled = signedInAt.addingTimeInterval(35_940)
+        #expect(fixture.controller.renewsAt == scheduled)
         #expect(fixture.controller.connection == .connected)
-        fixture.advance(36000)
+        fixture.advance(scheduled.timeIntervalSince(fixture.now) - 1)
+        #expect(fixture.operations.filter { $0 == "stop" }.isEmpty)
+        fixture.delayedLogout = true
+        fixture.advance(1)
         fixture.advance(2)
-        fixture.deferredProbes = true
-        fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
         fixture.advance(2)
-        #expect(fixture.controller.statistics.renewals == 0)
-        #expect(fixture.activityChanges.isEmpty)
-        fixture.probeReplies.removeFirst()(12)
-        #expect(fixture.controller.statistics.renewals == 1)
-        #expect(fixture.activityChanges.count == 1)
-        let change = try #require(fixture.activityChanges.first)
-        guard case .add(let entry) = change else {
-            Issue.record("Expected an expiry renewal")
+        #expect(fixture.operations.filter { $0 == "stop" }.count == 1)
+        #expect(fixture.authentication.starts == 1)
+        guard case .add(let entry) = try #require(fixture.activityChanges.first) else {
+            Issue.record("Expected a saved renewal attempt")
             return
         }
-        #expect(entry.outcome == .renewed)
+        #expect(entry.startedAt == scheduled)
+        #expect(entry.outcome == .waiting)
         #expect(entry.cause == nil)
+        fixture.helper["running"] = false
+        fixture.advance(2)
+        #expect(fixture.authentication.starts == 1)
+        fixture.helper["phase"] = "stopped"
+        fixture.helper["logout"] = "succeeded"
+        fixture.advance(2)
+        #expect(fixture.authentication.starts == 2)
+        guard case .logout(let logoutID, .succeeded) = try #require(fixture.activityChanges.last) else {
+            Issue.record("Expected the logout result")
+            return
+        }
+        #expect(logoutID == entry.id)
+        fixture.deferredProbes = true
+        fixture.deliverSession()
+        fixture.advance(2)
+        #expect(fixture.controller.statistics.renewals == 0)
+        #expect(fixture.activityChanges.count == 2)
+        fixture.probeReplies.removeFirst()(12)
+        #expect(fixture.controller.statistics.renewals == 1)
+        #expect(fixture.controller.statistics.automaticRecoveries == 0)
+        #expect(fixture.controller.statistics.interruptionsToday == 0)
+        fixture.advance(1)
+        #expect(fixture.activityChanges.count == 3)
+        guard case .finish(let finishedID, .renewed, let seconds) = try #require(fixture.activityChanges.last) else {
+            Issue.record("Expected a verified renewal")
+            return
+        }
+        #expect(finishedID == entry.id)
+        #expect(seconds == 10)
+    }
+
+    @Test func aRenewalConflictRecordsTheActualRecoveryAfterAction() {
+        let fixture = ControllerFixture()
+        fixture.kaistAnswers = [10, 12]
+        fixture.controller.connect()
+        fixture.deliverSession()
+        fixture.advance(2)
+        fixture.advance(35_938)
+        fixture.advance(2)
+        fixture.authentication.event?(["event": "replacement", "expires_at": fixture.now.timeIntervalSince1970 + 60])
+        #expect(fixture.authentication.confirmations == 0)
+        #expect(fixture.controller.statistics.renewals == 0)
+        fixture.controller.replaceOtherSession()
+        fixture.deliverSession()
+        fixture.advance(2)
+        #expect(fixture.controller.connection == .connected)
+        #expect(fixture.controller.statistics.renewals == 1)
+        #expect(fixture.controller.statistics.automaticRecoveries == 0)
+        #expect(fixture.controller.statistics.recoveriesNeedingAttention == 1)
+        #expect(fixture.activityChanges.contains {
+            if case .finish(_, .renewedAfterAction, _) = $0 { return true }
+            return false
+        })
+        #expect(fixture.activityChanges.contains {
+            if case .finish(_, .recoveryAfterAction, _) = $0 { return true }
+            return false
+        })
     }
 
     @Test func aFailedSaveIsNotReportedAsAnAcceptedCommand() {
@@ -270,7 +344,7 @@ struct ControllerTests {
         fixture.controller.replaceOtherSession()
         #expect(fixture.authentication.confirmations == 1)
         #expect(fixture.authentication.starts == 1)
-        fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        fixture.deliverSession()
         fixture.advance(2)
         #expect(fixture.controller.connection == .connected)
     }
@@ -299,7 +373,7 @@ struct ControllerTests {
         }
         // A late worker event cannot restore the old confirmation or start its tunnel.
         oldEvent?(["event": "replacement", "expires_at": fixture.now.addingTimeInterval(120).timeIntervalSince1970])
-        oldEvent?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        oldEvent?(fixture.sessionEvent())
         fixture.controller.replaceOtherSession()
         #expect(fixture.authentication.confirmations == 0)
         #expect(fixture.controller.confirmationExpiresAt == nil)
@@ -416,7 +490,7 @@ struct ControllerTests {
     @Test func repeatedConnectKeepsTheHealthyTransportAndDoesNotRequestAnotherCode() {
         let fixture = ControllerFixture()
         fixture.controller.connect()
-        fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        fixture.deliverSession()
         fixture.advance(2)
         #expect(fixture.controller.connection == .connected)
         fixture.controller.connect()
@@ -431,7 +505,7 @@ struct ControllerTests {
         let fixture = ControllerFixture()
         fixture.controller.connect()
         fixture.controller.disconnect()
-        fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        fixture.deliverSession()
         fixture.controller.networkChanged(false)
         fixture.controller.networkChanged(true)
         fixture.controller.refresh()
@@ -448,14 +522,52 @@ struct ControllerTests {
         #expect(fixture.authentication.starts == 0)
     }
 
-    @Test func expiryStopsTheOldSessionThenSignsInAgain() {
+    @Test func wakingAfterExpiryStartsOneRenewalWithoutResumingTheOldSession() {
         let fixture = ControllerFixture()
         fixture.helper = ["protocol": 1, "running": true, "session_available": false, "phase": "connected", "expires_at": 9999.0]
-        fixture.controller.connect()
+        fixture.initial.desired = true
+        fixture.controller.setSleeping(true)
+        fixture.controller.networkChanged(true)
+        fixture.controller.setSleeping(false)
+        fixture.advance(2)
         #expect(fixture.operations.contains("stop"))
-        #expect(fixture.saved.desired)
+        #expect(!fixture.operations.contains("resume"))
+        #expect(fixture.controller.settings.desired)
         fixture.advance(2)
         #expect(fixture.authentication.starts == 1)
+    }
+
+    @Test func aDetachedSessionIsRestoredBeforeTheAppTriesToLogItOut() {
+        let fixture = ControllerFixture()
+        fixture.initial.desired = true
+        fixture.helper["session_available"] = true
+        fixture.helper["expires_at"] = fixture.now.timeIntervalSince1970 + 30.0
+        fixture.controller.refresh()
+        #expect(fixture.operations.last == "resume")
+        fixture.advance(2)
+        #expect(!fixture.operations.contains("stop"))
+        #expect(fixture.authentication.starts == 0)
+        fixture.helper["phase"] = "connected"
+        fixture.advance(2)
+        #expect(fixture.operations.filter { $0 == "stop" }.count == 1)
+        fixture.advance(2)
+        #expect(fixture.authentication.starts == 1)
+    }
+
+    @Test func cleanupFailureBlocksSignInButStillRecordsTheLogout() {
+        let fixture = ControllerFixture()
+        fixture.initial.desired = true
+        fixture.helper = ["protocol": 1, "running": true, "session_available": true, "phase": "connected", "expires_at": 10_030.0]
+        fixture.controller.refresh()
+        fixture.helper["logout"] = "succeeded"
+        fixture.helper["network_error"] = "Route cleanup failed."
+        fixture.advance(2)
+        #expect(fixture.controller.connection == .actionRequired)
+        #expect(fixture.authentication.starts == 0)
+        #expect(fixture.activityChanges.contains {
+            if case .logout(_, .succeeded) = $0 { return true }
+            return false
+        })
     }
 
     @Test func accountFailurePausesWithoutClearingIntentOrAutomaticallyRetrying() {
@@ -510,7 +622,7 @@ struct ControllerTests {
         let fixture = ControllerFixture()
         fixture.kaistAnswers = [14]
         fixture.controller.connect()
-        fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        fixture.deliverSession()
         fixture.advance(2)
         #expect(fixture.controller.connection == .connected)
         let status = fixture.controller.status()
@@ -524,7 +636,7 @@ struct ControllerTests {
         let fixture = ControllerFixture()
         fixture.kaistAnswers = [14, nil, nil]
         fixture.controller.connect()
-        fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        fixture.deliverSession()
         fixture.advance(2)
         #expect(fixture.controller.connection == .connected)
         fixture.controller.measure()
@@ -537,7 +649,7 @@ struct ControllerTests {
         let fixture = ControllerFixture()
         fixture.kaistAnswers = [nil, nil]
         fixture.controller.connect()
-        fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        fixture.deliverSession()
         fixture.advance(2)
         #expect(fixture.controller.connection == .waiting)
         #expect(fixture.controller.links[.kaist] == false)
@@ -549,7 +661,7 @@ struct ControllerTests {
         let fixture = ControllerFixture()
         fixture.deferredProbes = true
         fixture.controller.connect()
-        fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        fixture.deliverSession()
         fixture.advance(2)
         #expect(fixture.controller.connection == .connecting)
         fixture.controller.networkChanged(false)
@@ -576,9 +688,9 @@ struct ControllerTests {
         let oldEvent = fixture.authentication.event
         fixture.controller.disconnect()
         fixture.controller.connect()
-        oldEvent?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        oldEvent?(fixture.sessionEvent())
         #expect(!fixture.operations.contains("start"))
-        fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        fixture.deliverSession()
         #expect(fixture.operations.filter { $0 == "start" }.count == 1)
     }
 
@@ -586,7 +698,7 @@ struct ControllerTests {
         let fixture = ControllerFixture()
         fixture.controller.connect()
         fixture.deferredHelpers = true
-        fixture.authentication.event?(["event": "session", "cookie": "synthetic-cookie", "lifetime": 36000.0])
+        fixture.deliverSession()
         var confirmedBeforeSendingStop = false
         fixture.controller.changed = {
             if !fixture.operations.contains("stop") { confirmedBeforeSendingStop = fixture.controller.disconnectConfirmed }

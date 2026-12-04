@@ -25,7 +25,7 @@ If Command Line Tools are already installed, macOS says so. Then clone this repo
 ```sh
 git clone https://github.com/sangjinlee1012/auto-kvpn.git
 cd auto-kvpn
-git switch --detach v0.3.8
+git switch --detach v0.3.9
 ./scripts/test.sh
 ./scripts/install.sh
 ```
@@ -46,11 +46,11 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ## Upgrade
 
-Read the candidate's release notes first. In your existing clone, fetch and select the new tag. For 0.3.8:
+Read the candidate's release notes first. In your existing clone, fetch and select the new tag. For 0.3.9:
 
 ```sh
 git fetch origin --tags
-git switch --detach v0.3.8
+git switch --detach v0.3.9
 ./scripts/test.sh
 ./scripts/install.sh
 ```
@@ -75,7 +75,7 @@ A failure while replacing the system payload restores the previous app, helper a
 
 If recovery fails, the installer reports the retained staging directory under `/Library/PrivilegedHelperTools/auto-kvpn-install.*`. Do not delete it until recovery is complete. Rerunning the installer is the normal recovery path. If the system payload installed successfully but the login item could not start, fix the reported error and rerun installation. Power loss or a forced process kill cannot run the rollback handler. Those cases may require reinstalling from the checkout or recovering the retained files with administrator assistance.
 
-There is no one-click downgrade. Use a previously qualified source tag only after checking its settings format and platform requirements. Versions from 0.3.1 onward refuse to overwrite an unreadable or newer settings format. Earlier versions do not provide that protection. Keep a backup of the preferences before deliberately downgrading. Downgrading does not recover a gateway session or guarantee that older dependencies remain compatible.
+There is no one-click downgrade. Check the selected tag's settings format and platform requirements and keep a preferences backup. Versions from 0.3.1 onward refuse to overwrite unreadable or newer preferences. The 0.3.9 Activity upgrade preserves earlier entries. Builds from 0.3.6 through 0.3.8 leave the new database intact but cannot display or update it. Reinstall 0.3.9 or later to use that history again.
 
 ## Uninstall
 

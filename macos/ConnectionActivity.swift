@@ -57,6 +57,8 @@ enum ActivityOutcome: String {
     case ended
     case unknown
     case renewed
+    case renewalNeedsAction
+    case renewedAfterAction
 
     var title: String {
         switch self {
@@ -67,6 +69,8 @@ enum ActivityOutcome: String {
         case .ended: return "Connection request ended"
         case .unknown: return "Outcome unknown"
         case .renewed: return "Connected after renewal"
+        case .renewalNeedsAction: return "Renewal needed action"
+        case .renewedAfterAction: return "Connected after action"
         }
     }
 }
@@ -76,25 +80,31 @@ struct ActivityEntry: Identifiable {
     let startedAt: Date
     let cause: ActivityCause?
     let outcome: ActivityOutcome
-    /// Excludes known sleep. Available only for verified recoveries.
+    /// Awake time for recoveries. Elapsed time from start to verification for renewals.
     let recoverySeconds: TimeInterval?
+    var logout: LogoutOutcome? = nil
 
-    var title: String { cause?.title ?? "Session renewed" }
+    var title: String { cause?.title ?? "Session renewal" }
 
     var result: String {
-        guard let recoverySeconds else { return outcome.title }
-        return "\(outcome.title) in \(ReadingFormat.duration(recoverySeconds))"
+        var summary = outcome.title
+        if let recoverySeconds { summary += " in \(ReadingFormat.duration(recoverySeconds))" }
+        if let logout { summary += " · \(logout.title)" }
+        return summary
     }
 }
 
 enum ActivityChange {
     case add(ActivityEntry)
     case finish(UUID, ActivityOutcome, TimeInterval?)
+    case logout(UUID, LogoutOutcome)
+    case renewalNeedsAction(UUID)
 }
 
 /// A problem is one entry from first observed cause to terminal outcome, across retries and sleep.
 struct ActivityTracker {
     private var pending: UUID?
+    var hasPendingProblem: Bool { pending != nil }
 
     mutating func endRequest() -> ActivityChange? {
         guard let id = pending else { return nil }
@@ -103,7 +113,7 @@ struct ActivityTracker {
     }
 
     mutating func observe(at now: Date, requested: Bool, awake: Bool, connected: Bool, cause: ActivityCause?,
-                          recovery: RecoveryEvent?, renewed: Bool) -> [ActivityChange] {
+                          recovery: RecoveryEvent?) -> [ActivityChange] {
         guard requested else { return endRequest().map { [$0] } ?? [] }
         guard awake else { return [] }
         if !connected {
@@ -118,7 +128,7 @@ struct ActivityTracker {
             let outcome: ActivityOutcome = recovery.neededAttention ? .recoveryAfterAction : .automaticRecovery
             if let id = pending {
                 changes.append(.finish(id, outcome, recovery.seconds))
-            } else if !renewed {
+            } else {
                 changes.append(.add(ActivityEntry(id: UUID(), startedAt: recovery.startedAt, cause: .interruption,
                                                   outcome: outcome, recoverySeconds: recovery.seconds)))
             }
@@ -126,9 +136,6 @@ struct ActivityTracker {
             changes.append(.finish(id, .connected, nil))
         }
         pending = nil
-        if renewed {
-            changes.append(.add(ActivityEntry(id: UUID(), startedAt: now, cause: nil, outcome: .renewed, recoverySeconds: nil)))
-        }
         return changes
     }
 }

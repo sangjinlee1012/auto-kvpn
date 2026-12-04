@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.9 — 2026-12-04 (installation candidate)
+
+- Scheduled renewal starts shortly before the estimated session expiry. The helper sends one logout signal and the app waits for the old tunnel to close before signing in again.
+- **Activity → Renewals** saves attempts from their start, including the logout result, whether action was needed and whether the new tunnel answered. Earlier Activity entries are preserved.
+
 ## 0.3.8 — 2026-12-04 (installation candidate)
 
 - **Replace Other Session…** remains available after the verified exchange expires or is interrupted. It starts a fresh sign-in if needed. If KAIST still reports a conflict, the app asks for confirmation against the new exchange.
