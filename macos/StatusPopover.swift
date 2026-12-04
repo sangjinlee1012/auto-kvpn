@@ -20,8 +20,11 @@ enum StatusCommand: Equatable {
 }
 
 private final class StatusPopoverModel: ObservableObject {
+    static let compactHeight: CGFloat = 560
+    static let actionHeight: CGFloat = 640
+
     @Published var snapshot: StatusSnapshot
-    @Published var height: CGFloat = 640
+    @Published var height = compactHeight
     @Published var period = HistoryPeriod.hour
     @Published var opening = 0
     @Published var showsRecentProblems = false
@@ -78,6 +81,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     private let closed: () -> Void
     private let preferences: DisplayPreferences
     private let model: StatusPopoverModel
+    private var availableHeight = StatusPopoverModel.actionHeight
     private var timer: Timer?
     private var preferenceChange: AnyCancellable?
     private(set) var isOpen = false
@@ -121,9 +125,8 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
             popover.contentViewController?.view.window?.makeKey()
             return true
         }
-        let available = (window.screen?.visibleFrame.height ?? 800) - 70
-        model.height = min(640, max(300, available))
-        popover.contentSize = NSSize(width: 420, height: model.height)
+        availableHeight = max(300, (window.screen?.visibleFrame.height ?? 800) - 70)
+        sizePanel(for: model.snapshot)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
         return popover.isShown
@@ -148,7 +151,19 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     /// Push connection changes immediately. Timer ticks only copy readings, never request network work.
     func update() {
         guard isOpen else { return }
-        model.snapshot = readSnapshot()
+        let snapshot = readSnapshot()
+        model.snapshot = snapshot
+        sizePanel(for: snapshot)
+    }
+
+    /// Give instructions and recovery controls more room as soon as they appear.
+    private func sizePanel(for snapshot: StatusSnapshot) {
+        let needsRoom = snapshot.shield.needsSetup || snapshot.connection == .actionRequired
+            || (snapshot.connection != .connected && snapshot.finding != nil)
+        let preferred = needsRoom ? StatusPopoverModel.actionHeight : StatusPopoverModel.compactHeight
+        let size = NSSize(width: 420, height: min(preferred, availableHeight))
+        if model.height != size.height { model.height = size.height }
+        if popover.contentSize != size { popover.contentSize = size }
     }
 
     private func scheduleRefresh(_ interval: DisplayRefreshInterval) {

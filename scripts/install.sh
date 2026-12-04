@@ -1,27 +1,16 @@
 #!/bin/bash
 # Build, install and start Auto KVPN. Functions may be sourced for isolated output checks.
-
-# Color is only an aid to text. Logs, redirected streams, NO_COLOR and dumb terminals remain plain.
-terminal_line() {
-    local descriptor=$1
-    local color=$2
-    local message=$3
-    if [[ -t $descriptor && -z ${NO_COLOR+x} && ${TERM:-dumb} != dumb ]]; then
-        printf '\033[%sm%s\033[0m\n' "$color" "$message" >&"$descriptor"
-    else
-        printf '%s\n' "$message" >&"$descriptor"
-    fi
-}
+source "$(dirname "${BASH_SOURCE[0]}")/build.sh"
 
 # Preserve command output in the log and make the failing stage and its diagnostic visible.
 run_step() {
+    begin_operation "$1"
+    shift
     if "$@" >>"$log" 2>&1; then
-        terminal_line 1 32 '      Done'
+        complete_operation
         return
     fi
-    terminal_line 2 31 '      Failed'
-    printf '\nLast output from %s:\n' "$log" >&2
-    tail -n 25 "$log" >&2
+    report_operation_failure
     exit 1
 }
 
@@ -37,28 +26,37 @@ main() {
     cd "$(dirname "${BASH_SOURCE[0]}")/.."
     [[ $EUID != 0 ]] || { echo 'Run this installer as your normal Mac user, without sudo.' >&2; exit 1; }
     version=$(cat VERSION)
-    log="$PWD/build/install.log"
+    local log="$PWD/build/install.log"
+    local progress_fd=3
+    local progress_error_fd=4
+    # Keep milestones and failures visible while build tools write diagnostics to the log.
+    exec 3>&1 4>&2
     mkdir -p build
     : > "$log"
     terminal_line 1 1 "Auto KVPN $version — Install or upgrade"
     printf 'Build output: %s\n' "$log"
     printf '\n[1/4] Preparing signing certificate\n'
-    run_step ./scripts/create-signing-certificate.sh
+    start_progress 1
+    run_step 'Checking local signing identity' ./scripts/create-signing-certificate.sh
     printf '\n[2/4] Building and checking\n'
     printf '      If macOS asks codesign to use “Auto KVPN Local Signing”,\n'
     printf '      enter your login password in that dialog. Always Allow permits future builds.\n'
     # Always build the selected source with the stable local identity.
-    run_step ./scripts/build.sh
+    build_local >>"$log" 2>&1
     # Two VPN clients would fight over routes and DNS. Auto KVPN's own OpenConnect is replaced below.
     if ps -axo comm= | grep -E '(^|/)openconnect$' | grep -vqx /Library/PrivilegedHelperTools/local.auto-kvpn/runtime/openconnect; then
         echo 'Another OpenConnect is running, for example the old terminal tool. Stop it, then run this again.' >&2
         exit 1
     fi
     printf '\n[3/4] Installing app and helper\n'
+    start_progress 3
+    begin_operation 'Requesting administrator authorization'
     terminal_line 1 33 '      sudo may ask for your Mac administrator password.'
     printf '      Nothing appears while you type. Auto KVPN never receives this password.\n'
     # Ask first, so a refused password leaves the installed version running and unchanged.
     sudo -v -p "Mac administrator password: " || { terminal_line 2 31 "      Installed copy was not replaced."; exit 1; }
+    complete_operation
+    begin_operation 'Stopping previous app'
     uid=$(id -u)
     launch_agent="$HOME/Library/LaunchAgents/local.auto-kvpn.app.plist"
     installation_notice=""
@@ -95,8 +93,11 @@ main() {
         echo 'An older app copy is still closing. Nothing was replaced. Try again after it stops.' >&2
         exit 1
     fi
-    run_step sudo /bin/bash "$PWD/scripts/install-system.sh" "$PWD/build" "$uid"
+    complete_operation
+    run_step 'Installing and checking the system helper' sudo /bin/bash "$PWD/scripts/install-system.sh" "$PWD/build" "$uid"
     printf '\n[4/4] Starting Auto KVPN\n'
+    start_progress 3
+    begin_operation 'Preparing the login item'
     mkdir -p "$HOME/Library/LaunchAgents" "$HOME/.local/bin"
     notice="$HOME/Library/Application Support/auto-kvpn/installation-complete"
     if prepare_installation_notice "$notice"; then
@@ -115,7 +116,11 @@ main() {
 PLIST
     chmod 600 "$launch_agent"
     ln -sfn /Applications/AutoKVPN.app/Contents/MacOS/auto-kvpn "$HOME/.local/bin/auto-kvpn"
+    complete_operation
+    begin_operation 'Starting the app'
     launchctl bootstrap "gui/$uid" "$launch_agent"
+    complete_operation
+    begin_operation 'Waiting for app readiness'
     app_ready=0
     for _ in {1..20}; do
         if /Applications/AutoKVPN.app/Contents/MacOS/auto-kvpn status --json 2>/dev/null |
@@ -130,7 +135,7 @@ PLIST
         exit 1
     fi
     trap - EXIT
-    terminal_line 1 32 '      Done'
+    complete_operation
     printf '\n'
     terminal_line 1 1 'Ready'
     printf '  App:      /Applications/AutoKVPN.app\n'

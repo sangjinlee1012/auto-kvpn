@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.12 — 2026-12-05 (installation candidate)
+
+- The installer shows completed operations, their percentage within each stage, and elapsed time during a terminal build.
+- The shorter status panel brings History closer to the top. Setup groups prerequisites and optional permissions and keeps Connect or View Status in the footer.
+- Performance leads with the matched route result and groups routine checks separately. Connection Details aligns readings by connection and today.
+
 ## 0.3.11 — 2026-12-05 (installation candidate)
 
 - Every installation opens Setup or the live status panel, with the next action visible for first-time and returning users.

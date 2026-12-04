@@ -1,4 +1,4 @@
-// Live connection presentation with separate status, history, performance and technical details.
+// The connection summary, actions and history in the live status panel.
 import AppKit
 import SwiftUI
 
@@ -9,7 +9,6 @@ struct StatusSnapshot {
     var links: [PathLink: Bool] = [:]
     var address: String?
     var renewsAt: Date?
-    var sessionStartedAt: Date?
     var routes: String?
     var network: String?
     var traffic: (received: UInt64, sent: UInt64)?
@@ -69,7 +68,6 @@ extension StatusSnapshot {
         let tunnel = controller.tunnel
         address = (tunnel["address"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         renewsAt = controller.renewsAt
-        if let start = tunnel["session_started_at"] as? Double, start > 0 { sessionStartedAt = Date(timeIntervalSince1970: start) }
         routes = tunnel["routes"] as? String
         network = controller.path?.network?.service
         statistics = controller.statistics
@@ -120,77 +118,47 @@ struct StatusCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            connectionSection.padding(.bottom, 16)
+            connectionSection.padding(.bottom, 12)
             Divider()
             historySection.padding(.vertical, 16)
             Divider()
             StatusDisclosure(title: "Performance") {
-                VStack(alignment: .leading, spacing: 16) {
-                    RouteComparisonReading(snapshot: snapshot, period: period, compare: { perform(.compareRoutes) })
-                    Divider()
-                    ProbeReading(title: "VPN check", scope: "KAIST DNS through KVPN",
-                                 summary: ProbeSummary(snapshot.statistics.kaist, at: snapshot.capturedAt, period: period))
-                    ProbeReading(title: "Network check", scope: "Apple connectivity check outside KVPN",
-                                 summary: ProbeSummary(snapshot.statistics.internet, at: snapshot.capturedAt, period: period))
-                    Text("Low <100 ms · moderate 100–199 ms · high ≥200 ms")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Text("Different checks. Their difference is not VPN slowdown. See Help for interpretation.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }.padding(.vertical, 12)
+                PerformanceDetails(snapshot: snapshot, period: period) { perform(.compareRoutes) }
+            }
             Divider()
             StatusDisclosure(title: "Connection Details") {
-                VStack(alignment: .leading, spacing: 10) {
-                    detail("Network", snapshot.network ?? "Not checked")
-                    detail("VPN address", snapshot.address ?? "Unavailable")
-                    detail("First connection observed", snapshot.statistics.firstConnectedAt.map(milestone) ?? "None yet")
-                    detail("Last session renewal", snapshot.statistics.lastRenewalAt.map(milestone) ?? "None observed")
-                    detail("Recovered interruptions today", String(snapshot.statistics.interruptionsToday))
-                    detail("Longest observed gap today", ReadingFormat.duration(snapshot.statistics.longestGapToday))
-                    if let traffic = snapshot.traffic {
-                        detail("VPN data received", ReadingFormat.bytes(traffic.received))
-                        detail("VPN data sent", ReadingFormat.bytes(traffic.sent))
-                        Text("Data totals belong to the current tunnel and restart when it is rebuilt.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Text("Recovery times exclude sleep. History is observed app state, not continuous SSH availability.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }.padding(.top, 12)
+                ConnectionDetails(snapshot: snapshot)
+            }
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 16)
+        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var connectionSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(snapshot.shield.title, systemImage: snapshot.shield.symbol)
-                .font(.title3.weight(.semibold)).foregroundStyle(snapshot.shield.tint)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Label(snapshot.shield.title, systemImage: snapshot.shield.symbol)
+                    .font(.title3.weight(.semibold)).foregroundStyle(snapshot.shield.tint)
+                Spacer()
+                if disconnectInHeader { Button("Disconnect") { perform(.disconnect) } }
+            }
             if snapshot.installationComplete {
                 Text("Installation complete").font(.caption).foregroundStyle(.secondary)
             }
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 5) {
                 if snapshot.shield.needsSetup, let requirement = snapshot.setup?.requirement {
                     Text(requirement).font(.callout).fixedSize(horizontal: false, vertical: true)
                 } else if snapshot.connection == .connected {
                     if let expiry = snapshot.renewsAt {
                         Text(expiry > snapshot.capturedAt
-                             ? "Renews in \(ReadingFormat.duration(expiry.timeIntervalSince(snapshot.capturedAt))) · at \(time(expiry))"
+                             ? "Renews at \(time(expiry)) · \(ReadingFormat.duration(expiry.timeIntervalSince(snapshot.capturedAt))) left"
                              : "Renewal is due. The next controller check will handle it.")
                             .font(.callout)
                     }
-                    Text(snapshot.routes == "full" ? "All IPv4 internet traffic uses KVPN."
-                         : snapshot.routes == "split" ? "KVPN carries KAIST traffic only." : "Routing information is unavailable.")
-                        .font(.callout).foregroundStyle(.secondary)
-                    if let since = snapshot.statistics.connectedSince {
-                        Text("Connected for \(ReadingFormat.duration(snapshot.capturedAt.timeIntervalSince(since))).")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    if let start = snapshot.sessionStartedAt, let end = snapshot.renewsAt, end > start {
-                        ProgressView(value: min(1, max(0, snapshot.capturedAt.timeIntervalSince(start) / end.timeIntervalSince(start))))
-                            .accessibilityLabel("Current session elapsed")
-                    }
+                    Text(snapshot.routes == "full" ? "All IPv4 traffic through KVPN"
+                         : snapshot.routes == "split" ? "KAIST traffic only" : "Routing information unavailable")
+                        .font(.caption).foregroundStyle(.secondary)
                 } else {
                     Text(snapshot.installationComplete && snapshot.connection == .off ? "Choose Connect when you’re ready." : snapshot.message)
                         .font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -218,9 +186,13 @@ struct StatusCard: View {
                     if !snapshot.links.isEmpty { PathChain(links: snapshot.links) }
                 }
             }
-            connectionActions
+            if !disconnectInHeader { connectionActions }
             if let setup = snapshot.setup { setupSection(setup) }
         }
+    }
+
+    private var disconnectInHeader: Bool {
+        snapshot.connection == .connected && !snapshot.shield.needsSetup && snapshot.needsDisconnect
     }
 
     private var connectionActions: some View {
@@ -258,7 +230,6 @@ struct StatusCard: View {
 
     private func setupSection(_ setup: SetupStatus) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("Setup").font(.caption.weight(.semibold))
             if setup.optionalActions.count <= 1 {
                 setupRow("\(setup.automaticSMS) · \(setup.alerts)", action: setup.optionalActions.first)
             } else {
@@ -343,17 +314,6 @@ struct StatusCard: View {
 
     private func time(_ date: Date) -> String { ReadingFormat.time(date, relativeTo: snapshot.capturedAt) }
 
-    private func milestone(_ date: Date) -> String {
-        ReadingFormat.time(date, relativeTo: snapshot.capturedAt, includeDate: true)
-    }
-
-    private func detail(_ name: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(name).foregroundStyle(.secondary)
-            Spacer(minLength: 8)
-            Text(value).multilineTextAlignment(.trailing).textSelection(.enabled)
-        }.font(.caption)
-    }
 }
 
 /// The complete heading is a button, not just the small chevron. Expansion survives live updates.
@@ -366,48 +326,18 @@ private struct StatusDisclosure<Content: View>: View {
         VStack(alignment: .leading, spacing: 14) {
             Button { expanded.toggle() } label: {
                 HStack(spacing: 8) {
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        .font(.caption.weight(.semibold)).frame(width: 10)
+                        .accessibilityHidden(true)
                     Text(title).font(.headline)
                     Spacer()
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption.weight(.semibold))
                 }.contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             if expanded { content() }
         }
-    }
-}
-
-/// A probe's endpoint, last result and bounded history. Interpretation always refers to this check.
-struct ProbeReading: View {
-    let title: String
-    let scope: String
-    let summary: ProbeSummary
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(title).fontWeight(.medium)
-                Spacer()
-                Text(summary.interpretation)
-            }.font(.callout)
-            Text(scope).font(.caption).foregroundStyle(.secondary)
-            if let latest = summary.latest {
-                Text("Last: \(latest.milliseconds.map(ReadingFormat.delay) ?? "failed") · \(ReadingFormat.time(latest.time, relativeTo: summary.at, seconds: true))")
-                    .font(.caption.monospacedDigit())
-            }
-            if !summary.samples.isEmpty {
-                Text(history).font(.caption).foregroundStyle(.secondary)
-            } else {
-                Text("No checks collected in this period.").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private var history: String {
-        let count = "\(summary.answered)/\(summary.samples.count) checks answered in \(summary.period.rawValue)"
-        guard summary.answered >= 3, let median = summary.median else { return count }
-        return "Typical \(ReadingFormat.delay(median)) · " + count
+        .padding(.vertical, 12)
     }
 }
 
@@ -419,52 +349,5 @@ struct PathChain: View {
         let shown = PathLink.allCases.prefix { links[$0] == true } + PathLink.allCases.filter { links[$0] == false }.prefix(1)
         Text(shown.map { (links[$0] == true ? "✓ " : "✕ ") + $0.title }.joined(separator: " › "))
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// A fair comparison needs a successful matched pair. Negative differences remain visible.
-struct RouteComparisonReading: View {
-    let snapshot: StatusSnapshot
-    let period: HistoryPeriod
-    let compare: () -> Void
-
-    var body: some View {
-        let samples = snapshot.statistics.routeComparisons(in: period, at: snapshot.capturedAt)
-        let differences = samples.compactMap(\.extraMilliseconds)
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Extra delay via KVPN").fontWeight(.medium)
-            if let latest = samples.last {
-                if let difference = latest.extraMilliseconds {
-                    Text(Self.difference(difference)).font(.callout.monospacedDigit())
-                } else {
-                    Text(latest.viaVPN == nil ? "VPN check failed. Comparison unavailable."
-                         : "Only the VPN check answered. Direct comparison unavailable.")
-                        .font(.callout)
-                }
-                Text("Via KVPN: \(latest.viaVPN.map(ReadingFormat.delay) ?? "failed") · direct: \(latest.direct.map(ReadingFormat.delay) ?? "failed")")
-                    .font(.caption.monospacedDigit())
-                Text("Same DNS server: \(latest.destination) · \(ReadingFormat.time(latest.time, relativeTo: snapshot.capturedAt, seconds: true))")
-                    .font(.caption).foregroundStyle(.secondary)
-            } else {
-                Text("No comparisons in this period.").font(.caption).foregroundStyle(.secondary)
-            }
-            if differences.count >= 3, let typical = Statistics.median(differences) {
-                Text("Typical: \(Self.difference(typical))").font(.caption)
-            }
-            if !samples.isEmpty {
-                Text("\(differences.count)/\(samples.count) comparable pairs in \(period.rawValue).")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Button(snapshot.comparingRoutes ? "Comparing…" : "Compare Routes", action: compare)
-                .disabled(snapshot.comparingRoutes || snapshot.connection != .connected).controlSize(.small)
-            if let message = snapshot.comparisonMessage { Text(message).font(.caption) }
-            Text("Route delay only, not download speed. Direct access may be blocked.")
-                .font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    static func difference(_ milliseconds: Double) -> String {
-        if milliseconds == 0 { return "Same measured delay" }
-        return ReadingFormat.delay(abs(milliseconds)) + (milliseconds > 0 ? " more through KVPN" : " less through KVPN")
     }
 }

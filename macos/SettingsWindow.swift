@@ -29,7 +29,8 @@ private struct SettingsPage<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        content().padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        content().padding(.horizontal, 20).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 
@@ -67,33 +68,32 @@ struct SetupView: View {
     @ObservedObject var model: SetupModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Connect to KAIST").font(.headline)
-                if model.installationComplete {
-                    Text("Installation complete").font(.caption).foregroundStyle(.secondary)
-                }
-                Text(setupInstruction).font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        VStack(alignment: .leading, spacing: 10) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    row("System helper", model.helper)
+                VStack(alignment: .leading, spacing: 12) {
+                    if model.installationComplete {
+                        Label("Installation complete", systemImage: "checkmark.circle")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Text("Required").font(.headline).accessibilityAddTraits(.isHeader)
+                    row("System helper", model.helper, readyDetail: "Installed and running.")
                     row("KAIST account", model.account)
                     Divider()
-                    Text("Optional Setup").font(.headline).accessibilityAddTraits(.isHeader)
-                    row("Automatic SMS codes", model.codes)
-                    row("Notifications", model.notifications)
+                    Text("Optional").font(.headline).accessibilityAddTraits(.isHeader)
+                    row("Automatic SMS codes", model.codes, readyDetail: "Codes are read from Messages.")
+                    row("Notifications", model.notifications, readyDetail: "Alerts on.")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.trailing, 8)
             }
+            Divider()
             HStack {
                 Button("Check Again") { model.refresh() }
                 Button("Remove Auto KVPN…") { model.remove() }
                 Spacer()
                 if model.controller.settings.desired {
                     Button("View Status", action: model.showStatus)
+                        .buttonStyle(.borderedProminent)
                 } else if model.readyToConnect {
                     Button("Connect") {
                         model.controller.connect()
@@ -104,26 +104,20 @@ struct SetupView: View {
         }
     }
 
-    private var setupInstruction: String {
-        if model.controller.settings.desired { return "Open the status panel for the connection progress and any action it needs." }
-        if model.readyToConnect { return "Choose Connect to start. You can enter the SMS code by hand when asked." }
-        if model.helper.state == .needed { return "Follow the system helper instructions below to prepare this Mac." }
-        if model.account.state == .needed { return "Save your KAIST account first. Then choose Connect here." }
-        return "Checking this Mac for the requirements to connect."
-    }
-
-    private func row(_ title: String, _ item: SetupItem) -> some View {
-        HStack(alignment: .top, spacing: 10) {
+    private func row(_ title: String, _ item: SetupItem, readyDetail: String? = nil) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 9) {
             Image(systemName: item.state == .done ? "checkmark.circle.fill" : item.state == .needed ? "exclamationmark.circle.fill" : "circle.dotted")
                 .foregroundStyle(item.state == .done ? Color.green : item.state == .needed ? Color.orange : Color.secondary)
-                .font(.title3)
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline)
-                Text(item.detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                if let button = item.button, let action = item.action { Button(button, action: action).padding(.top, 2) }
+                HStack(alignment: .firstTextBaseline) {
+                    Text(title).fontWeight(.medium)
+                    Spacer(minLength: 8)
+                    if let button = item.button, let action = item.action { Button(button, action: action) }
+                }
+                Text(item.state == .done ? readyDetail ?? item.detail : item.detail)
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 0)
-        }
+        }.font(.callout)
     }
 }
 

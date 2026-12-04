@@ -21,10 +21,12 @@ struct PopoverTests {
         #expect(panel.refreshTimerInterval == nil)
         panel.popoverWillShow(Notification(name: NSPopover.willShowNotification))
         #expect(panel.refreshTimerInterval == 2)
+        let ordinaryHeight = panel.popover.contentSize.height
         current.connection = .actionRequired
         current.message = "The code was accepted. Another session is active."
         panel.update()
         #expect(panel.snapshot.connection == .actionRequired)
+        #expect(panel.popover.contentSize.height > ordinaryHeight)
         #expect(panel.popover.contentViewController?.view === view)
         // A timed reading update needs no connection event or manual refresh.
         current.capturedAt = current.capturedAt.addingTimeInterval(10)
@@ -42,6 +44,7 @@ struct PopoverTests {
         #expect(panel.snapshot.connection == .actionRequired)
         panel.popoverWillShow(Notification(name: NSPopover.willShowNotification))
         #expect(panel.snapshot.connection == .connected)
+        #expect(panel.popover.contentSize.height == ordinaryHeight)
         panel.popoverWillClose(Notification(name: NSPopover.willCloseNotification))
     }
 

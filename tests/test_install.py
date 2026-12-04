@@ -143,10 +143,46 @@ class UserInstallerTests(unittest.TestCase):
     def test_failed_stage_preserves_diagnostic_and_exit_failure(self):
         with tempfile.TemporaryDirectory() as folder:
             log = Path(folder) / "install.log"
-            code = """source "$1"; log=$2; run_step /bin/bash -c 'echo "synthetic build failure"; exit 7'"""
+            code = """source "$1"; log=$2; progress_fd=1; start_progress 1
+run_step 'Test signing' /bin/bash -c 'echo "synthetic build failure"; exit 7'
+"""
             result = subprocess.run(["/bin/bash", "-c", code, "stage-test", str(self.installer), str(log)], capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("Failed", result.stderr)
+            self.assertIn("Failed: Test signing", result.stderr)
             self.assertIn("synthetic build failure", result.stderr)
             self.assertEqual(log.read_text(), "synthetic build failure\n")
-            self.assertNotIn("Ready", result.stdout)
+            self.assertNotIn("100%", result.stdout)
+
+    def test_build_milestones_advance_only_after_success(self):
+        code = r'''
+source "$1"
+progress_fd=1
+prepare_build() { :; }
+compile_app() {
+    if [[ $second_can_build == yes ]]; then return 0; fi
+    echo 'synthetic compiler diagnostic' >&2
+    return 7
+}
+compile_command() { :; }
+compile_helper() { :; }
+package_app() { :; }
+bundle_runtime() { :; }
+sign_build() { :; }
+verify_build() { :; }
+second_can_build=$2
+build_local
+'''
+        command = ["/bin/bash", "-c", code, "progress-test", str(self.installer)]
+        completed = subprocess.run([*command, "yes"], capture_output=True, text=True)
+        failed = subprocess.run([*command, "no"], capture_output=True, text=True)
+
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("12%  Compiling menu app · 1/8 operations complete", completed.stdout)
+        self.assertIn("87%  Checking packaged runtime · 7/8 operations complete", completed.stdout)
+        self.assertIn("100%  Complete", completed.stdout)
+        self.assertEqual(failed.returncode, 7)
+        self.assertIn("Failed: Compiling menu app", failed.stderr)
+        self.assertIn("synthetic compiler diagnostic", failed.stderr)
+        self.assertNotIn("Compiling command", failed.stdout)
+        self.assertNotIn("100%", failed.stdout)
+        self.assertNotIn("\x1b", completed.stdout)

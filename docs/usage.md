@@ -10,7 +10,7 @@ After installation, Auto KVPN opens **Setup** when the account or system helper 
 2. Back in **Setup**, choose **Connect**. The status panel opens at the menu bar shield and shows sign-in progress and any required action. If **System helper** needs attention, follow its repair or installation instructions first.
 3. If the app asks for the SMS code, choose **Enter Verification Code…** and type the current code. Once connected, Auto KVPN renews and restores the connection until you disconnect.
 
-**Optional Setup** groups automatic SMS and notifications. Manual SMS entry works without either permission. For automatic SMS, turn on **Text Message Forwarding** for this Mac in the iPhone’s Messages settings. Enable **Auto KVPN** in macOS **System Settings → Privacy & Security → Full Disk Access**. If missing, add `/Applications/AutoKVPN.app`. Choose **Quit & Reopen** if macOS offers it, then return to Setup and choose **Check Again**. If there is no recognizable recent KVPN code in Messages, enter the first code by hand. Later codes can be read automatically once the sender is recognizable. Choose **Enable Alerts…** in Setup or in the status panel to allow notifications about connection problems. If desktop alerts are unavailable, **Notification Settings…** opens the macOS controls.
+Setup lists the system helper and account under **Required**. **Optional** groups automatic SMS and notifications. Manual SMS entry works without either permission. For automatic SMS, turn on **Text Message Forwarding** for this Mac in the iPhone’s Messages settings. Enable **Auto KVPN** in macOS **System Settings → Privacy & Security → Full Disk Access**. If missing, add `/Applications/AutoKVPN.app`. Choose **Quit & Reopen** if macOS offers it, then return to Setup and choose **Check Again**. If there is no recognizable recent KVPN code in Messages, enter the first code by hand. Later codes can be read automatically once the sender is recognizable. Choose **Enable Alerts…** in Setup or in the status panel to allow notifications about connection problems. If desktop alerts are unavailable, **Notification Settings…** opens the macOS controls.
 
 To change a saved account, open **Settings → Account**. Saving changes restarts a connection you have already requested.
 
@@ -44,9 +44,9 @@ There is no hourly sign-in quota. Network and tunnel recovery remain automatic, 
 
 Click the shield to open the live status panel. Its default colors are green for Connected and amber for Setup required or Action required. An exclamation mark marks required action in either icon style. Choose **Settings → General → Menu Bar Icon → Monochrome** for the system appearance. Connection changes and their actions appear immediately while it is open. Statistics, connection duration and the history axis refresh every five seconds by default. Choose **Settings → General → Statistics refresh** for 2, 5, 10 or 30 seconds. The timer stops when the panel closes. This controls display refresh only, not network-check or authentication frequency. Each probe retains its actual measurement time.
 
-The action for a connection problem appears beside its explanation. Click anywhere on the **Performance** or **Connection Details** heading to expand it. These sections keep their expansion state through updates. Opening the panel returns to the top. **Help**, **Settings** and the **More actions** menu stay at the bottom.
+The action for a connection problem appears beside its explanation. The panel gives instructions extra room when the screen allows it. Click anywhere on the **Performance** or **Connection Details** heading to expand it. These sections keep their expansion state through updates. Opening the panel returns to the top. **Help**, **Settings** and the **More actions** menu stay at the bottom.
 
-The top shows the current state, routing mode, connection duration and time until renewal. The progress bar shows how far the session has progressed toward renewal. **Activity…** beside History opens saved connection activity. **More actions → About Auto KVPN** identifies the installed version and source commit.
+When connected, **Disconnect** appears beside the status. The lines below show when the session renews, the time remaining, what traffic uses KVPN, and the SMS and notification settings. **Connection Details** shows the current connection duration. **Activity…** beside History opens saved connection activity. **More actions → About Auto KVPN** identifies the installed version and source commit.
 
 ### Connection history
 
@@ -85,7 +85,7 @@ Activity keeps the latest 30 days and up to 1,000 entries on this Mac. Whichever
 **Performance** separates two questions:
 
 - **Extra delay via KVPN:** choose **Compare Routes** for two concurrent DNS requests to the same KAIST DNS server, one bound to the tunnel and one to the physical interface. A result such as **20 ms more through KVPN** means that request took 20 ms longer via the VPN. A faster VPN path is shown as **less through KVPN**. Both paths must answer. If direct access is blocked, the comparison is unavailable.
-- **VPN check / Network check:** routine observations of KAIST DNS through the tunnel and Apple's connectivity service outside the tunnel. They test different destinations and protocols. Subtracting them would not measure VPN slowdown.
+- **Routine checks:** **KAIST DNS** observes the tunnel and **Connectivity check** uses Apple’s service outside KVPN. Each has its own delay, check time and answer count. Compare Routes measures the difference using matched requests to the same destination.
 
 Compare Routes updates its result automatically when the bounded check finishes. It does not disconnect the VPN, sign in, change routes or run a download test. One comparison can be in flight. Results from a changed connection are discarded. The direct request deliberately travels outside KVPN, including when the gateway supplies full routing.
 
@@ -103,7 +103,7 @@ These are application guidance bands, not KAIST requirements or a measured ratin
 
 Routine checks run about once per minute while the tunnel is configured. Each reading includes its own check time. Readings older than 90 seconds are **Out of date**. **Typical** is the median of successful checks, shown after at least three answers. Answered counts include failures in the denominator and describe samples, not continuous uptime.
 
-Display units scale automatically: byte totals use bytes, KB, MB or GB as appropriate, and delays use ms or seconds. **Connection Details** reports data sent and received by the current tunnel. Those counters restart when the tunnel is rebuilt. Today's interruption count and longest observed gap use the Mac's local calendar day. Recovery durations exclude known sleep. Machine-readable values keep their named base units.
+Display units scale automatically: byte totals use bytes, KB, MB or GB as appropriate, and delays use ms or seconds. **Connection Details** groups the network, address, connection times and traffic together. Traffic totals restart when the tunnel is rebuilt. **Today** shows recovered interruptions and the longest observed gap in the Mac’s local calendar day. Recovery durations exclude known sleep. Machine-readable values keep their named base units.
 
 ## Sleep, moving and renewal
 
@@ -172,4 +172,4 @@ When reporting a problem, include the app/helper/runtime versions, macOS version
 - The app starts after login. It cannot renew while the Mac is asleep or logged out, without internet, or when authentication requires user action.
 - Automatic SMS depends on iPhone forwarding, macOS permissions and recognizing the sender. KAIST can change its sign-in pages and break this unofficial client.
 - The copied OpenConnect `nc` protocol is experimental. The transport uses deprecated macOS `sandbox-exec`. Future OS compatibility is not guaranteed.
-- Version 0.3.11 is an installation candidate. Live unattended renewal and physical network transitions require installed checks.
+- Version 0.3.12 is an installation candidate. Live unattended renewal and physical network transitions require installed checks.
