@@ -1,7 +1,6 @@
 // The Settings window: display preferences, the Setup checklist, the KAIST account and recent activity.
 import AppKit
 import SwiftUI
-import UserNotifications
 
 struct SettingsView: View {
     @ObservedObject var model: SetupModel
@@ -80,8 +79,13 @@ struct SetupView: View {
                     row("KAIST account", model.account)
                     Divider()
                     Text("Optional").font(.headline).accessibilityAddTraits(.isHeader)
-                    row("Automatic SMS codes", model.codes, readyDetail: "Codes are read from Messages.")
-                    row("Notifications", model.notifications, readyDetail: "Alerts on.")
+                    row("Automatic SMS codes", model.codes)
+                    row("Notifications", model.notifications, readyDetail: "Alerts on.", feedback: model.testNotification?.message) {
+                        if model.alertAvailability.canDeliver {
+                            Button("Send Test Notification", action: model.sendTestNotification)
+                                .disabled(model.testNotification == .sending)
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.trailing, 8)
@@ -104,7 +108,8 @@ struct SetupView: View {
         }
     }
 
-    private func row(_ title: String, _ item: SetupItem, readyDetail: String? = nil) -> some View {
+    private func row<Actions: View>(_ title: String, _ item: SetupItem, readyDetail: String? = nil,
+                                    feedback: String? = nil, @ViewBuilder actions: () -> Actions = { EmptyView() }) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 9) {
             Image(systemName: item.state == .done ? "checkmark.circle.fill" : item.state == .needed ? "exclamationmark.circle.fill" : "circle.dotted")
                 .foregroundStyle(item.state == .done ? Color.green : item.state == .needed ? Color.orange : Color.secondary)
@@ -113,9 +118,13 @@ struct SetupView: View {
                     Text(title).fontWeight(.medium)
                     Spacer(minLength: 8)
                     if let button = item.button, let action = item.action { Button(button, action: action) }
+                    actions()
                 }
                 Text(item.state == .done ? readyDetail ?? item.detail : item.detail)
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if let feedback {
+                    Text(feedback).font(.caption).fixedSize(horizontal: false, vertical: true)
+                }
             }
         }.font(.callout)
     }

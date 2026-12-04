@@ -48,12 +48,34 @@ struct SetupItem {
     var action: (() -> Void)?
 }
 
+/// Local feedback for an explicit test. macOS reports whether it accepted the request.
+enum TestNotificationState: Equatable {
+    case sending
+    case bannerAccepted
+    case quietAccepted
+    case acceptedWithChangedSettings
+    case unavailable
+    case failed
+
+    var message: String {
+        switch self {
+        case .sending: return "Sending test…"
+        case .bannerAccepted: return "macOS accepted the test. Look for a banner."
+        case .quietAccepted: return "macOS accepted the test. Look in Notification Center."
+        case .acceptedWithChangedSettings: return "macOS accepted the test. Alert settings changed during the test."
+        case .unavailable: return "Test unavailable. Review notification settings."
+        case .failed: return "macOS couldn’t schedule the test. Check System Settings → Notifications."
+        }
+    }
+}
+
 /// Connection prerequisites and optional features, shared by Settings and the menu.
 final class SetupModel: ObservableObject {
     @Published var helper = SetupItem()
     @Published var account = SetupItem()
     @Published var codes = SetupItem()
     @Published var notifications = SetupItem()
+    @Published private(set) var testNotification: TestNotificationState?
     @Published var activity: [String] = []
     @Published var tab = "setup"
     @Published var installationComplete = false
@@ -67,14 +89,19 @@ final class SetupModel: ObservableObject {
     private(set) var alertAvailability = AlertAvailability.checking
     private var pending = 0
     private var refreshAgain = false
+    private var notificationCheck = 0
+    private var appliedNotificationCheck = 0
     private let checks: SetupChecks
     private let storePassword: (String, String) throws -> Void
+    private let sendTestAlert: (AlertAvailability, @escaping (Bool) -> Void) -> Void
 
     init(controller: Controller, checks: SetupChecks = SetupChecks(),
-         storePassword: @escaping (String, String) throws -> Void = { try savePassword($0, username: $1) }) {
+         storePassword: @escaping (String, String) throws -> Void = { try savePassword($0, username: $1) },
+         sendTestAlert: @escaping (AlertAvailability, @escaping (Bool) -> Void) -> Void = { _, completion in completion(false) }) {
         self.controller = controller
         self.checks = checks
         self.storePassword = storePassword
+        self.sendTestAlert = sendTestAlert
     }
 
     var readyToConnect: Bool { helper.state == .done && account.state == .done }
@@ -111,6 +138,28 @@ final class SetupModel: ObservableObject {
         guard let action = item(for: step).action else { return false }
         action()
         return true
+    }
+
+    func sendTestNotification() {
+        guard alertAvailability.canDeliver, testNotification != .sending else { return }
+        testNotification = .sending
+        checkNotifications { [weak self] availability in
+            guard let self else { return }
+            guard availability.canDeliver else {
+                self.testNotification = .unavailable
+                return
+            }
+            self.sendTestAlert(availability) { [weak self] accepted in
+                guard let self else { return }
+                if !accepted {
+                    self.testNotification = .failed
+                } else if self.alertAvailability != availability {
+                    self.testNotification = .acceptedWithChangedSettings
+                } else {
+                    self.testNotification = availability == .quiet ? .quietAccepted : .bannerAccepted
+                }
+            }
+        }
     }
 
     private func item(for step: SetupStep) -> SetupItem {
@@ -175,7 +224,8 @@ final class SetupModel: ObservableObject {
         checks.codes { [weak self] value in
             guard let self else { return }
             if value["ready"] as? Bool == true {
-                self.codes = SetupItem(state: .done, detail: "SMS codes are read from Messages as they arrive.")
+                let message = value["message"] as? String ?? "Automatic SMS is ready."
+                self.codes = SetupItem(state: .done, detail: message)
             } else {
                 let reason = value["reason"] as? String
                 let message = value["message"] as? String ?? "Messages could not be checked. Reinstall Auto KVPN if Check Again keeps failing."
@@ -185,28 +235,45 @@ final class SetupModel: ObservableObject {
             }
             self.finishCheck()
         }
+        checkNotifications { [weak self] _ in self?.finishCheck() }
+    }
+
+    /// A later permission reading can arrive before a Setup refresh already in flight.
+    private func checkNotifications(_ completion: @escaping (AlertAvailability) -> Void) {
+        notificationCheck += 1
+        let check = notificationCheck
         checks.notifications { [weak self] availability in
             guard let self else { return }
-            self.alertAvailability = availability
-            switch availability {
-            case .checking:
-                self.notifications = SetupItem()
-            case .enabled:
-                self.notifications = SetupItem(state: .done, detail: "Get a macOS alert when Auto KVPN needs your attention.")
-            case .notRequested:
-                self.notifications = SetupItem(state: .needed, detail: "Get a macOS alert when Auto KVPN needs your attention.",
-                    button: "Enable Alerts…", action: { [weak self] in
-                        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in
-                            DispatchQueue.main.async { self?.refresh() }
-                        }
-                    })
-            case .quiet, .off:
-                let detail = availability == .quiet ? "macOS is set to show alerts quietly." : "Auto KVPN alerts are off in macOS."
-                self.notifications = SetupItem(state: .needed, detail: detail, button: "Notification Settings…", action: {
-                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
-                    })
+            if check > self.appliedNotificationCheck {
+                self.appliedNotificationCheck = check
+                self.updateNotifications(availability)
             }
-            self.finishCheck()
+            completion(self.alertAvailability)
+        }
+    }
+
+    private func updateNotifications(_ availability: AlertAvailability) {
+        if alertAvailability != availability, testNotification != .sending {
+            testNotification = nil
+        }
+        alertAvailability = availability
+        switch availability {
+        case .checking:
+            notifications = SetupItem()
+        case .enabled:
+            notifications = SetupItem(state: .done, detail: "Get a macOS alert when Auto KVPN needs your attention.")
+        case .notRequested:
+            notifications = SetupItem(state: .needed, detail: "Get a macOS alert when Auto KVPN needs your attention.",
+                button: "Enable Alerts…", action: { [weak self] in
+                    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in
+                        DispatchQueue.main.async { self?.refresh() }
+                    }
+                })
+        case .quiet, .off:
+            let detail = availability == .quiet ? "macOS is set to show alerts quietly." : "Auto KVPN alerts are off in macOS."
+            notifications = SetupItem(state: .needed, detail: detail, button: "Notification Settings…", action: {
+                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
+            })
         }
     }
 }

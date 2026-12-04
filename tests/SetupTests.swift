@@ -31,6 +31,67 @@ struct SetupTests {
         #expect(model.status.action(for: .alerts)?.title == "Notification Settings…")
     }
 
+    @Test func notificationTestUsesTheCurrentDeliveryModeWithoutTouchingTheTunnel() {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        fixture.deliverSession()
+        fixture.advance(2)
+        #expect(fixture.controller.connection == .connected)
+        let operationsBeforeTest = fixture.operations
+        var availability = AlertAvailability.enabled
+        var submitted: [AlertAvailability] = []
+        var complete: ((Bool) -> Void)?
+        let checks = SetupChecks(account: { _ in true }, helper: { $0(fixture.helper) }, codes: { $0([:]) },
+                                 notifications: { $0(availability) })
+        let model = SetupModel(controller: fixture.controller, checks: checks, sendTestAlert: { style, completion in
+            submitted.append(style)
+            complete = completion
+        })
+        model.refresh()
+        availability = .quiet
+        model.sendTestNotification()
+        model.sendTestNotification()
+        #expect(submitted == [.quiet])
+        #expect(model.testNotification == .sending)
+        #expect(model.alertAvailability == .quiet)
+        complete?(true)
+        #expect(model.testNotification == .quietAccepted)
+
+        availability = .enabled
+        model.sendTestNotification()
+        #expect(submitted == [.quiet, .enabled])
+        complete?(false)
+        #expect(model.testNotification == .failed)
+
+        model.sendTestNotification()
+        availability = .off
+        model.refresh()
+        complete?(true)
+        #expect(model.testNotification == .acceptedWithChangedSettings)
+
+        #expect(fixture.controller.connection == .connected)
+        #expect(fixture.operations == operationsBeforeTest)
+        #expect(fixture.authentication.starts == 1)
+    }
+
+    @Test func notificationTestChecksPermissionAgainAndUpdatesSetup() throws {
+        var readings: [(AlertAvailability) -> Void] = []
+        var sent = false
+        let checks = SetupChecks(helper: { $0(nil) }, codes: { $0([:]) }, notifications: { readings.append($0) })
+        let model = SetupModel(controller: Controller(settings: AccountSettings(), observesSystem: false), checks: checks,
+                               sendTestAlert: { _, _ in sent = true })
+        model.refresh()
+        try #require(readings.last)(.enabled)
+        model.refresh()
+        let oldRefresh = try #require(readings.last)
+        model.sendTestNotification()
+        try #require(readings.last)(.off)
+        oldRefresh(.enabled)
+        #expect(!sent)
+        #expect(model.alertAvailability == .off)
+        #expect(model.testNotification == .unavailable)
+    }
+
     @Test func installationNoticeIsConsumedOnce() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)

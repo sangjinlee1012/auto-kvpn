@@ -27,6 +27,8 @@ enum AlertAvailability: Equatable {
         case .enabled: return "Alerts on"
         }
     }
+
+    var canDeliver: Bool { self == .enabled || self == .quiet }
 }
 
 /// One notification. Its key identifies the situation, so the same one is never shown twice in a row.
@@ -87,15 +89,33 @@ struct NotificationPolicy {
 
 /// Delivers alerts through macOS notifications. Created only inside the installed app bundle.
 final class Notifier {
-    private let center = UNUserNotificationCenter.current()
+    private let clearRequests: (String) -> Void
+    private let schedule: (UNNotificationRequest, @escaping (Bool) -> Void) -> Void
     private var current: Alert?
     private var availability = AlertAvailability.checking
     private var deliveryID = UUID()
-    private let identifier = "auto-kvpn"
+    private let connectionIdentifier = "auto-kvpn"
+    private let testIdentifier = "auto-kvpn-test"
 
-    init(delegate: UNUserNotificationCenterDelegate) {
+    convenience init(delegate: UNUserNotificationCenterDelegate) {
+        let center = UNUserNotificationCenter.current()
         center.delegate = delegate
-        clear()
+        self.init(clearRequests: { identifier in
+            center.removePendingNotificationRequests(withIdentifiers: [identifier])
+            center.removeDeliveredNotifications(withIdentifiers: [identifier])
+        }, schedule: { request, completion in
+            center.add(request) { error in
+                let accepted = error == nil
+                DispatchQueue.main.async { completion(accepted) }
+            }
+        })
+    }
+
+    init(clearRequests: @escaping (String) -> Void,
+         schedule: @escaping (UNNotificationRequest, @escaping (Bool) -> Void) -> Void) {
+        self.clearRequests = clearRequests
+        self.schedule = schedule
+        clearRequests(connectionIdentifier)
     }
 
     /// Replace or clear the alert when the required action changes. Record submission, not presentation.
@@ -105,27 +125,33 @@ final class Notifier {
         self.availability = availability
         let id = UUID()
         deliveryID = id
-        clear()
+        clearRequests(connectionIdentifier)
         guard let alert, availability != .checking else { return }
-        guard availability == .enabled || availability == .quiet else {
+        guard availability.canDeliver else {
             report("macOS alert skipped because Auto KVPN alerts are off.")
             return
         }
-        let content = UNMutableNotificationContent()
-        content.title = alert.title
-        content.body = alert.body
-        if availability == .enabled { content.sound = .default }
-        center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil)) { [weak self] error in
-            let accepted = error == nil
-            DispatchQueue.main.async {
-                guard self?.deliveryID == id else { return }
-                report(accepted ? "macOS accepted the Auto KVPN alert." : "macOS could not schedule the Auto KVPN alert.")
-            }
+        submit(identifier: connectionIdentifier, title: alert.title, body: alert.body,
+               availability: availability) { [weak self] accepted in
+            guard self?.deliveryID == id else { return }
+            report(accepted ? "macOS accepted the Auto KVPN alert." : "macOS could not schedule the Auto KVPN alert.")
         }
     }
 
-    private func clear() {
-        center.removePendingNotificationRequests(withIdentifiers: [identifier])
-        center.removeDeliveredNotifications(withIdentifiers: [identifier])
+    /// Use the same presentation settings, with a separate request from connection alerts.
+    func sendTest(availability: AlertAvailability, completion: @escaping (Bool) -> Void) {
+        guard availability.canDeliver else { completion(false); return }
+        clearRequests(testIdentifier)
+        submit(identifier: testIdentifier, title: "Auto KVPN test notification",
+               body: "Sent from Auto KVPN Setup.", availability: availability, completion: completion)
+    }
+
+    private func submit(identifier: String, title: String, body: String, availability: AlertAvailability,
+                        completion: @escaping (Bool) -> Void) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        if availability == .enabled { content.sound = .default }
+        schedule(UNNotificationRequest(identifier: identifier, content: content, trigger: nil), completion)
     }
 }

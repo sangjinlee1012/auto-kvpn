@@ -10,7 +10,10 @@ After installation, Auto KVPN opens **Setup** when the account or system helper 
 2. Back in **Setup**, choose **Connect**. The status panel opens at the menu bar shield and shows sign-in progress and any required action. If **System helper** needs attention, follow its repair or installation instructions first.
 3. If the app asks for the SMS code, choose **Enter Verification Code…** and type the current code. Once connected, Auto KVPN renews and restores the connection until you disconnect.
 
-Setup lists the system helper and account under **Required**. **Optional** groups automatic SMS and notifications. Manual SMS entry works without either permission. For automatic SMS, turn on **Text Message Forwarding** for this Mac in the iPhone’s Messages settings. Enable **Auto KVPN** in macOS **System Settings → Privacy & Security → Full Disk Access**. If missing, add `/Applications/AutoKVPN.app`. Choose **Quit & Reopen** if macOS offers it, then return to Setup and choose **Check Again**. If there is no recognizable recent KVPN code in Messages, enter the first code by hand. Later codes can be read automatically once the sender is recognizable. Choose **Enable Alerts…** in Setup or in the status panel to allow notifications about connection problems. If desktop alerts are unavailable, **Notification Settings…** opens the macOS controls.
+**Settings → Setup → Optional** has two options. You can enter SMS codes manually with both off.
+
+- **Automatic SMS codes.** Turn on **Text Message Forwarding** for this Mac in the iPhone’s Messages settings. Under **System Settings → Privacy & Security → Full Disk Access**, enable Auto KVPN. Add `/Applications/AutoKVPN.app` if needed. Choose **Quit & Reopen** if offered, then **Check Again** in Setup. The check verifies Messages access and recognizes the KVPN sender from a recent code. Enter the next code manually if Setup cannot identify the sender.
+- **Notifications.** Choose **Enable Alerts…** or open **Notification Settings…** to review macOS permissions. When alerts are available, **Send Test Notification** reports whether macOS accepted the test and where to look. The VPN keeps running. Look for a banner with **Alerts on**, or check Notification Center with **Alerts quiet**. Focus can still suppress presentation.
 
 To change a saved account, open **Settings → Account**. Saving changes restarts a connection you have already requested.
 
@@ -113,7 +116,7 @@ Automatic retries wait 2, 5, 10, 20 and then at most 30 seconds. No-network wait
 
 While the tunnel is configured, the app checks KAIST about once per minute. It tries the supplied DNS servers through the tunnel within one five-second budget. An unsuccessful check changes the state to Waiting. Two consecutive failures rebuild the transport, even if it never answered. This does not request another SMS while the existing session is usable. A network event can trigger recovery sooner.
 
-The helper is checked every ten seconds while awake. Routine probe rounds do not overlap. Traffic counters are read when displaying status. There is no traffic capture or telemetry. With alerts enabled, Auto KVPN asks macOS to notify you when action is required or an online outage persists. Click the notification to review current status. macOS can suppress banners, for example during Focus. The shield and status panel still show the action. **Recent Diagnostic Messages** records whether macOS accepted scheduling an alert. Time known to be offline or asleep is excluded from outage alerts.
+The helper is checked every ten seconds while awake. Routine probe rounds do not overlap. Traffic counters are read when displaying status. There is no traffic capture or telemetry. With alerts enabled, Auto KVPN asks macOS to notify you when action is required or an online outage persists. Click a notification to review current status. The shield and status panel also show the action. **Recent Diagnostic Messages** records whether macOS accepted scheduling an alert. Time known to be offline or asleep is excluded from outage alerts.
 
 **Quit and Disconnect** waits for the helper to confirm shutdown. If shutdown cannot be confirmed, the app explains the uncertainty and stays open unless you explicitly choose **Quit Anyway**. Normal Quit leaves connection intent off, including after the next login.
 
@@ -172,4 +175,4 @@ When reporting a problem, include the app/helper/runtime versions, macOS version
 - The app starts after login. It cannot renew while the Mac is asleep or logged out, without internet, or when authentication requires user action.
 - Automatic SMS depends on iPhone forwarding, macOS permissions and recognizing the sender. KAIST can change its sign-in pages and break this unofficial client.
 - The copied OpenConnect `nc` protocol is experimental. The transport uses deprecated macOS `sandbox-exec`. Future OS compatibility is not guaranteed.
-- Version 0.3.12 is an installation candidate. Live unattended renewal and physical network transitions require installed checks.
+- Version 0.3.13 is an installation candidate. Live unattended renewal and physical network transitions require installed checks.

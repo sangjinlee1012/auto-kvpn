@@ -83,7 +83,7 @@ class SMSTests(unittest.TestCase):
         self.assertEqual(readiness(self.reader)["reason"], "no-sender")
         self.add("KVPN OTP number : [123456]", sent_at=time.time() - 86400)
         self.assertEqual(readiness(self.reader), {"ready": True, "reason": None,
-                                                  "message": "SMS codes are read from Messages as they arrive."})
+                                                  "message": "Messages access OK · KVPN sender recognized."})
         self.assertEqual(readiness(SMSReader(self.path.with_name("missing.db")))["reason"], "no-messages")
 
     def test_database_is_read_only(self):

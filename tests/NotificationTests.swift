@@ -1,6 +1,7 @@
-// When the person is interrupted. Pure policy checks with a synthetic clock.
+// Notification policy and request isolation. Tests never deliver a real alert.
 import Foundation
 import Testing
+import UserNotifications
 @testable import KVPNCore
 
 struct NotificationTests {
@@ -37,6 +38,34 @@ struct NotificationTests {
         #expect(AlertAvailability(authorization: .authorized, showsBanners: false, listsAlerts: false) == .off)
         #expect(AlertAvailability(authorization: .authorized, showsBanners: true, listsAlerts: false) == .enabled)
         #expect(AlertAvailability(authorization: .notDetermined, showsBanners: false, listsAlerts: false) == .notRequested)
+    }
+
+    @Test func aQuietTestLeavesTheCurrentConnectionAlertAndItsResultAlone() throws {
+        var cleared: [String] = []
+        var requests: [UNNotificationRequest] = []
+        var completions: [(Bool) -> Void] = []
+        let sender = Notifier(clearRequests: { cleared.append($0) }, schedule: { request, complete in
+            requests.append(request)
+            completions.append(complete)
+        })
+        let finding = Alert(key: "example", title: "Connection needs attention", body: "Check status.")
+        var connectionResult: String?
+        var testAccepted: Bool?
+        sender.show(finding, availability: .enabled) { connectionResult = $0 }
+        sender.sendTest(availability: .quiet) { testAccepted = $0 }
+        let connection = try #require(requests.first)
+        let test = try #require(requests.last)
+        #expect(connection.identifier != test.identifier)
+        #expect(cleared.last == test.identifier)
+        #expect(connection.content.sound != nil)
+        #expect(test.content.sound == nil)
+
+        sender.show(finding, availability: .enabled) { connectionResult = $0 }
+        #expect(requests.count == 2)
+        completions.last?(true)
+        completions.first?(true)
+        #expect(testAccepted == true)
+        #expect(connectionResult == "macOS accepted the Auto KVPN alert.")
     }
 
     @Test func aNetworkFindingWaitsForItsDelay() {

@@ -132,12 +132,12 @@ class SMSReader:
 
 
 def readiness(reader=None):
-    """Whether the next code can be read without the person, and if not, why."""
+    """Check Messages access and whether a KVPN sender can be identified."""
     try:
         (reader or SMSReader()).find_sender()
     except SMSError as error:
         return {"ready": False, "reason": error.reason, "message": str(error)}
-    return {"ready": True, "reason": None, "message": "SMS codes are read from Messages as they arrive."}
+    return {"ready": True, "reason": None, "message": "Messages access OK · KVPN sender recognized."}
 
 
 if __name__ == "__main__":

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.13 — 2026-12-05 (installation candidate)
+
+- **Settings → Setup → Notifications** can send a test through macOS while the VPN stays connected. The row reports whether macOS accepted it and where to look.
+- The automatic SMS readiness check names the two checks it passed: Messages access and recognition of the KVPN sender.
+
 ## 0.3.12 — 2026-12-05 (installation candidate)
 
 - The installer shows completed operations, their percentage within each stage, and elapsed time during a terminal build.

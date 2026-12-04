@@ -45,13 +45,14 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             }
             if ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] != Self.loginItem, handOverToLaunchd() { exit(0) }
             controller = Controller(settings: account, recordActivity: activityStore.record)
-            setup = SetupModel(controller: controller)
+            let notificationSender = Notifier(delegate: self)
+            notifier = notificationSender
+            setup = SetupModel(controller: controller, sendTestAlert: notificationSender.sendTest)
             setup.installationComplete = InstallationNotice.consume()
             setup.perform = { [weak self] fix in self?.perform(fix) }
             setup.showStatus = { [weak self] in self?.showStatusFromSettings() }
             setup.remove = { [weak self] in self?.remove() }
             setup.checked = { [weak self] in self?.setupChecked() }
-            notifier = Notifier(delegate: self)
             item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             statusPopover = StatusPopover(preferences: displayPreferences, readSnapshot: { [unowned self] in
                 readStatus()
