@@ -25,9 +25,7 @@ struct ActivityPage {
     let entries: [ActivityEntry]
     let oldest: Date?
     let problems: Int
-    let automaticRecoveries: Int
-    let recoveriesAfterAction: Int
-    let renewals: Int
+    let connectionCounts: ConnectionCounts
     let renewalAttempts: Int
 
     func count(_ filter: ActivityFilter) -> Int {
@@ -123,6 +121,8 @@ final class ActivityDatabase {
     static let retentionDays = 30
     static let retention = TimeInterval(retentionDays * 86400)
     static let limit = 1000
+    /// Completed outcomes use verification time. Earlier records and unresolved events use their saved start.
+    private static let eventTime = "COALESCE(completed, started)"
     private var handle: OpaquePointer?
 
     init(path: String, now: Date) throws {
@@ -148,18 +148,20 @@ final class ActivityDatabase {
                             cause TEXT,
                             outcome TEXT NOT NULL,
                             seconds REAL,
-                            logout TEXT
+                            logout TEXT,
+                            completed REAL
                         )
                         """)
                     try run("CREATE INDEX activity_started ON activity(started)")
-                    try run("PRAGMA user_version = 2")
+                    try run("PRAGMA user_version = 3")
                 }
-            case 1:
+            case 1, 2:
                 try transaction {
-                    try run("ALTER TABLE activity ADD COLUMN logout TEXT")
-                    try run("PRAGMA user_version = 2")
+                    if version == 1 { try run("ALTER TABLE activity ADD COLUMN logout TEXT") }
+                    try run("ALTER TABLE activity ADD COLUMN completed REAL")
+                    try run("PRAGMA user_version = 3")
                 }
-            case 2: break
+            case 3: break
             default: throw Failure.format
             }
             try run("UPDATE activity SET outcome = ? WHERE outcome = ?",
@@ -178,16 +180,18 @@ final class ActivityDatabase {
         try transaction {
             switch change {
             case .add(let entry):
-                try run("INSERT INTO activity (id, started, cause, outcome, seconds, logout) VALUES (?, ?, ?, ?, ?, ?)", [
+                try run("INSERT INTO activity (id, started, cause, outcome, seconds, logout, completed) VALUES (?, ?, ?, ?, ?, ?, ?)", [
                     .text(entry.id.uuidString), .number(entry.startedAt.timeIntervalSince1970),
                     entry.cause.map { .text($0.rawValue) } ?? .null, .text(entry.outcome.rawValue),
                     entry.recoverySeconds.map(Value.number) ?? .null,
-                    entry.logout.map { .text($0.rawValue) } ?? .null
+                    entry.logout.map { .text($0.rawValue) } ?? .null,
+                    entry.completedAt.map { .number($0.timeIntervalSince1970) } ?? .null
                 ])
-            case .finish(let id, let outcome, let seconds):
+            case .finish(let id, let outcome, let seconds, let completedAt):
                 // An entry removed by retention or Clear Activity stays removed.
-                try run("UPDATE activity SET outcome = ?, seconds = ? WHERE id = ? AND outcome IN (?, ?)",
-                        [.text(outcome.rawValue), seconds.map(Value.number) ?? .null, .text(id.uuidString),
+                try run("UPDATE activity SET outcome = ?, seconds = ?, completed = ? WHERE id = ? AND outcome IN (?, ?)",
+                        [.text(outcome.rawValue), seconds.map(Value.number) ?? .null,
+                         completedAt.map { .number($0.timeIntervalSince1970) } ?? .null, .text(id.uuidString),
                          .text(ActivityOutcome.waiting.rawValue), .text(ActivityOutcome.renewalNeedsAction.rawValue)])
             case .logout(let id, let result):
                 try run("UPDATE activity SET logout = ? WHERE id = ? AND cause IS NULL",
@@ -202,20 +206,21 @@ final class ActivityDatabase {
     }
 
     func recentProblems(at now: Date) throws -> [ActivityEntry] {
-        try entries(from: now.addingTimeInterval(-Self.retention), through: now, filter: .problems, limit: 3, offset: 0)
+        try entries(from: now.addingTimeInterval(-Self.retention), through: now, filter: .problems, limit: 3, offset: 0,
+                    timestamp: "started")
     }
 
     func page(since: Date, through now: Date, filter: ActivityFilter, index: Int) throws -> ActivityPage {
         try prune(at: now)
         let range: [Value] = [.number(since.timeIntervalSince1970), .number(now.timeIntervalSince1970)]
-        let oldest = try query("SELECT MIN(started) FROM activity") { date($0, at: 0) }.first ?? nil
+        let oldest = try query("SELECT MIN(\(Self.eventTime)) FROM activity") { date($0, at: 0) }.first ?? nil
         let totals = try query("""
             SELECT COUNT(cause),
                    COUNT(CASE WHEN outcome = ? THEN 1 END),
                    COUNT(CASE WHEN outcome = ? THEN 1 END),
                    COUNT(CASE WHEN outcome IN (?, ?) THEN 1 END),
                    COUNT(*) - COUNT(cause)
-              FROM activity WHERE started >= ? AND started <= ?
+              FROM activity WHERE \(Self.eventTime) > ? AND \(Self.eventTime) <= ?
             """, [.text(ActivityOutcome.automaticRecovery.rawValue), .text(ActivityOutcome.recoveryAfterAction.rawValue),
                    .text(ActivityOutcome.renewed.rawValue), .text(ActivityOutcome.renewedAfterAction.rawValue)] + range) {
                 (Int(sqlite3_column_int($0, 0)), Int(sqlite3_column_int($0, 1)),
@@ -223,20 +228,23 @@ final class ActivityDatabase {
             }
         let counts = totals.first ?? (0, 0, 0, 0, 0)
         let rows = try entries(from: since, through: now, filter: filter, limit: ActivityStore.pageSize,
-                               offset: max(0, index) * ActivityStore.pageSize)
-        return ActivityPage(entries: rows, oldest: oldest, problems: counts.0, automaticRecoveries: counts.1,
-                            recoveriesAfterAction: counts.2, renewals: counts.3, renewalAttempts: counts.4)
+                               offset: max(0, index) * ActivityStore.pageSize, timestamp: Self.eventTime)
+        let connectionCounts = ConnectionCounts(automaticRecoveries: counts.1, recoveriesAfterAction: counts.2,
+                                                completedRenewals: counts.3)
+        return ActivityPage(entries: rows, oldest: oldest, problems: counts.0,
+                            connectionCounts: connectionCounts, renewalAttempts: counts.4)
     }
 
     func clear() throws {
         try run("DELETE FROM activity")
     }
 
-    private func entries(from start: Date, through end: Date, filter: ActivityFilter, limit: Int, offset: Int) throws -> [ActivityEntry] {
+    private func entries(from start: Date, through end: Date, filter: ActivityFilter, limit: Int, offset: Int,
+                         timestamp: String) throws -> [ActivityEntry] {
         try query("""
-            SELECT id, started, cause, outcome, seconds, logout FROM activity
-             WHERE started >= ? AND started <= ?\(filter.condition)
-             ORDER BY started DESC, rowid DESC LIMIT ? OFFSET ?
+            SELECT id, started, cause, outcome, seconds, logout, completed FROM activity
+             WHERE \(timestamp) > ? AND \(timestamp) <= ?\(filter.condition)
+             ORDER BY \(timestamp) DESC, rowid DESC LIMIT ? OFFSET ?
             """, [.number(start.timeIntervalSince1970), .number(end.timeIntervalSince1970),
                   .integer(limit), .integer(offset)]) { statement in
             guard let id = string(statement, at: 0).flatMap(UUID.init(uuidString:)),
@@ -247,15 +255,16 @@ final class ActivityDatabase {
             guard cause == nil || activityCause != nil else { throw Failure.format }
             return ActivityEntry(id: id, startedAt: started, cause: activityCause, outcome: outcome,
                                  recoverySeconds: number(statement, at: 4),
-                                 logout: string(statement, at: 5).flatMap(LogoutOutcome.init(rawValue:)))
+                                 logout: string(statement, at: 5).flatMap(LogoutOutcome.init(rawValue:)),
+                                 completedAt: date(statement, at: 6))
         }
     }
 
     private func prune(at now: Date) throws {
-        try run("DELETE FROM activity WHERE started < ?", [.number(now.timeIntervalSince1970 - Self.retention)])
+        try run("DELETE FROM activity WHERE \(Self.eventTime) < ?", [.number(now.timeIntervalSince1970 - Self.retention)])
         try run("""
             DELETE FROM activity WHERE rowid IN (
-                SELECT rowid FROM activity ORDER BY started DESC, rowid DESC LIMIT -1 OFFSET ?
+                SELECT rowid FROM activity ORDER BY \(Self.eventTime) DESC, rowid DESC LIMIT -1 OFFSET ?
             )
             """, [.integer(Self.limit)])
     }

@@ -117,12 +117,7 @@ struct ActivityView: View {
 
     private func history(_ page: ActivityPage) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 10) {
-                count("Problems", page.problems)
-                count("Automatic recoveries", page.automaticRecoveries)
-                count("Recoveries after action", page.recoveriesAfterAction)
-                count("Renewals", page.renewals)
-            }
+            ConnectionCountsRow(counts: page.connectionCounts)
             if page.entries.isEmpty {
                 Text("No matching activity in this period.")
                     .font(.callout)
@@ -161,24 +156,19 @@ struct ActivityView: View {
         .frame(maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private func count(_ title: String, _ value: Int) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value.formatted()).font(.headline.monospacedDigit())
-            Text(title).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-
     private func row(_ event: ActivityEntry) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        let now = Date()
+        let timestamp = event.completedAt ?? event.startedAt
+        let start = ReadingFormat.time(event.startedAt, relativeTo: now, seconds: true)
+        let detail = event.completedAt == nil ? event.result : "\(event.result) · Started \(start)"
+        return VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline) {
                 Text(event.title).fontWeight(.medium)
                 Spacer(minLength: 8)
-                Text(ReadingFormat.time(event.startedAt, relativeTo: Date(), seconds: true, includeDate: true))
+                Text(ReadingFormat.time(timestamp, relativeTo: now, seconds: true, includeDate: true))
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
-            Text(event.result).font(.caption).foregroundStyle(.secondary)
+            Text(detail).font(.caption).foregroundStyle(.secondary)
         }
         .font(.callout)
         .padding(.vertical, 6)

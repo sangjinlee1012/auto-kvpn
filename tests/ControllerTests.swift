@@ -123,13 +123,14 @@ struct ControllerTests {
         fixture.helper["phase"] = "connected"
         fixture.advance(2)
         #expect(fixture.activityChanges.count == 2)
-        guard case .finish(let id, let outcome, let duration) = try #require(fixture.activityChanges.last) else {
+        guard case .finish(let id, let outcome, let duration, let completedAt) = try #require(fixture.activityChanges.last) else {
             Issue.record("Expected the same problem to finish")
             return
         }
         #expect(id == entry.id)
         #expect(outcome == .automaticRecovery)
         #expect(duration == 22)
+        #expect(completedAt == fixture.now)
     }
 
     @Test func aPausedAuthenticationRemainsObservedWhileHeartbeatRepliesArrive() throws {
@@ -247,12 +248,13 @@ struct ControllerTests {
         #expect(fixture.controller.statistics.interruptionsToday == 0)
         fixture.advance(1)
         #expect(fixture.activityChanges.count == 3)
-        guard case .finish(let finishedID, .renewed, let seconds) = try #require(fixture.activityChanges.last) else {
+        guard case .finish(let finishedID, .renewed, let seconds, let completedAt) = try #require(fixture.activityChanges.last) else {
             Issue.record("Expected a verified renewal")
             return
         }
         #expect(finishedID == entry.id)
         #expect(seconds == 10)
+        #expect(completedAt == scheduled.addingTimeInterval(10))
     }
 
     @Test func aRenewalConflictRecordsTheActualRecoveryAfterAction() {
@@ -274,11 +276,11 @@ struct ControllerTests {
         #expect(fixture.controller.statistics.automaticRecoveries == 0)
         #expect(fixture.controller.statistics.recoveriesNeedingAttention == 1)
         #expect(fixture.activityChanges.contains {
-            if case .finish(_, .renewedAfterAction, _) = $0 { return true }
+            if case .finish(_, .renewedAfterAction, _, _) = $0 { return true }
             return false
         })
         #expect(fixture.activityChanges.contains {
-            if case .finish(_, .recoveryAfterAction, _) = $0 { return true }
+            if case .finish(_, .recoveryAfterAction, _, _) = $0 { return true }
             return false
         })
     }

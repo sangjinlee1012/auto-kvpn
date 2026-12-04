@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.10 — 2026-12-05 (installation candidate)
+
+- History and Activity show **Recovered automatically**, **Recovered after action**, and **Completed renewals** side by side. Both views count new outcomes by completion time in the selected period. Older saved entries keep their original timestamps.
+
 ## 0.3.9 — 2026-12-04 (installation candidate)
 
 - Scheduled renewal starts shortly before the estimated session expiry. The helper sends one logout signal and the app waits for the old tunnel to close before signing in again.

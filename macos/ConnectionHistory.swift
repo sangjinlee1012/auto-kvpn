@@ -1,6 +1,30 @@
 // Interactive history inspection. A selected wall-clock time remains fixed across display refreshes.
 import SwiftUI
 
+/// The same outcome labels and reading order in live History and saved Activity.
+struct ConnectionCountsRow: View {
+    let counts: ConnectionCounts
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            count("Recovered automatically", counts.automaticRecoveries)
+            count("Recovered after action", counts.recoveriesAfterAction)
+            count("Completed renewals", counts.completedRenewals)
+        }
+    }
+
+    private func count(_ title: String, _ value: Int) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(value.formatted()).font(.title3.monospacedDigit())
+            Text(title).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(value.formatted())
+    }
+}
+
 struct HistoryPoint {
     let time: Date
     let state: ObservedState?

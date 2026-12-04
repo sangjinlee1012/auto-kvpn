@@ -141,6 +141,13 @@ enum ReadingFormat {
     }
 }
 
+/// The completed connection outcomes in a selected period.
+struct ConnectionCounts: Equatable {
+    let automaticRecoveries: Int
+    let recoveriesAfterAction: Int
+    let completedRenewals: Int
+}
+
 /// Bounded observations of connection recovery, renewal and route delay, plus current tunnel traffic.
 /// The probes run once a minute while configured. Summaries cover at most one day with fixed entry caps.
 struct Statistics {

@@ -26,7 +26,7 @@ struct ActivityTests {
         #expect(entry.recoverySeconds == nil)
     }
 
-    @Test func pagingAndFiltersKeepTotalsScopedToEntryStart() throws {
+    @Test func pagingAndFiltersDoNotChangePeriodTotals() throws {
         let database = try ActivityDatabase(path: ":memory:", now: now)
         for index in 0...30 {
             let event = ActivityEntry(id: UUID(), startedAt: now.addingTimeInterval(-Double(index)), cause: .network,
@@ -42,14 +42,42 @@ struct ActivityTests {
         #expect(first.entries.count == 30)
         #expect(second.entries.first?.startedAt == now.addingTimeInterval(-30))
         #expect(renewals.entries.map(\.id) == [renewal.id])
-        #expect(renewals.automaticRecoveries == 31)
-        #expect(renewals.recoveriesAfterAction == 0)
-        #expect(renewals.renewals == 1)
+        #expect(renewals.connectionCounts == ConnectionCounts(
+            automaticRecoveries: 31, recoveriesAfterAction: 0, completedRenewals: 1))
         let recent = try database.recentProblems(at: now)
         #expect(recent.map(\.startedAt) == [now, now.addingTimeInterval(-1), now.addingTimeInterval(-2)])
-        let shorter = try database.page(since: now.addingTimeInterval(-1), through: now, filter: .all, index: 0)
+        let shorter = try database.page(since: now.addingTimeInterval(-1.5), through: now, filter: .all, index: 0)
         #expect(shorter.problems == 2)
-        #expect(shorter.renewals == 1)
+        #expect(shorter.connectionCounts.completedRenewals == 1)
+    }
+
+    @Test func periodIncludesObservedCompletionsAcrossItsStartBoundary() throws {
+        let database = try ActivityDatabase(path: ":memory:", now: now)
+        let cutoff = now.addingTimeInterval(-60)
+        let started = now.addingTimeInterval(-90)
+        let assisted = ActivityEntry(id: UUID(), startedAt: started, cause: .otherSession,
+                                     outcome: .waiting, recoverySeconds: nil)
+        let renewal = ActivityEntry(id: UUID(), startedAt: started, cause: nil,
+                                    outcome: .waiting, recoverySeconds: nil)
+        let automatic = ActivityEntry(id: UUID(), startedAt: started, cause: .interruption,
+                                      outcome: .automaticRecovery, recoverySeconds: 90, completedAt: now)
+        let earlier = ActivityEntry(id: UUID(), startedAt: started, cause: .kaist,
+                                    outcome: .automaticRecovery, recoverySeconds: 30, completedAt: cutoff)
+        for entry in [assisted, renewal, automatic, earlier] { try database.record(.add(entry), at: now) }
+
+        let assistedAt = now.addingTimeInterval(-20)
+        let renewedAt = now.addingTimeInterval(-10)
+        let writtenAt = now.addingTimeInterval(5)
+        try database.record(.finish(assisted.id, .recoveryAfterAction, 70, completedAt: assistedAt), at: writtenAt)
+        try database.record(.finish(renewal.id, .renewed, 80, completedAt: renewedAt), at: writtenAt)
+
+        let page = try database.page(since: cutoff, through: now, filter: .all, index: 0)
+        #expect(page.connectionCounts == ConnectionCounts(
+            automaticRecoveries: 1, recoveriesAfterAction: 1, completedRenewals: 1))
+        #expect(page.count(.all) == 3)
+        #expect(page.entries.map(\.id) == [automatic.id, renewal.id, assisted.id])
+        #expect(page.entries.map(\.completedAt) == [now, renewedAt, assistedAt])
+        #expect(page.entries.allSatisfy { $0.startedAt == started })
     }
 
     @Test func ageAndEntryLimitsBothExcludeOldEvents() throws {
@@ -69,7 +97,7 @@ struct ActivityTests {
             try database.record(.add(entry), at: now)
         }
         let after = try database.page(since: since, through: now, filter: .all, index: 0)
-        #expect(after.renewals == 1000)
+        #expect(after.connectionCounts.completedRenewals == 1000)
         #expect(after.problems == 0)
         #expect(after.oldest == now.addingTimeInterval(-999))
     }
@@ -83,10 +111,11 @@ struct ActivityTests {
         let page = try database.page(since: now, through: now.addingTimeInterval(10), filter: .all, index: 0)
         #expect(page.entries.isEmpty)
         #expect(page.oldest == nil)
-        #expect(page.automaticRecoveries == 0)
+        #expect(page.connectionCounts.automaticRecoveries == 0)
     }
 
-    @Test func upgradedActivityKeepsEarlierRowsAndRenewalEvidenceAcrossReopen() throws {
+    @Test(arguments: [1, 2])
+    func upgradedActivityKeepsEarlierRowsAndRenewalEvidenceAcrossReopen(version: Int) throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -96,18 +125,21 @@ struct ActivityTests {
             var handle: OpaquePointer?
             try #require(sqlite3_open(path, &handle) == SQLITE_OK)
             defer { sqlite3_close(handle) }
+            let logoutColumn = version == 2 ? ", logout TEXT" : ""
+            let logoutValue = version == 2 ? ", 'succeeded'" : ""
             let oldFormat = """
                 CREATE TABLE activity (id TEXT PRIMARY KEY NOT NULL, started REAL NOT NULL, cause TEXT,
-                                       outcome TEXT NOT NULL, seconds REAL);
+                                       outcome TEXT NOT NULL, seconds REAL\(logoutColumn));
                 CREATE INDEX activity_started ON activity(started);
-                PRAGMA user_version = 1;
-                INSERT INTO activity VALUES ('\(earlierID.uuidString)', \(now.timeIntervalSince1970), NULL, 'renewed', NULL);
+                PRAGMA user_version = \(version);
+                INSERT INTO activity VALUES ('\(earlierID.uuidString)', \(now.timeIntervalSince1970), NULL, 'renewed', NULL\(logoutValue));
                 """
             try #require(sqlite3_exec(handle, oldFormat, nil, nil, nil) == SQLITE_OK)
         }
         let success = UUID()
         let pending = UUID()
         let intervention = UUID()
+        let completedAt = now.addingTimeInterval(13)
         do {
             let database = try ActivityDatabase(path: path, now: now)
             for (index, id) in [success, pending, intervention].enumerated() {
@@ -116,19 +148,20 @@ struct ActivityTests {
                 try database.record(.add(attempt), at: now)
             }
             try database.record(.logout(success, .succeeded), at: now)
-            try database.record(.finish(success, .renewed, 12), at: now)
+            try database.record(.finish(success, .renewed, 12, completedAt: completedAt), at: completedAt)
             try database.record(.logout(pending, .forced), at: now)
             try database.record(.logout(intervention, .failed), at: now)
             try database.record(.renewalNeedsAction(intervention), at: now)
         }
         let later = now.addingTimeInterval(3 * 86400)
         let reopened = try ActivityDatabase(path: path, now: later)
-        let page = try reopened.page(since: now, through: later, filter: .renewals, index: 0)
+        let page = try reopened.page(since: now.addingTimeInterval(-1), through: later, filter: .renewals, index: 0)
         #expect(page.count(.renewals) == 4)
-        #expect(page.renewals == 2)
-        #expect(page.entries.map(\.id) == [intervention, pending, success, earlierID])
-        #expect(page.entries.map(\.outcome) == [.renewalNeedsAction, .unknown, .renewed, .renewed])
-        #expect(page.entries.map(\.logout) == [.failed, .forced, .succeeded, nil])
-        #expect(page.entries.first(where: { $0.id == success })?.recoverySeconds == 12)
+        #expect(page.connectionCounts.completedRenewals == 2)
+        #expect(page.entries.map(\.id) == [success, intervention, pending, earlierID])
+        #expect(page.entries.map(\.outcome) == [.renewed, .renewalNeedsAction, .unknown, .renewed])
+        #expect(page.entries.map(\.logout) == [.succeeded, .failed, .forced, version == 2 ? .succeeded : nil])
+        #expect(page.entries.map(\.completedAt) == [completedAt, nil, nil, nil])
+        #expect(page.entries.first?.recoverySeconds == 12)
     }
 }

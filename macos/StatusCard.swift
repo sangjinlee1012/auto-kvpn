@@ -226,16 +226,13 @@ struct StatusCard: View {
             ConnectionTimeline(statistics: snapshot.statistics, at: snapshot.capturedAt, period: period)
             let recoveries = snapshot.statistics.recoveries(in: period, at: snapshot.capturedAt)
             let assisted = recoveries.filter(\.neededAttention).count
-            HStack(alignment: .top, spacing: 20) {
-                metric("Automatic recoveries", recoveries.count - assisted)
-                metric("Session renewals", snapshot.statistics.renewalCount(in: period, at: snapshot.capturedAt))
-            }.padding(.top, 4)
+            ConnectionCountsRow(counts: ConnectionCounts(
+                automaticRecoveries: recoveries.count - assisted,
+                recoveriesAfterAction: assisted,
+                completedRenewals: snapshot.statistics.renewalCount(in: period, at: snapshot.capturedAt)
+            )).padding(.top, 4)
             if let recovery = recoveries.last {
                 Text("Last recovery: \(ReadingFormat.duration(recovery.seconds)) · \(recovery.neededAttention ? "required action" : "automatic") at \(time(recovery.completedAt))")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            if assisted > 0 {
-                Text(assisted == 1 ? "1 recovery required action." : "\(assisted) recoveries required action.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Text("Monitoring since \(time(snapshot.statistics.monitoringSince)) · gaps have no data")
@@ -264,13 +261,6 @@ struct StatusCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
         .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-    }
-
-    private func metric(_ name: String, _ value: Int) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(String(value)).font(.title2.monospacedDigit())
-            Text(name).font(.caption).foregroundStyle(.secondary)
-        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func time(_ date: Date) -> String { ReadingFormat.time(date, relativeTo: snapshot.capturedAt) }

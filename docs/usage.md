@@ -59,21 +59,22 @@ Choose **15 min**, **1 h**, **6 h** or **24 h**. The timeline, recovery counts, 
 | Awaiting action | Automatic progress required user action, such as correcting account details or entering a code. This is the historical form of **Action required**. |
 | Off/asleep | No connection was requested, or macOS had reported sleep. |
 | Blank span | No observation is available. It is not counted as healthy time. |
-| Automatic recoveries | Completed returns to Connected after losing an observed connection, without requiring action or a manual retry. |
-| Session renewals | A scheduled replacement completed and the new tunnel answered. Reusing a session is ordinary transport recovery. |
+| Recovered automatically | The app restored a lost connection without requiring action or a manual retry. |
+| Recovered after action | The connection returned after the app required action or received a manual retry or code. |
+| Completed renewals | A scheduled replacement finished and the new tunnel answered. |
 | Last recovery | Duration of the most recent completed recovery in the selected period, excluding known sleep. |
 
-A recovery marked **required action** either entered Action required or included a manual retry or code entry. A scheduled renewal that runs without a problem counts as a renewal. If it hits a problem, History and saved Activity also record its recovery when the connection returns. Explicit Disconnect followed by Connect starts a new request. First connection and last renewal in **Connection Details** always include the local date. Elsewhere, times include the date when they refer to a different local day and the year when it differs from the current year. A selected point includes seconds even across midnight.
+All three counts use the time the connection returned or the renewal completed. A scheduled renewal that runs without a problem counts as a renewal. If it hits a problem, History and saved Activity also record its recovery when the connection returns. Explicit Disconnect followed by Connect starts a new request. First connection and last renewal in **Connection Details** always include the local date. Elsewhere, times include the date when they refer to a different local day and the year when it differs from the current year. A selected point includes seconds even across midnight.
 
 History summaries cover at most 24 hours. Their bounded observations are held in memory and reset with the app. No earlier history is invented when selecting a longer period. Long gaps in controller observations remain blank. This is observed app state, not continuous SSH availability, so the app does not present a precise uptime percentage.
 
 ### Saved connection activity
 
-Choose **Recent Problems** beside History for up to three problem entries. Choose **Activity…** there, or **Settings → Activity**, to browse the full local record. The saved record survives app restarts. Use **24 Hours**, **7 Days** or **30 Days** to set the period. The counts use the selected period and the time each event started. The event filter controls which rows are listed. Use **Newer** and **Older** to move between pages.
+Choose **Recent Problems** beside History for up to three problem entries. Choose **Activity…** there, or **Settings → Activity**, to browse the full local record. The saved record survives app restarts. Use **24 Hours**, **7 Days** or **30 Days** to set the period. Activity uses the same three counts as History. Completed outcomes use their completion time. Rows without a recorded completion time, including older entries, use the saved time. The Events filter controls which rows are listed. Use **Newer** and **Older** to move between pages.
 
 A problem records the first observed cause. Retries for the same problem update one entry when the connection returns or the request ends. Recovery durations exclude known sleep. A failed first connection is a problem even if it never recovers.
 
-Choose **Renewals** to see each scheduled attempt from its start, including failed and interrupted attempts. The row shows the logout request result, whether action was needed and the elapsed time if the replacement tunnel reached KAIST. The **Renewals** total counts verified replacements. An app restart leaves a pending outcome marked **Outcome unknown** if the result was never observed. Activity reports observations from this Mac, and a successful KAIST check does not measure individual service availability.
+Choose **Renewals** to see scheduled attempts, including failed and interrupted attempts. The row shows its start, the logout request result, whether action was needed and the elapsed time if the replacement tunnel reached KAIST. The **Completed renewals** count includes verified replacements. An app restart leaves a pending outcome marked **Outcome unknown** if the result was never observed. Activity reports observations from this Mac, and a successful KAIST check does not measure individual service availability.
 
 Activity keeps the latest 30 days and up to 1,000 entries on this Mac. Whichever limit is reached first removes the oldest entries. The oldest saved date is displayed beneath the list. Entries contain timestamps, event categories, fixed outcomes and durations. They store no account IDs, network names, IP addresses, cookies, passwords, codes or probe samples. **Clear Activity…** removes the saved entries without changing the connection or account. Cleared entries stay removed when their outcome arrives.
 
@@ -171,4 +172,4 @@ When reporting a problem, include the app/helper/runtime versions, macOS version
 - The app starts after login. It cannot renew while the Mac is asleep or logged out, without internet, or when authentication requires user action.
 - Automatic SMS depends on iPhone forwarding, macOS permissions and recognizing the sender. KAIST can change its sign-in pages and break this unofficial client.
 - The copied OpenConnect `nc` protocol is experimental. The transport uses deprecated macOS `sandbox-exec`. Future OS compatibility is not guaranteed.
-- Version 0.3.9 is an installation candidate. Live unattended renewal and physical network transitions require installed checks.
+- Version 0.3.10 is an installation candidate. Live unattended renewal and physical network transitions require installed checks.

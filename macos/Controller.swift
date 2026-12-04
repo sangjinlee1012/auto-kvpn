@@ -943,7 +943,7 @@ final class Controller {
             self.renewal = nil
             statistics.recordRenewal(at: time)
             let outcome: ActivityOutcome = renewal.neededAction ? .renewedAfterAction : .renewed
-            recordActivity?(.finish(renewal.id, outcome, max(0, time.timeIntervalSince(renewal.startedAt))))
+            recordActivity?(.finish(renewal.id, outcome, max(0, time.timeIntervalSince(renewal.startedAt)), completedAt: time))
             return
         }
         if connection == .actionRequired && !renewal.neededAction {

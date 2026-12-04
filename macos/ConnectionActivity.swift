@@ -83,6 +83,8 @@ struct ActivityEntry: Identifiable {
     /// Awake time for recoveries. Elapsed time from start to verification for renewals.
     let recoverySeconds: TimeInterval?
     var logout: LogoutOutcome? = nil
+    /// The instant a recovery or scheduled renewal was verified.
+    var completedAt: Date? = nil
 
     var title: String { cause?.title ?? "Session renewal" }
 
@@ -96,7 +98,7 @@ struct ActivityEntry: Identifiable {
 
 enum ActivityChange {
     case add(ActivityEntry)
-    case finish(UUID, ActivityOutcome, TimeInterval?)
+    case finish(UUID, ActivityOutcome, TimeInterval?, completedAt: Date? = nil)
     case logout(UUID, LogoutOutcome)
     case renewalNeedsAction(UUID)
 }
@@ -127,10 +129,11 @@ struct ActivityTracker {
         if let recovery {
             let outcome: ActivityOutcome = recovery.neededAttention ? .recoveryAfterAction : .automaticRecovery
             if let id = pending {
-                changes.append(.finish(id, outcome, recovery.seconds))
+                changes.append(.finish(id, outcome, recovery.seconds, completedAt: recovery.completedAt))
             } else {
                 changes.append(.add(ActivityEntry(id: UUID(), startedAt: recovery.startedAt, cause: .interruption,
-                                                  outcome: outcome, recoverySeconds: recovery.seconds)))
+                                                  outcome: outcome, recoverySeconds: recovery.seconds,
+                                                  completedAt: recovery.completedAt)))
             }
         } else if let id = pending {
             changes.append(.finish(id, .connected, nil))
