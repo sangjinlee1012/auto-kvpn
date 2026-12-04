@@ -71,6 +71,44 @@ struct PopoverTests {
         #expect(stale)
     }
 
+    @Test func staleSetupActionsCannotOpenTheWrongSettings() {
+        _ = NSApplication.shared
+        var current = StatusSnapshot()
+        current.setup = SetupStatus(ready: true, requirement: nil, requiredAction: nil, automaticSMS: "Automatic SMS on",
+                                    alerts: "Alerts off", optionalActions: [SetupAction(step: .alerts, title: "Enable Alerts…")])
+        var commands: [StatusCommand] = []
+        var stale = false
+        let panel = StatusPopover(preferences: preferences(), readSnapshot: { current }, perform: { commands.append($0) },
+                                  staleAction: { stale = true })
+        let shown = panel.snapshot
+        current.setup = SetupStatus(ready: true, requirement: nil, requiredAction: nil, automaticSMS: "Automatic SMS on",
+                                    alerts: "Alerts on", optionalActions: [])
+        panel.activate(.setupAction(.alerts), from: shown)
+        #expect(commands.isEmpty)
+        #expect(stale)
+    }
+
+    @Test func theIconPreferencePersistsAndKeepsAttentionDistinctWithoutColor() throws {
+        _ = NSApplication.shared
+        let suite = "AutoKVPN.IconPreferenceTests"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = DisplayPreferences(defaults: defaults)
+        #expect(preferences.iconStyle == .color)
+        preferences.iconStyle = .monochrome
+        #expect(DisplayPreferences(defaults: defaults).iconStyle == .monochrome)
+
+        let connected = ShieldStatus(connection: .connected, missingSetup: false)
+        let blocked = ShieldStatus(connection: .off, missingSetup: true)
+        #expect(blocked.title == "Setup required")
+        #expect(blocked.symbol != connected.symbol)
+        #expect(connected.menuBarImage(style: .color)?.isTemplate == false)
+        #expect(blocked.menuBarImage(style: .color)?.isTemplate == false)
+        #expect(blocked.menuBarImage(style: .monochrome)?.isTemplate == true)
+        #expect(ShieldStatus(connection: .waiting, missingSetup: false).menuBarImage(style: .color)?.isTemplate == true)
+    }
+
     @Test func controllerDeadlinesRunDuringMenuTrackingAndCanBeCancelled() {
         _ = NSApplication.shared
         var fired = false

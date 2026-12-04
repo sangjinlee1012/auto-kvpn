@@ -16,6 +16,29 @@ struct NotificationTests {
         #expect(alert?.title == "Auto KVPN: action required")
     }
 
+    @Test func aSessionAlertFollowsThePendingAndExpiredActions() {
+        var policy = NotificationPolicy()
+        let deadline = start.addingTimeInterval(120)
+        let pending = Finding(link: .signIn, sentence: "Another session is active.", fix: .replaceSession)
+        let alert = policy.alert(connection: .actionRequired, message: "", finding: pending, requested: true, now: start,
+                                 confirmationDeadline: deadline)
+        #expect(alert?.title == "Auto KVPN needs confirmation")
+        #expect(alert?.body.contains("Confirm by") == true)
+        #expect(policy.alert(connection: .actionRequired, message: "", finding: pending, requested: true, now: deadline,
+                             confirmationDeadline: deadline) == nil)
+        let expired = Finding(link: .signIn, sentence: "Confirmation expired.", fix: .restartReplacement)
+        let next = policy.alert(connection: .actionRequired, message: "", finding: expired, requested: true, now: deadline)
+        #expect(next?.body == "Open Auto KVPN and choose Sign In Again.")
+        #expect(next?.key != alert?.key)
+    }
+
+    @Test func enabledNotificationsCanStillBeQuietOrOff() {
+        #expect(AlertAvailability(authorization: .authorized, showsBanners: false, listsAlerts: true) == .quiet)
+        #expect(AlertAvailability(authorization: .authorized, showsBanners: false, listsAlerts: false) == .off)
+        #expect(AlertAvailability(authorization: .authorized, showsBanners: true, listsAlerts: false) == .enabled)
+        #expect(AlertAvailability(authorization: .notDetermined, showsBanners: false, listsAlerts: false) == .notRequested)
+    }
+
     @Test func aNetworkFindingWaitsForItsDelay() {
         var policy = NotificationPolicy()
         #expect(policy.alert(connection: .waiting, message: "", finding: noInternet, requested: true, now: start) == nil)

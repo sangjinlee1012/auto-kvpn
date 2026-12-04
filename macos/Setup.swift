@@ -1,7 +1,43 @@
 // Setup readiness and account saving. Checks never sign in or read a password.
 import AppKit
 import Combine
+import Darwin
 import UserNotifications
+
+/// A successful installer starts the app with one empty, user-owned handoff directory.
+enum InstallationNotice {
+    static func consume(in directory: String = AccountSettings.directory) -> Bool {
+        rmdir(directory + "/installation-complete") == 0
+    }
+}
+
+enum SetupStep: Hashable {
+    case helper
+    case account
+    case automaticSMS
+    case alerts
+}
+
+struct SetupAction: Equatable, Identifiable {
+    let step: SetupStep
+    let title: String
+    var id: SetupStep { step }
+}
+
+/// The setup facts and available actions displayed in the status panel.
+struct SetupStatus {
+    let ready: Bool
+    let requirement: String?
+    let requiredAction: SetupAction?
+    let automaticSMS: String
+    let alerts: String
+    let optionalActions: [SetupAction]
+
+    func action(for step: SetupStep) -> SetupAction? {
+        if requiredAction?.step == step { return requiredAction }
+        return optionalActions.first { $0.step == step }
+    }
+}
 
 /// One row of the Setup checklist.
 struct SetupItem {
@@ -20,6 +56,7 @@ final class SetupModel: ObservableObject {
     @Published var notifications = SetupItem()
     @Published var activity: [String] = []
     @Published var tab = "setup"
+    @Published var installationComplete = false
     let controller: Controller
     var perform: (Fix) -> Void = { _ in }
     var showStatus: () -> Void = {}
@@ -27,6 +64,7 @@ final class SetupModel: ObservableObject {
     /// Called on the main thread when a whole check has finished.
     var checked: () -> Void = {}
     private(set) var checkedAt = Date.distantPast
+    private(set) var alertAvailability = AlertAvailability.checking
     private var pending = 0
     private var refreshAgain = false
     private let checks: SetupChecks
@@ -42,12 +80,46 @@ final class SetupModel: ObservableObject {
     var readyToConnect: Bool { helper.state == .done && account.state == .done }
 
     /// The first missing prerequisite. Manual SMS entry works without either optional feature.
-    var missing: String? {
-        if helper.state == .needed { return "The system helper needs attention." }
-        if account.state == .needed {
-            return controller.settings.loadFailure == nil ? "KAIST account setup is incomplete." : "Saved settings need recovery."
-        }
+    private var requiredStep: SetupStep? {
+        if helper.state == .needed { return .helper }
+        if account.state == .needed { return .account }
         return nil
+    }
+
+    var missing: String? { requiredStep.map { item(for: $0).detail } }
+
+    var status: SetupStatus {
+        let sms: String
+        switch codes.state {
+        case .done: sms = "Automatic SMS on"
+        case .needed: sms = "Automatic SMS unavailable"
+        case .unknown: sms = "Checking automatic SMS"
+        }
+        let required = requiredStep.map {
+            SetupAction(step: $0, title: item(for: $0).button ?? "Open Setup…")
+        }
+        var optional: [SetupAction] = []
+        if codes.state == .needed {
+            optional.append(SetupAction(step: .automaticSMS, title: codes.button ?? "Open Setup…"))
+        }
+        if let button = notifications.button { optional.append(SetupAction(step: .alerts, title: button)) }
+        return SetupStatus(ready: readyToConnect, requirement: missing, requiredAction: required, automaticSMS: sms,
+                           alerts: alertAvailability.summary, optionalActions: optional)
+    }
+
+    func run(_ step: SetupStep) -> Bool {
+        guard let action = item(for: step).action else { return false }
+        action()
+        return true
+    }
+
+    private func item(for step: SetupStep) -> SetupItem {
+        switch step {
+        case .helper: return helper
+        case .account: return account
+        case .automaticSMS: return codes
+        case .alerts: return notifications
+        }
     }
 
     /// Saving a missing account returns to Setup so the person can choose to connect.
@@ -113,21 +185,24 @@ final class SetupModel: ObservableObject {
             }
             self.finishCheck()
         }
-        checks.notifications { [weak self] status in
+        checks.notifications { [weak self] availability in
             guard let self else { return }
-            switch status {
-            case .authorized, .provisional:
-                self.notifications = SetupItem(state: .done, detail: "Auto KVPN alerts you when action is required.")
-            case .notDetermined:
-                self.notifications = SetupItem(state: .needed, detail: "Optional. Get alerts when action is required.",
-                    button: "Allow…", action: {
+            self.alertAvailability = availability
+            switch availability {
+            case .checking:
+                self.notifications = SetupItem()
+            case .enabled:
+                self.notifications = SetupItem(state: .done, detail: "Get a macOS alert when Auto KVPN needs your attention.")
+            case .notRequested:
+                self.notifications = SetupItem(state: .needed, detail: "Get a macOS alert when Auto KVPN needs your attention.",
+                    button: "Enable Alerts…", action: { [weak self] in
                         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in
-                            DispatchQueue.main.async { self.refresh() }
+                            DispatchQueue.main.async { self?.refresh() }
                         }
                     })
-            default:
-                self.notifications = SetupItem(state: .needed, detail: "Optional. Notifications are off, so you only see problems in the menu.",
-                    button: "Open Notification Settings…", action: {
+            case .quiet, .off:
+                let detail = availability == .quiet ? "macOS is set to show alerts quietly." : "Auto KVPN alerts are off in macOS."
+                self.notifications = SetupItem(state: .needed, detail: detail, button: "Notification Settings…", action: {
                         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
                     })
             }
@@ -158,9 +233,12 @@ struct SetupChecks {
             DispatchQueue.main.async { completion(value) }
         }
     }
-    var notifications: (@escaping (UNAuthorizationStatus) -> Void) -> Void = { completion in
+    var notifications: (@escaping (AlertAvailability) -> Void) -> Void = { completion in
         UNUserNotificationCenter.current().getNotificationSettings { settings in
-            DispatchQueue.main.async { completion(settings.authorizationStatus) }
+            let availability = AlertAvailability(authorization: settings.authorizationStatus,
+                showsBanners: settings.alertSetting == .enabled && settings.alertStyle != .none,
+                listsAlerts: settings.notificationCenterSetting == .enabled)
+            DispatchQueue.main.async { completion(availability) }
         }
     }
 }

@@ -6,7 +6,7 @@ import SwiftUI
 enum StatusCommand: Equatable {
     case fix(Fix)
     case enterCode
-    case setup
+    case setupAction(SetupStep)
     case retry
     case connect
     case disconnect
@@ -75,6 +75,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     private let prepare: () -> Void
     private let perform: (StatusCommand) -> Void
     private let staleAction: () -> Void
+    private let closed: () -> Void
     private let preferences: DisplayPreferences
     private let model: StatusPopoverModel
     private var timer: Timer?
@@ -86,12 +87,13 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
 
     init(preferences: DisplayPreferences, readSnapshot: @escaping () -> StatusSnapshot,
          perform: @escaping (StatusCommand) -> Void, staleAction: @escaping () -> Void,
-         prepare: @escaping () -> Void = {}) {
+         prepare: @escaping () -> Void = {}, closed: @escaping () -> Void = {}) {
         self.preferences = preferences
         self.readSnapshot = readSnapshot
         self.prepare = prepare
         self.perform = perform
         self.staleAction = staleAction
+        self.closed = closed
         model = StatusPopoverModel(readSnapshot())
         super.init()
         popover.behavior = .transient
@@ -109,11 +111,22 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
 
     func toggle(from button: NSView) {
         if popover.isShown { popover.performClose(nil); return }
-        let available = (button.window?.screen?.visibleFrame.height ?? 800) - 70
+        _ = show(from: button)
+    }
+
+    /// Bring the current status forward without closing a panel that is already open.
+    func show(from button: NSView) -> Bool {
+        guard let window = button.window else { return false }
+        if popover.isShown {
+            popover.contentViewController?.view.window?.makeKey()
+            return true
+        }
+        let available = (window.screen?.visibleFrame.height ?? 800) - 70
         model.height = min(640, max(300, available))
         popover.contentSize = NSSize(width: 420, height: model.height)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
+        return popover.isShown
     }
 
     func popoverWillShow(_ notification: Notification) {
@@ -129,6 +142,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         isOpen = false
         timer?.invalidate()
         timer = nil
+        closed()
     }
 
     /// Push connection changes immediately. Timer ticks only copy readings, never request network work.
@@ -157,11 +171,15 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
                 && (fix != .enterCode || sameCodePrompt)
         case .enterCode: allowed = sameContext && sameCodePrompt
         case .retry: allowed = sameContext && current.retryAvailable
+        case .setupAction(let step):
+            allowed = sameContext && shown.setup?.action(for: step) != nil
+                && shown.setup?.action(for: step) == current.setup?.action(for: step)
         default: allowed = true
         }
         guard allowed else { update(); staleAction(); return }
         switch command {
-        case .settings, .setup, .enterCode, .help, .about, .quit, .activity: popover.performClose(nil)
+        case .settings, .enterCode, .help, .about, .quit, .activity: popover.performClose(nil)
+        case .setupAction(let step) where step != .alerts: popover.performClose(nil)
         case .fix(let fix) where fix != .replaceSession && fix != .restartReplacement: popover.performClose(nil)
         default: break
         }

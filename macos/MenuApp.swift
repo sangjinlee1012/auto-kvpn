@@ -25,6 +25,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     private let displayPreferences = DisplayPreferences()
     private let activityStore = ActivityStore()
     private var activityUpdates: AnyCancellable?
+    private var iconStyleUpdates: AnyCancellable?
     private var administratorError = "The administrator operation could not be completed."
 
     static let loginItem = "local.auto-kvpn.app"
@@ -45,6 +46,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             if ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] != Self.loginItem, handOverToLaunchd() { exit(0) }
             controller = Controller(settings: account, recordActivity: activityStore.record)
             setup = SetupModel(controller: controller)
+            setup.installationComplete = InstallationNotice.consume()
             setup.perform = { [weak self] fix in self?.perform(fix) }
             setup.showStatus = { [weak self] in self?.showStatusFromSettings() }
             setup.remove = { [weak self] in self?.remove() }
@@ -52,20 +54,23 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             notifier = Notifier(delegate: self)
             item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             statusPopover = StatusPopover(preferences: displayPreferences, readSnapshot: { [unowned self] in
-                var snapshot = StatusSnapshot(controller)
-                snapshot.setup = setup.missing
-                snapshot.recentProblems = activityStore.recentProblems
-                return snapshot
+                readStatus()
             }, perform: { [weak self] command in self?.performMenuCommand(command) }, staleAction: { [weak self] in
                 DispatchQueue.main.async { self?.show("The connection changed. Choose the current action.") }
             }, prepare: { [weak self] in
                 guard let self else { return }
                 controller.refresh()
                 if Date().timeIntervalSince(setup.checkedAt) > 30 { setup.refresh() }
+            }, closed: { [weak self] in
+                self?.setup.installationComplete = false
             })
             activityUpdates = activityStore.$recentProblems.dropFirst().sink { [weak self] _ in
                 // The publisher fires before its value is assigned.
                 DispatchQueue.main.async { self?.statusPopover.update() }
+            }
+            iconStyleUpdates = displayPreferences.$iconStyle.dropFirst().sink { [weak self] style in
+                guard let self, item != nil else { return }
+                updateShield(style: style)
             }
             item.button?.target = self
             item.button?.action = #selector(toggleStatus)
@@ -77,7 +82,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
                 DispatchQueue.main.sync { self?.controller.handle(body) ?? ["error": "App is stopping."] }
             }
             update()
-            if UserDefaults.standard.bool(forKey: "settingsOpenAtExit") { showSettings(tab: nil) }
+            if !setup.installationComplete && UserDefaults.standard.bool(forKey: "settingsOpenAtExit") {
+                showSettings(tab: nil)
+            }
             setup.refresh()
         } catch {
             let alert = NSAlert()
@@ -105,27 +112,42 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         if !quitRequested { exit(EX_TEMPFAIL) }
     }
 
-    /// The first check after launch opens Setup when a step is missing, so a new installation or an upgrade
-    /// that lost a permission says what to do instead of showing a silent icon.
+    /// A successful installer asks for one foreground handoff. Login and renewal update the shield.
     private var checkedOnce = false
     private func setupChecked() {
         update()
         guard !checkedOnce else { return }
         checkedOnce = true
-        if setup.missing != nil { showSettings(tab: "setup") }
+        if setup.installationComplete { showCurrentScreen() }
+    }
+
+    private func readStatus() -> StatusSnapshot {
+        var snapshot = StatusSnapshot(controller)
+        snapshot.setup = setup.status
+        snapshot.installationComplete = setup.installationComplete
+        snapshot.recentProblems = activityStore.recentProblems
+        return snapshot
+    }
+
+    private func updateShield(style: MenuBarIconStyle) {
+        let requirement = setup.missing
+        let shield = ShieldStatus(connection: controller.connection, missingSetup: requirement != nil)
+        item.button?.image = shield.menuBarImage(style: style)
+        let detail = shield.needsSetup ? requirement ?? "" : controller.message
+        item.button?.toolTip = "Auto KVPN: \(shield.title). \(detail)"
+        item.button?.setAccessibilityLabel("Auto KVPN: \(shield.title)")
     }
 
     private func update() {
         guard item != nil else { return }
         statusPopover?.update()
-        let state = controller.connection
-        item.button?.image = NSImage(systemSymbolName: state.symbol, accessibilityDescription: "Auto KVPN: \(state.title)")
-        item.button?.image?.isTemplate = true
-        item.button?.toolTip = "Auto KVPN: \(state.title). \(controller.message)"
-
-        let alert = notificationPolicy.alert(connection: state, message: controller.message, finding: controller.finding,
-                                             requested: controller.settings.desired, now: Date())
-        notifier?.show(alert, resolved: state == .connected || !controller.settings.desired)
+        updateShield(style: displayPreferences.iconStyle)
+        let alert = notificationPolicy.alert(connection: controller.connection, message: controller.message,
+            finding: controller.finding, requested: controller.settings.desired, now: Date(),
+            confirmationDeadline: controller.confirmationExpiresAt)
+        notifier?.show(alert, availability: setup.alertAvailability) { [weak self] detail in
+            self?.controller.note(detail)
+        }
         if settingsWindow?.isVisible == true { setup.activity = controller.activity.reversed() }
         if let codeEntry, controller.codePrompt != codeEntry.prompt, NSApp.modalWindow === codeEntry.alert.window {
             NSApp.abortModal()
@@ -143,7 +165,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         switch command {
         case .fix(let fix): perform(fix)
         case .enterCode: enterCode()
-        case .setup: openSetup()
+        case .setupAction(let step):
+            if step == .account { showSettings(tab: "setup") }
+            if !setup.run(step) { showSettings(tab: "setup") }
         case .retry: controller.retryNow()
         case .connect: controller.connect()
         case .disconnect: controller.disconnect()
@@ -224,30 +248,47 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         return error == nil
     }
 
-    /// A notification click does what the menu offers first for the current state.
+    /// A notification click brings the current action into view for review.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         DispatchQueue.main.async { [self] in
-            if let fix = controller.finding?.fix, fix != .replaceSession, fix != .restartReplacement {
-                perform(fix)
-            } else { item.button?.performClick(nil) }
+            showConnectionStatus()
             completionHandler()
         }
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .sound])
+        completionHandler([.banner, .sound, .list])
     }
 
     // MARK: Commands
 
     @objc private func openSettings() { showSettings(tab: nil) }
-    @objc private func openSetup() { showSettings(tab: "setup") }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        guard item != nil else { return true }
+        showCurrentScreen()
+        return false
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if checkedOnce { setup.refresh() }
+    }
+
+    private func showCurrentScreen() {
+        if setup.missing != nil { showSettings(tab: "setup") }
+        else { showConnectionStatus() }
+    }
+
+    private func showConnectionStatus() {
+        guard let button = item?.button else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        if !statusPopover.show(from: button) { showSettings(tab: "setup") }
+    }
 
     private func showStatusFromSettings() {
         settingsWindow?.close()
-        if !statusPopover.popover.isShown { toggleStatus() }
+        showConnectionStatus()
     }
 
     private func showSettings(tab: String?) {
@@ -261,8 +302,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             window.isReleasedWhenClosed = false
             window.center()
             settingsWindow = window
-            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
                 UserDefaults.standard.set(false, forKey: "settingsOpenAtExit")
+                self?.setup.installationComplete = false
             }
         }
         // Reopened after System Settings' Quit & Reopen, which a Full Disk Access change asks for.

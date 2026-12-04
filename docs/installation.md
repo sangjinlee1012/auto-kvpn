@@ -25,7 +25,7 @@ If Command Line Tools are already installed, macOS says so. Then clone this repo
 ```sh
 git clone https://github.com/sangjinlee1012/auto-kvpn.git
 cd auto-kvpn
-git switch --detach v0.3.10
+git switch --detach v0.3.11
 ./scripts/test.sh
 ./scripts/install.sh
 ```
@@ -36,7 +36,7 @@ The installer groups progress into four numbered stages: signing identity, build
 
 On the first build, macOS may separately ask whether `codesign` may use **Auto KVPN Local Signing**. Enter your login password in that macOS dialog and choose **Always Allow** if you want unattended future builds. The installer creates this local signing identity in the login Keychain. It needs no Apple Developer Program membership. Preserve this identity for subsequent builds on this Mac. The app is not notarized for general distribution.
 
-The shield appears in the menu bar. Setup opens when your KAIST account or system helper needs attention. Save your KAIST account, then choose **Connect** in Setup. Follow [First connection](usage.md#first-connection) for manual and automatic SMS.
+The installer opens **Setup** when your KAIST account or system helper needs attention. If setup is ready, it opens the status panel at the menu bar shield. Save your KAIST account and choose **Connect** to make your first connection. Follow [First connection](usage.md#first-connection) for manual and automatic SMS.
 
 For command-line use, add the command directory to your shell's PATH. Put this line in your shell configuration, such as `~/.zshrc`, then open a new terminal:
 
@@ -46,18 +46,18 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ## Upgrade
 
-Read the candidate's release notes first. In your existing clone, fetch and select the new tag. For 0.3.10:
+Read the candidate's release notes first. In your existing clone, fetch and select the new tag. For 0.3.11:
 
 ```sh
 git fetch origin --tags
-git switch --detach v0.3.10
+git switch --detach v0.3.11
 ./scripts/test.sh
 ./scripts/install.sh
 ```
 
 If Git reports local modifications, preserve or commit them before switching. Do not discard them to make installation proceed. A developer can also install a reviewed `main` checkout. About Auto KVPN identifies its commit and whether the build included local changes.
 
-The installer builds before stopping the installed app. Installing restarts the VPN transport, so SSH sessions, transfers and downloads may be interrupted. Choose a suitable time. The account, Keychain password and saved Connect/Disconnect choice are preserved. Version 0.3.4 removes the earlier hourly sign-in quota. It reads the existing account and intent, then saves settings format 2. Older releases cannot read that format. Keep a backup before downgrading. A requested connection is retried after installation. A stopped connection stays stopped. KAIST may still report a session left by a failed logout. It is replaced only after you choose **Replace Other Session**.
+The installer builds before stopping the installed app. Installing restarts the VPN transport, so SSH sessions, transfers and downloads may be interrupted. Choose a suitable time. The account, Keychain password and saved Connect/Disconnect choice are preserved. Version 0.3.4 removes the earlier hourly sign-in quota. It reads the existing account and intent, then saves settings format 2. Older releases cannot read that format. Keep a backup before downgrading. The status panel shows what happens next. If the VPN was requested, follow the sign-in progress there. If it was off, choose **Connect** when ready. KAIST may still report a session left by a failed logout. Choose **Replace Other Session** if that session can be disconnected.
 
 The same signing identity is intended to preserve privacy and Keychain access. Check **Settings → Setup** after an upgrade because macOS can still require renewed permission. If the signing identity or its private key is lost, fix that in Keychain Access, rebuild, then grant Full Disk Access and review Keychain access when requested. Follow the [password recovery guidance](usage.md#troubleshooting) if saving fails. A failed update never deletes the previous password automatically. Never store the Mac password in a configuration file or script.
 
@@ -112,7 +112,7 @@ The signing identity is not the KAIST password. Keep it if you may reinstall. Le
 | `~/.local/bin/auto-kvpn` | Link to the installed command |
 | `~/Library/Application Support/auto-kvpn/activity.sqlite3` | On-device connection activity. Up to 30 days and 1,000 entries. Clear it from Settings → Activity. |
 | `~/Library/Application Support/auto-kvpn/preferences.json` | Account name, realm, connection choice and format version. No password, cookie or SMS code. |
-| `~/Library/Preferences/local.auto-kvpn.app.plist` | Display refresh interval and Settings window restoration. No credentials. |
+| `~/Library/Preferences/local.auto-kvpn.app.plist` | Menu bar icon style, display refresh interval and Settings window restoration. No credentials. |
 | Login Keychain | KAIST password and the separate local signing identity |
 
 Live measurements and recent diagnostic messages reset with the app. Saved Activity remains in the local database. The root route journal is temporary recovery state under `/var/run/auto-kvpn-helper`. Saved Wi-Fi/Ethernet DNS is not an Auto KVPN setting and is never rewritten.

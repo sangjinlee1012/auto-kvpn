@@ -2,6 +2,33 @@
 import Foundation
 import UserNotifications
 
+enum AlertAvailability: Equatable {
+    case checking
+    case notRequested
+    case off
+    case quiet
+    case enabled
+
+    init(authorization: UNAuthorizationStatus, showsBanners: Bool, listsAlerts: Bool) {
+        switch authorization {
+        case .notDetermined: self = .notRequested
+        case .authorized, .provisional:
+            if showsBanners && authorization == .authorized { self = .enabled }
+            else { self = listsAlerts ? .quiet : .off }
+        default: self = .off
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .checking: return "Checking alerts"
+        case .notRequested, .off: return "Alerts off"
+        case .quiet: return "Alerts quiet"
+        case .enabled: return "Alerts on"
+        }
+    }
+}
+
 /// One notification. Its key identifies the situation, so the same one is never shown twice in a row.
 struct Alert: Equatable {
     let key: String
@@ -19,7 +46,8 @@ struct NotificationPolicy {
     /// does not count: no VPN can connect then, and the menu already says so.
     private(set) var troubleSince: Date?
 
-    mutating func alert(connection: Connection, message: String, finding: Finding?, requested: Bool, now: Date) -> Alert? {
+    mutating func alert(connection: Connection, message: String, finding: Finding?, requested: Bool, now: Date,
+                        confirmationDeadline: Date? = nil) -> Alert? {
         guard requested, connection != .connected, connection != .off else {
             findingSince = nil
             troubleSince = nil
@@ -35,6 +63,16 @@ struct NotificationPolicy {
             if findingSince?.key != key { findingSince = (key, now) }
             if troubleSince == nil { troubleSince = now }
             guard let since = findingSince?.time, now.timeIntervalSince(since) >= delay else { return nil }
+            if finding.fix == .replaceSession {
+                guard let confirmationDeadline, now < confirmationDeadline else { return nil }
+                let time = ReadingFormat.time(confirmationDeadline, relativeTo: now, seconds: true)
+                return Alert(key: key, title: "Auto KVPN needs confirmation",
+                             body: "Open Auto KVPN to review the active session. Confirm by \(time).")
+            }
+            if finding.fix == .restartReplacement {
+                return Alert(key: key, title: "KVPN sign-in needs to restart",
+                             body: "Open Auto KVPN and choose Sign In Again.")
+            }
             let title = connection == .actionRequired ? "Auto KVPN: action required" : "KVPN is not connected"
             return Alert(key: key, title: title, body: finding.sentence)
         }
@@ -50,28 +88,44 @@ struct NotificationPolicy {
 /// Delivers alerts through macOS notifications. Created only inside the installed app bundle.
 final class Notifier {
     private let center = UNUserNotificationCenter.current()
-    private var shown: String?
+    private var current: Alert?
+    private var availability = AlertAvailability.checking
+    private var deliveryID = UUID()
+    private let identifier = "auto-kvpn"
 
     init(delegate: UNUserNotificationCenterDelegate) {
         center.delegate = delegate
+        clear()
     }
 
-    /// Show a new alert once. When the connection is healthy or off, clear what was shown.
-    func show(_ alert: Alert?, resolved: Bool) {
-        guard let alert else {
-            if resolved && shown != nil {
-                shown = nil
-                center.removeAllDeliveredNotifications()
-            }
+    /// Replace or clear the alert when the required action changes. Record submission, not presentation.
+    func show(_ alert: Alert?, availability: AlertAvailability, report: @escaping (String) -> Void) {
+        guard current != alert || (alert != nil && self.availability != availability) else { return }
+        current = alert
+        self.availability = availability
+        let id = UUID()
+        deliveryID = id
+        clear()
+        guard let alert, availability != .checking else { return }
+        guard availability == .enabled || availability == .quiet else {
+            report("macOS alert skipped because Auto KVPN alerts are off.")
             return
         }
-        guard alert.key != shown else { return }
-        shown = alert.key
         let content = UNMutableNotificationContent()
         content.title = alert.title
         content.body = alert.body
-        content.sound = .default
-        center.removeAllDeliveredNotifications()
-        center.add(UNNotificationRequest(identifier: "auto-kvpn", content: content, trigger: nil))
+        if availability == .enabled { content.sound = .default }
+        center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil)) { [weak self] error in
+            let accepted = error == nil
+            DispatchQueue.main.async {
+                guard self?.deliveryID == id else { return }
+                report(accepted ? "macOS accepted the Auto KVPN alert." : "macOS could not schedule the Auto KVPN alert.")
+            }
+        }
+    }
+
+    private func clear() {
+        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+        center.removeDeliveredNotifications(withIdentifiers: [identifier])
     }
 }

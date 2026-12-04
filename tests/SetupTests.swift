@@ -1,7 +1,6 @@
 // Setup uses synthetic responses. No Keychain, Messages, helper or notification access occurs.
 import Foundation
 import Testing
-import UserNotifications
 @testable import KVPNCore
 
 struct SetupTests {
@@ -9,7 +8,7 @@ struct SetupTests {
         for response: [String: Any]? in [nil, [:], ["error": "unavailable"], ["protocol": 999, "running": false]] {
             let controller = Controller(settings: AccountSettings(username: "example"), observesSystem: false)
             let checks = SetupChecks(account: { _ in true }, helper: { $0(response) },
-                                     codes: { $0(["ready": true]) }, notifications: { $0(.denied) })
+                                     codes: { $0(["ready": true]) }, notifications: { $0(.off) })
             let model = SetupModel(controller: controller, checks: checks)
             var finished = 0
             model.checked = { finished += 1 }
@@ -24,17 +23,28 @@ struct SetupTests {
         let controller = Controller(settings: AccountSettings(username: "example"), observesSystem: false)
         let checks = SetupChecks(account: { _ in true },
                                  helper: { $0(["protocol": 1, "phase": "stopped", "running": false, "session_available": false]) },
-                                 codes: { $0(["ready": true]) }, notifications: { $0(.denied) })
+                                 codes: { $0(["ready": true]) }, notifications: { $0(.off) })
         let model = SetupModel(controller: controller, checks: checks)
         model.refresh()
         #expect(model.readyToConnect)
         #expect(model.missing == nil)
+        #expect(model.status.action(for: .alerts)?.title == "Notification Settings…")
+    }
+
+    @Test func installationNoticeIsConsumedOnce() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let marker = directory.appendingPathComponent("installation-complete")
+        try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: false)
+        #expect(InstallationNotice.consume(in: directory.path))
+        #expect(!InstallationNotice.consume(in: directory.path))
     }
 
     @Test func repeatedChecksCoalesceWithoutMixingAsynchronousResults() {
         var helpers: [([String: Any]?) -> Void] = []
         var codes: [([String: Any]) -> Void] = []
-        var notifications: [(UNAuthorizationStatus) -> Void] = []
+        var notifications: [(AlertAvailability) -> Void] = []
         let checks = SetupChecks(account: { _ in true }, helper: { helpers.append($0) },
                                  codes: { codes.append($0) }, notifications: { notifications.append($0) })
         let controller = Controller(settings: AccountSettings(username: "example"), observesSystem: false)
@@ -48,12 +58,12 @@ struct SetupTests {
         helpers[0](nil)
         codes[0](["ready": false, "reason": "database", "message": "Messages database unavailable."])
         #expect(finished == 0)
-        notifications[0](.denied)
+        notifications[0](.off)
         #expect(helpers.count == 2)
         #expect(finished == 0)
         helpers[1](["protocol": 1, "phase": "stopped", "running": false, "session_available": false])
         codes[1](["ready": true])
-        notifications[1](.authorized)
+        notifications[1](.enabled)
         #expect(finished == 1)
         #expect(model.readyToConnect)
     }
@@ -64,7 +74,7 @@ struct SetupTests {
             let checks = SetupChecks(account: { _ in true },
                 helper: { $0(["protocol": 1, "phase": "stopped", "running": false, "session_available": false]) },
                 codes: { $0(["ready": false, "reason": reason, "message": "Explanation for this failure."]) },
-                notifications: { $0(.authorized) })
+                notifications: { $0(.enabled) })
             let model = SetupModel(controller: controller, checks: checks)
             model.refresh()
             #expect(model.codes.state == .needed)
@@ -79,7 +89,7 @@ struct SetupTests {
         fixture.initial = AccountSettings()
         var savedUser = ""
         let checks = SetupChecks(account: { $0 == savedUser }, helper: { $0(fixture.helper) },
-            codes: { $0(["reason": "no-sender", "message": "No previous KVPN message."]) }, notifications: { $0(.notDetermined) })
+            codes: { $0(["reason": "no-sender", "message": "No previous KVPN message."]) }, notifications: { $0(.notRequested) })
         let model = SetupModel(controller: fixture.controller, checks: checks, storePassword: { _, name in savedUser = name })
         model.refresh()
         #expect(!model.readyToConnect)

@@ -89,9 +89,24 @@ replace_installation "$3/stage" "$3/helper" "$3/app" "$3/service.plist"
         self.assertFalse((root / "service.plist").exists())
 
 
-class InstallerOutputTests(unittest.TestCase):
-    """Test the real presentation helpers without running installation or sudo."""
+class UserInstallerTests(unittest.TestCase):
+    """Test the user-side installer helpers without running installation or sudo."""
     installer = SCRIPT.with_name("install.sh")
+
+    def test_installation_notice_creates_a_private_empty_directory(self):
+        with tempfile.TemporaryDirectory() as folder:
+            marker = Path(folder) / "Application Support" / "installation-complete"
+            command = ["/bin/bash", "-c", 'source "$1"; prepare_installation_notice "$2"',
+                       "notice-test", str(self.installer), str(marker)]
+            for _ in range(2):
+                result = subprocess.run(command, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(marker.stat().st_mode & 0o777, 0o700)
+                self.assertEqual(list(marker.iterdir()), [])
+            marker.rmdir()
+            marker.symlink_to(marker.parent, target_is_directory=True)
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
 
     def output(self, *, terminal=False, no_color=False, term="xterm-256color"):
         env = dict(os.environ, TERM=term)

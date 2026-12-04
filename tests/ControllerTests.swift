@@ -390,7 +390,7 @@ struct ControllerTests {
         fixture.controller.replaceOtherSession()
         #expect(fixture.authentication.confirmations == 0)
         #expect(fixture.controller.finding?.fix == .restartReplacement)
-        #expect(fixture.controller.message.contains("expired before replacing the other session"))
+        #expect(fixture.controller.message.contains("Confirmation expired"))
         #expect(fixture.controller.confirmationExpiresAt == nil)
         #expect(!fixture.controller.retryAvailable)
         #expect(fixture.authentication.starts == 1)

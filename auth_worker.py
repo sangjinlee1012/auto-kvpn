@@ -108,10 +108,7 @@ def confirm_replacement(expires_at):
     """
     # The replacement wait uses the remaining sign-in budget rather than starting a shorter clock.
     deadline = time.monotonic() + (expires_at - time.time())
-    emit({"event": "replacement", "expires_at": expires_at,
-          "message": "SMS verification succeeded, but another KVPN session is active. "
-                     "Choose Replace Other Session to disconnect it and finish connecting here, "
-                     "or Disconnect to leave it alone. No new SMS is needed."})
+    emit({"event": "replacement", "expires_at": expires_at})
     while (remaining := deadline - time.monotonic()) > 0:
         ready, _, _ = select.select([sys.stdin], [], [], min(2, remaining))
         if time.monotonic() >= deadline:

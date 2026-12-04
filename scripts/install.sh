@@ -25,6 +25,13 @@ run_step() {
     exit 1
 }
 
+# The app consumes this empty directory exactly once with rmdir.
+prepare_installation_notice() {
+    local notice=$1
+    mkdir -p -m 700 "$(dirname "$notice")" || return 1
+    [[ -d $notice && ! -L $notice ]] || mkdir -m 700 "$notice"
+}
+
 main() {
     set -euo pipefail
     cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -54,11 +61,15 @@ main() {
     sudo -v -p "Mac administrator password: " || { terminal_line 2 31 "      Installed copy was not replaced."; exit 1; }
     uid=$(id -u)
     launch_agent="$HOME/Library/LaunchAgents/local.auto-kvpn.app.plist"
+    installation_notice=""
     app_was_loaded=0
     launchctl print "gui/$uid/local.auto-kvpn.app" >/dev/null 2>&1 && app_was_loaded=1
     restore_app() {
         local result=$?
         trap - EXIT
+        if [[ $result != 0 && -n $installation_notice ]]; then
+            rmdir "$installation_notice" 2>/dev/null || true
+        fi
         if [[ $result != 0 && $app_was_loaded == 1 && -f $launch_agent ]]; then
             launchctl bootstrap "gui/$uid" "$launch_agent" 2>/dev/null || true
             echo 'The installer tried to restart the installed app. Read the failure above before reconnecting.' >&2
@@ -87,6 +98,10 @@ main() {
     run_step sudo /bin/bash "$PWD/scripts/install-system.sh" "$PWD/build" "$uid"
     printf '\n[4/4] Starting Auto KVPN\n'
     mkdir -p "$HOME/Library/LaunchAgents" "$HOME/.local/bin"
+    notice="$HOME/Library/Application Support/auto-kvpn/installation-complete"
+    if prepare_installation_notice "$notice"; then
+        installation_notice="$notice"
+    fi
     cat > "$launch_agent" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -121,8 +136,11 @@ PLIST
     printf '  App:      /Applications/AutoKVPN.app\n'
     printf '  Command:  ~/.local/bin/auto-kvpn\n'
     printf '  Log:      %s\n\n' "$log"
-    printf 'Open the shield menu. Settings explains any remaining setup.\n'
-    printf 'Your previous Connect or Disconnect choice is preserved.\n'
+    if [[ -n $installation_notice ]]; then
+        printf 'Auto KVPN opens Setup or Connection Status. Check the shield for any action it needs.\n'
+    else
+        printf 'Open the Auto KVPN shield to see Setup or Connection Status.\n'
+    fi
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then main "$@"; fi

@@ -39,6 +39,16 @@ struct GeneralView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
+                Text("Menu Bar Icon")
+                Spacer()
+                Picker("Menu Bar Icon", selection: $preferences.iconStyle) {
+                    ForEach(MenuBarIconStyle.allCases) { style in Text(style.rawValue).tag(style) }
+                }.labelsHidden().frame(width: 180)
+            }
+            Text("Color uses green when connected and amber when action is required. Monochrome follows the macOS menu bar appearance.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Divider()
+            HStack {
                 Text("Statistics refresh")
                 Spacer()
                 Picker("Statistics refresh", selection: $preferences.refreshInterval) {
@@ -60,6 +70,9 @@ struct SetupView: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Connect to KAIST").font(.headline)
+                if model.installationComplete {
+                    Text("Installation complete").font(.caption).foregroundStyle(.secondary)
+                }
                 Text(setupInstruction).font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

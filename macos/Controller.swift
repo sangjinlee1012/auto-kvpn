@@ -643,7 +643,7 @@ final class Controller {
             confirmationExpiresAt = nil
             let expiry = now.addingTimeInterval(Self.authenticationTimeout)
             authenticationExpiresAt = expiry
-            show(.connecting, "Signing in to KAIST. No action is needed yet.")
+            show(.connecting, "Signing in to KAIST.")
             let token = generation
             try authentication.start(settings: settings, password: password, expiresAt: expiry) { [weak self] value in
                 guard let self, self.generation == token else { return }
@@ -672,7 +672,7 @@ final class Controller {
             smsRequested = true
             if value["automatic"] as? Bool == true {
                 codePrompt = nil
-                show(.connecting, "Waiting for the SMS code. It is read from Messages as soon as it arrives.")
+                show(.connecting, "Waiting for the KAIST text. You may need to confirm an existing session next.")
             } else {
                 if codePrompt == nil { codePrompt = UUID() }
                 let sentence = value["message"] as? String ?? "Enter the SMS code sent to your phone."
@@ -683,7 +683,7 @@ final class Controller {
             guard authenticating, let expiry = value["expires_at"] as? Double, let authenticationExpiresAt else { return }
             codePrompt = nil
             confirmationExpiresAt = min(Date(timeIntervalSince1970: expiry), authenticationExpiresAt)
-            let sentence = value["message"] as? String ?? "Another session is active. Choose Replace Other Session to finish this sign-in, or Disconnect to leave it alone."
+            let sentence = "Your SMS was verified. Replacing the active session ends that connection."
             show(.actionRequired, sentence, Finding(link: .signIn, sentence: sentence, fix: .replaceSession))
         case "session":
             deadline?.invalidate()
@@ -761,11 +761,11 @@ final class Controller {
     /// No confirmation was accepted, so the other session was left alone.
     private func expireReplacement() {
         invalidateWork()
-        pauseAuthentication(restartReplacementFinding("This sign-in expired before replacing the other session."))
+        pauseAuthentication(restartReplacementFinding("Confirmation expired."))
     }
 
     private func restartReplacementFinding(_ reason: String) -> Finding {
-        let sentence = reason + " Choose Replace Other Session… to sign in again. KAIST may send a new SMS and ask for confirmation again."
+        let sentence = reason + " Start a new sign-in to continue. KAIST may send another text and ask for confirmation again."
         return Finding(link: .signIn, sentence: sentence, fix: .restartReplacement)
     }
 
@@ -774,7 +774,7 @@ final class Controller {
     private func invalidateWork(pauseRequestedSMS: Bool = false) {
         if pauseRequestedSMS && authenticating {
             if confirmationExpiresAt != nil {
-                pauseAuthentication(restartReplacementFinding("This sign-in was interrupted before replacing the other session."))
+                pauseAuthentication(restartReplacementFinding("Confirmation was interrupted."))
             } else if smsRequested {
                 let sentence = "Sign-in was interrupted after an SMS was requested. Choose Retry Now for a new attempt. Automatic sign-in is paused to avoid repeated codes."
                 pauseAuthentication(Finding(link: .signIn, sentence: sentence))
@@ -959,7 +959,8 @@ final class Controller {
         return timer
     }
 
-    private func note(_ text: String) {
+    /// Add a fixed diagnostic message. Never include credentials or raw system output.
+    func note(_ text: String) {
         activity.append("\(Self.timestamp.string(from: now())) \(text)")
         if activity.count > 200 { activity.removeFirst(activity.count - 200) }
     }

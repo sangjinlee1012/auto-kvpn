@@ -1,4 +1,5 @@
 // Live connection presentation with separate status, history, performance and technical details.
+import AppKit
 import SwiftUI
 
 /// A coherent read of the controller for one display update. Route comparison remains explicit.
@@ -14,7 +15,8 @@ struct StatusSnapshot {
     var traffic: (received: UInt64, sent: UInt64)?
     var statistics = Statistics()
     var capturedAt = Date()
-    var setup: String?
+    var setup: SetupStatus?
+    var installationComplete = false
     var finding: Finding?
     var codePrompt: UUID?
     var awaitingCode: Bool { codePrompt != nil }
@@ -27,6 +29,34 @@ struct StatusSnapshot {
     var comparingRoutes = false
     var comparisonMessage: String?
     var recentProblems = RecentProblems.loading
+
+    var shield: ShieldStatus { ShieldStatus(connection: connection, missingSetup: setup?.requirement != nil) }
+}
+
+/// A shield can be updated without reading the visible panel's statistics.
+struct ShieldStatus {
+    let connection: Connection
+    let missingSetup: Bool
+
+    var needsSetup: Bool { connection != .actionRequired && missingSetup }
+    private var displayedConnection: Connection { needsSetup ? .actionRequired : connection }
+    var title: String { needsSetup ? "Setup required" : connection.title }
+    var symbol: String { displayedConnection.symbol }
+    var tint: Color { displayedConnection.tint }
+
+    func menuBarImage(style: MenuBarIconStyle) -> NSImage? {
+        guard let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Auto KVPN: \(title)") else { return nil }
+        if style == .color, let color = displayedConnection.statusColor {
+            // The filled shield and lock occupy separate symbol layers. Keep the lock legible on green.
+            let palette: [NSColor] = displayedConnection == .connected ? [.black, color] : [color]
+            if let colored = image.withSymbolConfiguration(.init(paletteColors: palette)) {
+                colored.isTemplate = false
+                return colored
+            }
+        }
+        image.isTemplate = true
+        return image
+    }
 }
 
 extension StatusSnapshot {
@@ -71,13 +101,15 @@ extension Connection {
         }
     }
 
-    var tint: Color {
+    var statusColor: NSColor? {
         switch self {
-        case .connected: return .green
-        case .actionRequired: return .orange
-        case .waiting, .connecting, .off: return .secondary
+        case .connected: return .systemGreen
+        case .actionRequired: return .systemOrange
+        case .waiting, .connecting, .off: return nil
         }
     }
+
+    var tint: Color { statusColor.map(Color.init(nsColor:)) ?? .secondary }
 }
 
 struct StatusCard: View {
@@ -133,10 +165,15 @@ struct StatusCard: View {
 
     private var connectionSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label(snapshot.connection.title, systemImage: snapshot.connection.symbol)
-                .font(.title3.weight(.semibold)).foregroundStyle(snapshot.connection.tint)
+            Label(snapshot.shield.title, systemImage: snapshot.shield.symbol)
+                .font(.title3.weight(.semibold)).foregroundStyle(snapshot.shield.tint)
+            if snapshot.installationComplete {
+                Text("Installation complete").font(.caption).foregroundStyle(.secondary)
+            }
             VStack(alignment: .leading, spacing: 6) {
-                if snapshot.connection == .connected {
+                if snapshot.shield.needsSetup, let requirement = snapshot.setup?.requirement {
+                    Text(requirement).font(.callout).fixedSize(horizontal: false, vertical: true)
+                } else if snapshot.connection == .connected {
                     if let expiry = snapshot.renewsAt {
                         Text(expiry > snapshot.capturedAt
                              ? "Renews in \(ReadingFormat.duration(expiry.timeIntervalSince(snapshot.capturedAt))) · at \(time(expiry))"
@@ -155,7 +192,12 @@ struct StatusCard: View {
                             .accessibilityLabel("Current session elapsed")
                     }
                 } else {
-                    Text(snapshot.message).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Text(snapshot.installationComplete && snapshot.connection == .off ? "Choose Connect when you’re ready." : snapshot.message)
+                        .font(.callout).fixedSize(horizontal: false, vertical: true)
+                    if snapshot.installationComplete && snapshot.connection == .connecting {
+                        Text("This panel will show any confirmation you need to complete.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     if let retry = snapshot.retryAt {
                         Text(retry > snapshot.capturedAt
                              ? "Automatic retry in \(ReadingFormat.duration(retry.timeIntervalSince(snapshot.capturedAt)))"
@@ -163,39 +205,75 @@ struct StatusCard: View {
                             .font(.callout.monospacedDigit()).fontWeight(.medium)
                     }
                     if let expiry = snapshot.confirmationExpiresAt {
-                        Text(expiry > snapshot.capturedAt
-                             ? "Confirm within \(ReadingFormat.countdown(expiry.timeIntervalSince(snapshot.capturedAt)))"
-                             : "Confirmation expired. Closing this sign-in…")
-                            .font(.callout.monospacedDigit()).fontWeight(.medium)
+                        // Update just this deadline while it is visible, independently of statistics.
+                        TimelineView(.periodic(from: snapshot.capturedAt, by: 1)) { clock in
+                            let now = clock.date
+                            let time = ReadingFormat.time(expiry, relativeTo: now, seconds: true)
+                            Text(expiry > now
+                                 ? "Confirm by \(time) · \(ReadingFormat.countdown(expiry.timeIntervalSince(now))) left"
+                                 : "Confirmation expired. Closing this sign-in…")
+                                .font(.callout.monospacedDigit()).fontWeight(.medium)
+                        }
                     }
                     if !snapshot.links.isEmpty { PathChain(links: snapshot.links) }
                 }
-                if let setup = snapshot.setup {
-                    Label(setup, systemImage: "exclamationmark.circle.fill")
-                        .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-                }
             }
             connectionActions
+            if let setup = snapshot.setup { setupSection(setup) }
         }
     }
 
     private var connectionActions: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let fix = snapshot.finding?.fix {
-                Button(fix.title) { perform(.fix(fix)) }.buttonStyle(.borderedProminent)
-            }
-            if snapshot.awaitingCode && snapshot.finding?.fix != .enterCode {
-                Button(Fix.enterCode.title) { perform(.enterCode) }
-            }
-            if snapshot.setup != nil { Button("Finish Setup…") { perform(.setup) } }
-            HStack(spacing: 12) {
-                if snapshot.retryAvailable {
-                    Button("Retry Now") { perform(.retry) }
+            if let fix = snapshot.finding?.fix, fix == .replaceSession || fix == .restartReplacement {
+                HStack(spacing: 12) {
+                    fixButton(fix)
+                    requestButtons
                 }
-                if snapshot.needsDisconnect { Button("Disconnect") { perform(.disconnect) } }
-                else { Button("Connect") { perform(.connect) }.buttonStyle(.borderedProminent) }
+            } else {
+                if snapshot.shield.needsSetup, let action = snapshot.setup?.requiredAction {
+                    Button(action.title) { perform(.setupAction(action.step)) }.buttonStyle(.borderedProminent)
+                } else if let fix = snapshot.finding?.fix {
+                    fixButton(fix)
+                }
+                if snapshot.awaitingCode && snapshot.finding?.fix != .enterCode {
+                    Button(Fix.enterCode.title) { perform(.enterCode) }
+                }
+                HStack(spacing: 12) { requestButtons }
             }
         }.controlSize(.regular)
+    }
+
+    private func fixButton(_ fix: Fix) -> some View {
+        Button(fix.title) { perform(.fix(fix)) }.buttonStyle(.borderedProminent)
+    }
+
+    @ViewBuilder private var requestButtons: some View {
+        if snapshot.retryAvailable && !snapshot.shield.needsSetup { Button("Retry Now") { perform(.retry) } }
+        if snapshot.needsDisconnect { Button("Disconnect") { perform(.disconnect) } }
+        else if snapshot.setup?.ready ?? true {
+            Button("Connect") { perform(.connect) }.buttonStyle(.borderedProminent)
+        }
+    }
+
+    private func setupSection(_ setup: SetupStatus) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Setup").font(.caption.weight(.semibold))
+            if setup.optionalActions.count <= 1 {
+                setupRow("\(setup.automaticSMS) · \(setup.alerts)", action: setup.optionalActions.first)
+            } else {
+                setupRow(setup.automaticSMS, action: setup.action(for: .automaticSMS))
+                setupRow(setup.alerts, action: setup.action(for: .alerts))
+            }
+        }
+    }
+
+    private func setupRow(_ text: String, action: SetupAction?) -> some View {
+        HStack {
+            Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if let action { Button(action.title) { perform(.setupAction(action.step)) }.controlSize(.small) }
+        }
     }
 
     private var historySection: some View {

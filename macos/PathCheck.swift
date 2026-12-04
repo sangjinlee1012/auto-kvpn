@@ -20,8 +20,7 @@ enum PathLink: String, CaseIterable {
     }
 }
 
-/// What the person can do about a broken link. The menu shows it as the one button under the sentence,
-/// a notification click performs it (replacement actions only open the menu), and CLI status names it.
+/// What the person can do about a broken link. The status panel offers the action and CLI status names it.
 enum Fix: String {
     case enterCode = "enter-code"
     case fullDiskAccess = "full-disk-access"
@@ -45,7 +44,7 @@ enum Fix: String {
         case .repairHelper: return "Repair Installation…"
         case .reinstall: return "Open Installation Help"
         case .replaceSession: return "Replace Other Session"
-        case .restartReplacement: return "Replace Other Session…"
+        case .restartReplacement: return "Sign In Again"
         }
     }
 }

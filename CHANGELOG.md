@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.11 — 2026-12-05 (installation candidate)
+
+- Every installation opens Setup or the live status panel, with the next action visible for first-time and returning users.
+- The status panel shows automatic SMS and alert settings. Session replacement shows a deadline and the **Sign In Again** action remains available after expiry. Alert clicks open the current status.
+- The menu bar shield uses green for Connected and amber for required actions. **Settings → General → Menu Bar Icon** can switch to **Monochrome**.
+
 ## 0.3.10 — 2026-12-05 (installation candidate)
 
 - History and Activity show **Recovered automatically**, **Recovered after action**, and **Completed renewals** side by side. Both views count new outcomes by completion time in the selected period. Older saved entries keep their original timestamps.

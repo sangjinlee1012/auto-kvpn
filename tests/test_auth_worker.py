@@ -158,7 +158,7 @@ class ExistingSessionTests(unittest.TestCase):
              patch.object(auth_worker.time, "monotonic", side_effect=[0, 121]):
             with self.assertRaisesRegex(auth_worker.ReplacementExpired, "confirmation expired"):
                 auth_worker.confirm_replacement(time.time() + 120)
-        self.assertIn("Replace Other Session", emit.call_args.args[0]["message"])
+        self.assertEqual(emit.call_args.args[0]["event"], "replacement")
 
     def test_confirmation_that_finishes_reading_at_expiry_is_not_accepted(self):
         incoming = io.StringIO('{"replace":true}\n')
