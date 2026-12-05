@@ -71,6 +71,8 @@ Choose **15 min**, **1 h**, **6 h** or **24 h**. The timeline, recovery counts, 
 
 All three counts use the time the connection returned or the renewal completed. A scheduled renewal that runs without a problem counts as a renewal. If it hits a problem, History and saved Activity also record its recovery when the connection returns. Credential repair for the same account stays part of the same recovery. A renewal that needed action counts once under **Recovered after action** and once under **Completed renewals**, with no automatic recovery. Explicit Disconnect followed by Connect starts a new request. First connection and last renewal in **Connection Details** always include the local date. Elsewhere, times include the date when they refer to a different local day and the year when it differs from the current year. A selected point includes seconds even across midnight.
 
+Before teardown, a renewal may need Keychain access while the current tunnel still works. That warning stays in the renewal record. The retained tunnel is still checked, and an independent network recovery is counted separately.
+
 History summaries cover at most 24 hours. Their bounded observations are held in memory and reset with the app. No earlier history is invented when selecting a longer period. Long gaps in controller observations remain blank. This is observed app state, not continuous SSH availability, so the app does not present a precise uptime percentage.
 
 ### Saved connection activity

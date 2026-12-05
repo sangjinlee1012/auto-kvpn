@@ -17,6 +17,9 @@ enum LogoutOutcome: String {
     case unconfirmed
     case timedOut
     case rejected
+    case dnsFailed
+    case connectionFailed
+    case certificateRejected
 
     var title: String {
         switch self {
@@ -26,6 +29,9 @@ enum LogoutOutcome: String {
         case .unconfirmed: return "Logout result unavailable"
         case .timedOut: return "Logout request timed out"
         case .rejected: return "Logout response rejected"
+        case .dnsFailed: return "Logout server name could not be resolved"
+        case .connectionFailed: return "Logout connection failed"
+        case .certificateRejected: return "Logout TLS verification failed"
         }
     }
 }

@@ -211,6 +211,69 @@ struct ControllerTests {
         #expect(fixture.controller.statistics.recoveriesNeedingAttention == 0)
     }
 
+    @Test func aRetainedTunnelRecoveryDuringCredentialRepairMatchesSavedActivity() throws {
+        let fixture = ControllerFixture()
+        fixture.initial.desired = true
+        fixture.helper = ["protocol": 1, "running": true, "phase": "connected", "session_available": true,
+            "dns": ["192.0.2.53"], "interface": "utun7", "started_at": 10_000.0,
+            "session_started_at": 10_000.0, "expires_at": 46_000.0]
+        fixture.passwordError = KVPNError.message("Allow Keychain access.")
+        fixture.kaistAnswers = [10, nil, 12, 15]
+        fixture.controller.refresh()
+        fixture.advance(35_939)
+        // A four-second failed probe crosses the renewal deadline. The next minute's check
+        // succeeds while the original session still has one second before estimated expiry.
+        fixture.pathCheckDuration = 4
+        fixture.controller.measure()
+        fixture.pathCheckDuration = 0
+        fixture.now.addTimeInterval(56)
+        fixture.controller.measure()
+        #expect(fixture.controller.connection == .actionRequired)
+        #expect(fixture.controller.statistics.automaticRecoveries == 1)
+        #expect(fixture.controller.statistics.recoveriesNeedingAttention == 0)
+        let database = try ActivityDatabase(path: ":memory:", now: fixture.now)
+        for change in fixture.activityChanges { try database.record(change, at: fixture.now) }
+        let first = try database.page(since: fixture.now.addingTimeInterval(-3600), through: fixture.now, filter: .all, index: 0)
+        #expect(first.connectionCounts == ConnectionCounts(automaticRecoveries: 1, recoveriesAfterAction: 0, completedRenewals: 0))
+        #expect(first.entries.contains { $0.cause == .kaist && $0.outcome == .automaticRecovery })
+        fixture.activityChanges.removeAll()
+        try fixture.controller.updateAccount(username: "synthetic", realm: "KAIST Members", savedPassword: "authorized")
+        fixture.advance(2)
+        fixture.deliverSession()
+        fixture.advance(2)
+        for change in fixture.activityChanges { try database.record(change, at: fixture.now) }
+        let final = try database.page(since: fixture.now.addingTimeInterval(-3600), through: fixture.now, filter: .all, index: 0)
+        #expect(fixture.controller.statistics.automaticRecoveries == 1)
+        #expect(fixture.controller.statistics.recoveriesNeedingAttention == 1)
+        #expect(fixture.controller.statistics.renewals == 1)
+        #expect(final.connectionCounts == ConnectionCounts(automaticRecoveries: 1, recoveriesAfterAction: 1, completedRenewals: 1))
+    }
+
+    @Test(arguments: ["network", "transport"])
+    func credentialWarningDoesNotStopCheckingARetainedTransportAfterRecovery(change: String) {
+        let fixture = ControllerFixture()
+        fixture.initial.desired = true
+        fixture.helper = ["protocol": 1, "running": true, "phase": "connected", "session_available": true,
+            "dns": ["192.0.2.53"], "interface": "utun7", "started_at": 10_000.0,
+            "session_started_at": 10_000.0, "expires_at": 46_000.0]
+        fixture.passwordError = KVPNError.message("Allow Keychain access.")
+        fixture.kaistAnswers = change == "transport" ? [10, nil, nil, 14] : [10, 14]
+        fixture.controller.refresh()
+        fixture.advance(35_940)
+        if change == "transport" {
+            fixture.controller.measure()
+            fixture.controller.measure()
+            #expect(fixture.operations.filter { $0 == "resume" }.count == 1)
+        } else { fixture.controller.networkChanged(true) }
+        fixture.helper["phase"] = "connected"
+        fixture.helper["started_at"] = fixture.now.timeIntervalSince1970
+        fixture.advance(2)
+        #expect(fixture.controller.connection == .actionRequired)
+        #expect(fixture.controller.statistics.kaist.last?.milliseconds == 14)
+        #expect(fixture.controller.statistics.automaticRecoveries == (change == "transport" ? 1 : 0))
+        #expect(fixture.authentication.starts == 0)
+    }
+
     @Test func repeatedWaitingProducesOneProblemWithARecoveryOutcome() throws {
         let fixture = ControllerFixture()
         fixture.controller.connect()

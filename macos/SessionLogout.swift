@@ -66,20 +66,34 @@ final class SessionLogout: NSObject, URLSessionDataDelegate {
 
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              let trust = challenge.protectionSpace.serverTrust,
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            finish(.rejected)
+            return
+        }
+        guard let trust = challenge.protectionSpace.serverTrust,
               SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, Self.endpoint.host! as CFString)) == errSecSuccess,
               SecTrustSetAnchorCertificates(trust, anchors as CFArray) == errSecSuccess,
               SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
               SecTrustEvaluateWithError(trust, nil) else {
             completionHandler(.cancelAuthenticationChallenge, nil)
+            finish(.certificateRejected)
             return
         }
         completionHandler(.useCredential, URLCredential(trust: trust))
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        finish((error as? URLError)?.code == .timedOut ? .timedOut : .failed)
+        let outcome: LogoutOutcome
+        switch (error as? URLError)?.code {
+        case .timedOut: outcome = .timedOut
+        case .cannotFindHost, .dnsLookupFailed: outcome = .dnsFailed
+        case .notConnectedToInternet, .cannotConnectToHost, .networkConnectionLost: outcome = .connectionFailed
+        case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
+             .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid: outcome = .certificateRejected
+        default: outcome = .failed
+        }
+        finish(outcome)
     }
 
     private func finish(_ outcome: LogoutOutcome) {

@@ -204,10 +204,7 @@ final class SetupModel: ObservableObject {
     }
 
     func refresh() {
-        // Coalesce requests. A late result can never count toward a newer round of checks.
-        guard pending == 0 else { refreshAgain = true; return }
-        activity = controller.activity.reversed()
-        pending = 3
+        // Account feedback must use a fresh secret-read check even while unrelated checks finish.
         let name = controller.settings.username
         if let failure = controller.settings.loadFailure {
             account = SetupItem(state: .needed, detail: failure)
@@ -219,6 +216,10 @@ final class SetupModel: ObservableObject {
                     : "Open Account and choose Allow Keychain Access. If no password is saved, enter it there.",
                     button: "Set Up Account…", action: { self.tab = "account" })
         }
+        // Coalesce asynchronous requests without mixing results between rounds.
+        guard pending == 0 else { refreshAgain = true; return }
+        activity = controller.activity.reversed()
+        pending = 3
         checks.helper { [weak self] value in
             guard let self else { return }
             if let value, isHelperStatus(value) {

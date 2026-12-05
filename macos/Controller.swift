@@ -511,8 +511,14 @@ final class Controller {
             show(.waiting, sentence, Finding(link: .network, sentence: sentence, waiting: true, notifyAfter: nil))
             return
         }
+        if running && phase == "connected" {
+            let identity = "\(tunnel["interface"] ?? ""): \(tunnel["started_at"] ?? "")"
+            if measuredTunnel != identity { stopProbes(); measuredTunnel = identity }
+        }
         if let failure = authenticationFailure {
             show(.actionRequired, failure.sentence, failure)
+            // A credential warning does not suspend health checks of the retained transport.
+            if renewal?.replacementStarted == false, running, phase == "connected" { startProbes() }
             return
         }
         if phase == "stopping" {
@@ -532,8 +538,6 @@ final class Controller {
             return
         }
         if running && phase == "connected" {
-            let identity = "\(tunnel["interface"] ?? ""): \(tunnel["started_at"] ?? "")"
-            if measuredTunnel != identity { stopProbes(); measuredTunnel = identity }
             if kaistAnswered && kaistFailures == 0 {
                 policy.networkChanged()
                 var sentence = "Connected."
@@ -960,17 +964,31 @@ final class Controller {
     /// Record the state after a transition or a heartbeat, including a sign-in paused for user action.
     private func observeState() {
         let at = now()
-        let connected = connection == .connected
-        // A credential warning before teardown is not an outage of a still-verified tunnel.
-        let retainedTunnel = renewal?.replacementStarted == false && tunnel["running"] as? Bool == true
-            && tunnel["phase"] as? String == "connected" && kaistAnswered && kaistFailures == 0
+        // Credential readiness and tunnel health are independent until replacement starts.
+        // Both history owners must receive the same observed connectivity and recovery cause.
+        let checkingCredentials = renewal?.replacementStarted == false
+        let credentialWarning = checkingCredentials && finding?.link == .signIn && finding?.fix == .account
+        let retainedTunnel = checkingCredentials && online != false && !sleeping
+            && tunnel["running"] as? Bool == true && tunnel["phase"] as? String == "connected"
+            && kaistAnswered && kaistFailures == 0
+        let connected = connection == .connected || retainedTunnel
         let recoveries = statistics.automaticRecoveries + statistics.recoveriesNeedingAttention
         // A routine manual SMS prompt and sleep are not problems on their own.
-        let cause = awaitingCode || sleeping ? nil : finding.map(ActivityCause.init)
-        let recordsRecovery = renewal == nil || activityTracker.hasPendingProblem || cause != nil
-        observeRenewal(at: at, connected: connected)
-        statistics.update(connected: connected || retainedTunnel, requested: settings.desired, awake: !sleeping,
-                          needsAttention: connection == .actionRequired, recordsRecovery: recordsRecovery, at: at)
+        var cause = awaitingCode || sleeping ? nil : finding.map(ActivityCause.init)
+        if credentialWarning && !sleeping {
+            // The renewal row records the credential warning. A concurrent connectivity failure
+            // belongs to the transport, and may recover before account access is repaired.
+            if online == false { cause = .network }
+            else if kaistFailures > 0 { cause = .kaist }
+            else if tunnel["running"] as? Bool != true || tunnel["phase"] as? String != "connected" { cause = .tunnel }
+            else { cause = nil }
+        }
+        let assistedRenewal = renewal?.replacementStarted == true && renewal?.neededAction == true
+        let recordsRecovery = renewal == nil || assistedRenewal || activityTracker.hasPendingProblem || cause != nil
+        observeRenewal(at: at, connected: connection == .connected)
+        statistics.update(connected: connected, requested: settings.desired, awake: !sleeping,
+                          needsAttention: connection == .actionRequired && !credentialWarning,
+                          recordsRecovery: recordsRecovery, at: at)
         let recovery = statistics.automaticRecoveries + statistics.recoveriesNeedingAttention > recoveries ? statistics.lastRecovery : nil
         let changes = activityTracker.observe(at: at, requested: settings.desired, awake: !sleeping, connected: connected,
             cause: cause, recovery: recovery)
