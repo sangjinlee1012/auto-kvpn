@@ -1,4 +1,4 @@
-// Setup readiness and account saving. Checks never sign in or read a password.
+// Setup readiness and account saving. Checks never sign in or display Keychain prompts.
 import AppKit
 import Combine
 import Darwin
@@ -93,14 +93,17 @@ final class SetupModel: ObservableObject {
     private var appliedNotificationCheck = 0
     private let checks: SetupChecks
     private let storePassword: (String, String) throws -> Void
+    private let authorizePassword: (String) throws -> String
     private let sendTestAlert: (AlertAvailability, @escaping (Bool) -> Void) -> Void
 
     init(controller: Controller, checks: SetupChecks = SetupChecks(),
          storePassword: @escaping (String, String) throws -> Void = { try savePassword($0, username: $1) },
+         authorizePassword: @escaping (String) throws -> String = { try passwordForAccount($0, allowInteraction: true) },
          sendTestAlert: @escaping (AlertAvailability, @escaping (Bool) -> Void) -> Void = { _, completion in completion(false) }) {
         self.controller = controller
         self.checks = checks
         self.storePassword = storePassword
+        self.authorizePassword = authorizePassword
         self.sendTestAlert = sendTestAlert
     }
 
@@ -177,8 +180,16 @@ final class SetupModel: ObservableObject {
         let returnToSetup = account.state != .done && !controller.settings.desired
         let name = username.trimmingCharacters(in: .whitespacesAndNewlines)
         try storePassword(password, name)
-        try controller.updateAccount(username: name, realm: realm)
+        try controller.updateAccount(username: name, realm: realm, savedPassword: password)
         if returnToSetup { tab = "setup" }
+        refresh()
+    }
+
+    /// Explicit macOS authorization resumes a blocked request and preserves a working tunnel.
+    func allowKeychainAccess() throws {
+        let settings = controller.settings
+        let password = try authorizePassword(settings.username)
+        try controller.updateAccount(username: settings.username, realm: settings.realm, savedPassword: password)
         refresh()
     }
 
@@ -202,10 +213,10 @@ final class SetupModel: ObservableObject {
             account = SetupItem(state: .needed, detail: failure)
         } else {
             account = !name.isEmpty && checks.account(name)
-                ? SetupItem(state: .done, detail: "\(name), \(controller.settings.realm). The password is in your login Keychain.",
+                ? SetupItem(state: .done, detail: "\(name), \(controller.settings.realm). Keychain access works without a prompt.",
                             button: "Change…", action: { self.tab = "account" })
                 : SetupItem(state: .needed, detail: name.isEmpty ? "Save your KAIST ID and password."
-                    : "The saved password is missing or inaccessible. Unlock your login Keychain and choose Check Again, or save the password in Account.",
+                    : "Open Account and choose Allow Keychain Access. If no password is saved, enter it there.",
                     button: "Set Up Account…", action: { self.tab = "account" })
         }
         checks.helper { [weak self] value in

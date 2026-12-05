@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.14 — 2026-12-05 (installation candidate)
+
+- Renewal checks credential access before closing a working tunnel and reuses the KAIST password only in memory while a connection is requested. Background Keychain reads cannot open permission dialogs. **Account → Allow Keychain Access…** authorizes an existing saved password without re-entry.
+- Logout runs separately after the old transport and its routes close. The fixed HTTPS request has its own timeout, retains no response body and records acceptance, rejection or failure in Activity. It uses only this helper’s session cookie.
+- Saving the same account preserves an unfinished renewal and records user-assisted recovery consistently in History and Activity. Updating its password keeps a healthy tunnel connected. Earlier incomplete records are preserved rather than reconstructed.
+- Live scheduled renewal and upgrade permissions still need installed qualification. The earlier forced-stop record did not retain enough transport detail to identify the exact stall.
+
 ## 0.3.13 — 2026-12-05 (installation candidate)
 
 - **Settings → Setup → Notifications** can send a test through macOS while the VPN stays connected. The row reports whether macOS accepted it and where to look.

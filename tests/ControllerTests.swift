@@ -26,6 +26,7 @@ final class ControllerFixture {
     var helper: [String: Any] = ["protocol": 1, "running": false, "session_available": false, "phase": "stopped"]
     var delayedLogout = false
     var passwordError: Error?
+    var passwordReads = 0
     var saveError: Error?
     var network: NetworkObservation? = NetworkObservation(service: "Wi-Fi", interface: "en0", address: "192.0.2.10",
                                                           dnsServers: ["192.0.2.1"])
@@ -51,7 +52,11 @@ final class ControllerFixture {
             if let error = self.saveError { throw error }
             self.saved = $0
         },
-        password: { _ in if let error = self.passwordError { throw error }; return "synthetic" },
+        password: { _ in
+            self.passwordReads += 1
+            if let error = self.passwordError { throw error }
+            return "synthetic"
+        },
         now: { self.now }, observesSystem: false,
         helperRequest: { body, completion in
             let operation = body["operation"] as! String
@@ -102,6 +107,110 @@ final class ControllerFixture {
 }
 
 struct ControllerTests {
+    @Test func renewalLogsOutADetachedSessionWithoutRebuildingItsTransport() {
+        let fixture = ControllerFixture()
+        fixture.initial.desired = true
+        fixture.helper = ["protocol": 1, "running": false, "phase": "stopped", "session_available": true,
+            "session_started_at": 10_000.0, "expires_at": 46_000.0]
+        fixture.now.addTimeInterval(35_940)
+        fixture.controller.refresh()
+        #expect(fixture.operations.contains("stop"))
+        #expect(!fixture.operations.contains("resume"))
+        fixture.advance(2)
+        #expect(fixture.authentication.starts == 1)
+    }
+
+    @Test func renewalReusesTheCredentialUntilDisconnectOrAnAccountRejection() {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        fixture.deliverSession()
+        fixture.advance(2)
+        #expect(fixture.passwordReads == 1)
+        fixture.passwordError = KVPNError.message("Keychain is unavailable now.")
+        fixture.advance(35_938)
+        fixture.advance(2)
+        #expect(fixture.authentication.starts == 2)
+        #expect(fixture.passwordReads == 1)
+        fixture.authentication.event?(["event": "error", "kind": "account", "message": "Password rejected."])
+        fixture.controller.retryNow()
+        #expect(fixture.passwordReads == 2)
+        #expect(fixture.controller.connection == .actionRequired)
+        fixture.controller.disconnect()
+        fixture.controller.connect()
+        #expect(fixture.passwordReads == 3)
+    }
+
+    @Test func credentialRepairDuringRenewalPreservesAssistedCountsAndActivity() throws {
+        let fixture = ControllerFixture()
+        fixture.kaistAnswers = [10, 12]
+        fixture.controller.connect()
+        fixture.deliverSession()
+        fixture.advance(2)
+        fixture.advance(35_938)
+        fixture.advance(2)
+        fixture.authentication.event?(["event": "error", "kind": "account", "message": "Credential repair required."])
+        try fixture.controller.updateAccount(username: "synthetic", realm: "KAIST Members", savedPassword: "repaired")
+        fixture.authentication.event?(["event": "replacement", "expires_at": fixture.now.timeIntervalSince1970 + 300])
+        fixture.controller.replaceOtherSession()
+        fixture.deliverSession()
+        fixture.advance(2)
+        let stats = fixture.controller.statistics
+        #expect(stats.automaticRecoveries == 0)
+        #expect(stats.recoveriesNeedingAttention == 1)
+        #expect(stats.renewals == 1)
+        #expect(stats.recoveries(in: .hour, at: fixture.now).filter(\.neededAttention).count == 1)
+        #expect(stats.renewalCount(in: .hour, at: fixture.now) == 1)
+        #expect(fixture.activityChanges.contains {
+            if case .finish(_, .renewedAfterAction, _, _) = $0 { return true }
+            return false
+        })
+        #expect(fixture.activityChanges.contains {
+            if case .finish(_, .recoveryAfterAction, _, _) = $0 { return true }
+            return false
+        })
+        #expect(!fixture.activityChanges.contains {
+            if case .finish(_, .ended, _, _) = $0 { return true }
+            return false
+        })
+    }
+
+    @Test func renewalPreflightKeepsAnAdoptedWorkingTunnelWhenKeychainIsUnavailable() throws {
+        let fixture = ControllerFixture()
+        fixture.initial.desired = true
+        fixture.helper = ["protocol": 1, "running": true, "phase": "connected", "session_available": true,
+            "dns": ["192.0.2.53"], "interface": "utun7", "started_at": 10_000.0,
+            "session_started_at": 10_000.0, "expires_at": 46_000.0]
+        fixture.passwordError = KVPNError.message("Allow Keychain access.")
+        fixture.controller.refresh()
+        #expect(fixture.controller.connection == .connected)
+        fixture.advance(35_940)
+        #expect(fixture.controller.connection == .actionRequired)
+        #expect(!fixture.operations.contains("stop"))
+        #expect(fixture.helper["running"] as? Bool == true)
+        #expect(fixture.controller.statistics.automaticRecoveries == 0)
+        #expect(fixture.controller.statistics.interruptionsToday == 0)
+        fixture.kaistAnswers = [12]
+        try fixture.controller.updateAccount(username: "synthetic", realm: "KAIST Members", savedPassword: "authorized")
+        fixture.advance(2)
+        fixture.deliverSession()
+        fixture.advance(2)
+        #expect(fixture.controller.statistics.renewals == 1)
+        #expect(fixture.controller.statistics.recoveriesNeedingAttention == 1)
+        #expect(fixture.controller.statistics.automaticRecoveries == 0)
+    }
+
+    @Test func savingTheCurrentAccountsPasswordPreservesItsWorkingTunnel() throws {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        fixture.deliverSession()
+        fixture.advance(2)
+        let operations = fixture.operations
+        try fixture.controller.updateAccount(username: "synthetic", realm: "KAIST Members", savedPassword: "updated")
+        #expect(fixture.controller.connection == .connected)
+        #expect(fixture.operations == operations)
+        #expect(fixture.controller.statistics.recoveriesNeedingAttention == 0)
+    }
+
     @Test func repeatedWaitingProducesOneProblemWithARecoveryOutcome() throws {
         let fixture = ControllerFixture()
         fixture.controller.connect()
@@ -539,23 +648,6 @@ struct ControllerTests {
         #expect(fixture.authentication.starts == 1)
     }
 
-    @Test func aDetachedSessionIsRestoredBeforeTheAppTriesToLogItOut() {
-        let fixture = ControllerFixture()
-        fixture.initial.desired = true
-        fixture.helper["session_available"] = true
-        fixture.helper["expires_at"] = fixture.now.timeIntervalSince1970 + 30.0
-        fixture.controller.refresh()
-        #expect(fixture.operations.last == "resume")
-        fixture.advance(2)
-        #expect(!fixture.operations.contains("stop"))
-        #expect(fixture.authentication.starts == 0)
-        fixture.helper["phase"] = "connected"
-        fixture.advance(2)
-        #expect(fixture.operations.filter { $0 == "stop" }.count == 1)
-        fixture.advance(2)
-        #expect(fixture.authentication.starts == 1)
-    }
-
     @Test func cleanupFailureBlocksSignInButStillRecordsTheLogout() {
         let fixture = ControllerFixture()
         fixture.initial.desired = true
@@ -761,7 +853,7 @@ struct ControllerTests {
 
     @Test func helperRejectsCommandsAndUnprivilegedNetworkHooksWithoutEffects() {
         let system = FakeNetwork()
-        let helper = Helper(network: NetworkConfiguration(system: system))
+        let helper = Helper(network: NetworkConfiguration(system: system), logOut: { _, complete in complete(.succeeded) })
         for body: [String: Any] in [["operation": "shell", "command": "example"],
                                    ["operation": "start", "cookie": "synthetic-cookie", "lifetime": 36000.0, "script": "example"],
                                    ["operation": "network", "values": ["reason": "connect", "VPNPID": "1"]]] {

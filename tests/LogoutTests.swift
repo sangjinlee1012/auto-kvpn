@@ -1,0 +1,70 @@
+// Logout HTTP outcomes with a private URLProtocol. No gateway or real session is accessed.
+import Foundation
+import Testing
+@testable import KVPNCore
+
+private final class LogoutHTTP: URLProtocol {
+    static var status = 200
+    static var failure: URLError?
+    static var redirect: URL?
+    static var requests = 0
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        Self.requests += 1
+        #expect(request.url == SessionLogout.endpoint)
+        #expect(request.value(forHTTPHeaderField: "Cookie") == "DSID=synthetic-cookie")
+        if let error = Self.failure { client?.urlProtocol(self, didFailWithError: error); return }
+        let response = HTTPURLResponse(url: SessionLogout.endpoint, statusCode: Self.status,
+                                       httpVersion: "HTTP/1.1", headerFields: [:])!
+        if let target = Self.redirect {
+            client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: target), redirectResponse: response)
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+@Suite(.serialized) struct LogoutTests {
+    @Test func logoutAcceptsSuccessAndReportsRejectionOrTimeoutWithoutRetrying() async {
+        for (code, error, expected): (Int, URLError?, LogoutOutcome) in [
+            (200, nil, .succeeded), (403, nil, .rejected), (500, nil, .rejected),
+            (0, URLError(.timedOut), .timedOut), (0, URLError(.serverCertificateUntrusted), .failed)
+        ] {
+            LogoutHTTP.status = code
+            LogoutHTTP.failure = error
+            LogoutHTTP.redirect = nil
+            LogoutHTTP.requests = 0
+            let outcome: LogoutOutcome = await withCheckedContinuation { continuation in
+                let config = URLSessionConfiguration.ephemeral
+                config.protocolClasses = [LogoutHTTP.self]
+                let logout = SessionLogout(anchors: [], completion: { continuation.resume(returning: $0) })
+                logout.start(cookie: "synthetic-cookie", configuration: config)
+            }
+            #expect(outcome == expected)
+            #expect(LogoutHTTP.requests == 1)
+        }
+    }
+
+    @Test func logoutDoesNotFollowRedirectsOrSendTheCookieToAnotherOrigin() async {
+        for (target, expected): (String, LogoutOutcome) in [
+            ("https://kvpn.kaist.ac.kr/dana-na/auth/url_default/welcome.cgi", .succeeded),
+            ("https://other.invalid/", .rejected), ("http://kvpn.kaist.ac.kr/", .rejected)
+        ] {
+            LogoutHTTP.status = 302
+            LogoutHTTP.failure = nil
+            LogoutHTTP.redirect = URL(string: target)!
+            LogoutHTTP.requests = 0
+            let outcome: LogoutOutcome = await withCheckedContinuation { continuation in
+                let config = URLSessionConfiguration.ephemeral
+                config.protocolClasses = [LogoutHTTP.self]
+                let logout = SessionLogout(anchors: [], completion: { continuation.resume(returning: $0) })
+                logout.start(cookie: "synthetic-cookie", configuration: config)
+            }
+            #expect(outcome == expected)
+            #expect(LogoutHTTP.requests == 1)
+        }
+    }
+}

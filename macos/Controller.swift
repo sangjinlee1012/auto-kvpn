@@ -31,6 +31,7 @@ final class Controller {
         let id = UUID()
         let startedAt: Date
         var neededAction = false
+        var replacementStarted = false
     }
 
     var settings: AccountSettings
@@ -70,6 +71,8 @@ final class Controller {
     private let authentication: AuthenticationSession
     private let save: (AccountSettings) throws -> Void
     private let password: (String) throws -> String
+    /// Retained only for the requested connection. Renewal never reopens Keychain after a successful read.
+    private var connectionPassword: String?
     private let now: () -> Date
     private let helperRequest: (([String: Any], @escaping ([String: Any]) -> Void) -> Void)?
     private let checkPath: (@escaping (PathReport) -> Void) -> Void
@@ -122,7 +125,7 @@ final class Controller {
     init(settings: AccountSettings = AccountSettings.load(),
          authentication: AuthenticationSession = Authentication(),
          save: @escaping (AccountSettings) throws -> Void = { try $0.save() },
-         password: @escaping (String) throws -> String = passwordForAccount,
+         password: @escaping (String) throws -> String = { try passwordForAccount($0) },
          now: @escaping () -> Date = Date.init,
          observesSystem: Bool = true,
          helperRequest: (([String: Any], @escaping ([String: Any]) -> Void) -> Void)? = nil,
@@ -243,6 +246,7 @@ final class Controller {
 
     func disconnect() {
         settings.desired = false
+        connectionPassword = nil
         disconnectConfirmed = false
         clearingSession = false
         endRenewal()
@@ -308,21 +312,30 @@ final class Controller {
         } else { refresh() }
     }
 
-    func updateAccount(username: String, realm: String) throws {
+    func updateAccount(username: String, realm: String, savedPassword: String? = nil) throws {
+        let differentAccount = settings.username != username || settings.realm != realm
         var updated = settings
         updated.username = username
         updated.realm = realm
         try save(updated)
         settings = updated
-        if let change = activityTracker.endRequest() { recordActivity?(change) }
-        endRenewal()
-        statistics.accountChanged()
+        connectionPassword = settings.desired ? savedPassword : nil
+        if differentAccount {
+            if let change = activityTracker.endRequest() { recordActivity?(change) }
+            endRenewal()
+            statistics.accountChanged()
+        } else {
+            // Repairing credentials continues the same request, including any incomplete renewal.
+            if connection != .connected || renewal != nil { statistics.noteIntervention() }
+            if connection == .connected && renewal == nil { changed?(); return }
+        }
         invalidateWork()
         disconnectConfirmed = false
-        clearingSession = true
         blocked = false
         authenticationFailure = nil
         nextAttempt = nil
+        guard differentAccount else { refresh(); return }
+        clearingSession = true
         // Even a stopped transport can retain the previous account's cookie in the helper.
         callHelper(["operation": "stop"]) { [weak self] result in
             guard let self else { return }
@@ -507,9 +520,13 @@ final class Controller {
             schedule(2)
             return
         }
-        // A detached, valid session needs its child back before that child can log it out.
-        let canLogOut = running && (phase == "connected" || phase == "recovering")
-        if renewal == nil, helperRequests == 0, !authenticating, !blocked, canLogOut || !sessionAvailable,
+        if renewal?.replacementStarted == false, !blocked {
+            beginRenewal()
+            return
+        }
+        // The helper can log out a detached session without rebuilding its transport.
+        let canRenew = !running || phase == "connected" || phase == "recovering"
+        if renewal == nil, helperRequests == 0, !authenticating, !blocked, canRenew || !sessionAvailable,
            let renewsAt, renewsAt <= now() {
             beginRenewal()
             return
@@ -562,11 +579,23 @@ final class Controller {
     }
 
     private func beginRenewal() {
-        let attempt = Renewal(startedAt: now())
-        renewal = attempt
+        if renewal == nil {
+            let attempt = Renewal(startedAt: now())
+            renewal = attempt
+            recordActivity?(.add(ActivityEntry(id: attempt.id, startedAt: attempt.startedAt, cause: nil,
+                                               outcome: .waiting, recoverySeconds: nil)))
+        }
+        do { _ = try unattendedPassword() }
+        catch {
+            let retained = tunnel["running"] as? Bool == true
+                ? " The current tunnel has been kept open." : " The previous session has not been replaced."
+            let sentence = error.localizedDescription + retained
+            pauseAuthentication(Finding(link: .signIn, sentence: sentence, fix: .account))
+            return
+        }
+        renewal?.replacementStarted = true
+        if renewal?.neededAction == true { statistics.noteIntervention() }
         clearingSession = true
-        recordActivity?(.add(ActivityEntry(id: attempt.id, startedAt: attempt.startedAt, cause: nil,
-                                           outcome: .waiting, recoverySeconds: nil)))
         stopProbes()
         show(.connecting, "Renewing the KVPN session.")
         stopSessionBeforeSignIn()
@@ -632,7 +661,7 @@ final class Controller {
         let password: String
         do {
             guard !settings.username.isEmpty else { throw KVPNError.message("No KAIST account is saved. Save it in Settings.") }
-            password = try self.password(settings.username)
+            password = try unattendedPassword()
         } catch {
             pauseAuthentication(Finding(link: .signIn, sentence: error.localizedDescription, fix: .account))
             return
@@ -661,6 +690,13 @@ final class Controller {
             invalidateWork()
             pauseAuthentication(Finding(link: .signIn, sentence: error.localizedDescription))
         }
+    }
+
+    private func unattendedPassword() throws -> String {
+        if let connectionPassword { return connectionPassword }
+        let value = try password(settings.username)
+        connectionPassword = value
+        return value
     }
 
     private func authenticationEvent(_ value: [String: Any]) {
@@ -715,6 +751,7 @@ final class Controller {
             }
         case "error":
             let kind = value["kind"] as? String
+            if kind == "account" { connectionPassword = nil }
             if kind == "replacement-expired" { expireReplacement(); return }
             deadline?.invalidate()
             confirmationExpiresAt = nil
@@ -924,12 +961,15 @@ final class Controller {
     private func observeState() {
         let at = now()
         let connected = connection == .connected
+        // A credential warning before teardown is not an outage of a still-verified tunnel.
+        let retainedTunnel = renewal?.replacementStarted == false && tunnel["running"] as? Bool == true
+            && tunnel["phase"] as? String == "connected" && kaistAnswered && kaistFailures == 0
         let recoveries = statistics.automaticRecoveries + statistics.recoveriesNeedingAttention
         // A routine manual SMS prompt and sleep are not problems on their own.
         let cause = awaitingCode || sleeping ? nil : finding.map(ActivityCause.init)
         let recordsRecovery = renewal == nil || activityTracker.hasPendingProblem || cause != nil
         observeRenewal(at: at, connected: connected)
-        statistics.update(connected: connected, requested: settings.desired, awake: !sleeping,
+        statistics.update(connected: connected || retainedTunnel, requested: settings.desired, awake: !sleeping,
                           needsAttention: connection == .actionRequired, recordsRecovery: recordsRecovery, at: at)
         let recovery = statistics.automaticRecoveries + statistics.recoveriesNeedingAttention > recoveries ? statistics.lastRecovery : nil
         let changes = activityTracker.observe(at: at, requested: settings.desired, awake: !sleeping, connected: connected,
@@ -939,7 +979,7 @@ final class Controller {
 
     private func observeRenewal(at time: Date, connected: Bool) {
         guard let renewal else { return }
-        if connected {
+        if connected && renewal.replacementStarted {
             self.renewal = nil
             statistics.recordRenewal(at: time)
             let outcome: ActivityOutcome = renewal.neededAction ? .renewedAfterAction : .renewed

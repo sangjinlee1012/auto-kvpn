@@ -15,13 +15,17 @@ enum LogoutOutcome: String {
     case failed
     case forced
     case unconfirmed
+    case timedOut
+    case rejected
 
     var title: String {
         switch self {
-        case .succeeded: return "Logout request succeeded"
+        case .succeeded: return "Logout request accepted"
         case .failed: return "Logout request failed"
         case .forced: return "Tunnel had to be stopped forcibly"
         case .unconfirmed: return "Logout result unavailable"
+        case .timedOut: return "Logout request timed out"
+        case .rejected: return "Logout response rejected"
         }
     }
 }

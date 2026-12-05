@@ -140,10 +140,26 @@ struct AccountView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(model.account.state == .done
-                 ? "Your account is saved. You do not need to re-enter the password to connect."
-                 : "Enter your KAIST ID and password. After saving, choose Connect in Setup.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if !model.controller.settings.username.isEmpty && model.account.state != .done {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Use the saved password").font(.headline)
+                    Text("If macOS asks, choose Always Allow. Your Mac password stays with macOS.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button("Allow Keychain Access…") {
+                        do {
+                            try model.allowKeychainAccess()
+                            result = model.account.state == .done ? "Keychain access is ready."
+                                : "Available for this run. Choose Always Allow to keep access after reopening the app."
+                        } catch { result = error.localizedDescription }
+                    }
+                }
+                Divider()
+            } else {
+                Text(model.account.state == .done
+                     ? "Your account is saved. You do not need to re-enter the password to connect."
+                     : "Enter your KAIST ID and password. After saving, choose Connect in Setup.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 12) {
                 GridRow {
                     Text("KAIST ID")
@@ -162,7 +178,7 @@ struct AccountView: View {
                 }
             }
             Text(model.account.state == .done
-                 ? "Enter your KAIST password to save changes. Saving restarts a requested connection."
+                 ? "Saving a password for this account keeps a working tunnel connected. Changing the KAIST ID or realm starts a new connection."
                  : "Use your KAIST password here. Auto KVPN stores it in your login Keychain.")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {

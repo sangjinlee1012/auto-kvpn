@@ -7,9 +7,12 @@ final class Helper {
     private let network: NetworkConfiguration
     private let launchTransport: (Process) throws -> Void
     private let stopGrace: TimeInterval
+    private let logOut: (String, @escaping (LogoutOutcome) -> Void) -> Void
     private var process: Process?
-    private var stopSignal: Int32?
+    private var stoppingTransport = false
     private var logoutOutcome: LogoutOutcome?
+    private var logoutCookie: String?
+    private var loggingOut = false
     private var cookie: String?
     private var expires = Date.distantPast
     private var sessionStarted = Date.distantPast
@@ -24,9 +27,11 @@ final class Helper {
 
     /// Tests substitute process launch and elapsed grace time. Neither is controllable through IPC.
     init(network: NetworkConfiguration = NetworkConfiguration(), stopGrace: TimeInterval = 8,
+         logOut: @escaping (String, @escaping (LogoutOutcome) -> Void) -> Void = SessionLogout.start,
          launchTransport: @escaping (Process) throws -> Void = { try $0.run() }) {
         self.network = network
         self.stopGrace = stopGrace
+        self.logOut = logOut
         self.launchTransport = launchTransport
     }
 
@@ -44,7 +49,7 @@ final class Helper {
                       let supplied = body["cookie"] as? String, validCookie(supplied),
                       let lifetime = body["lifetime"] as? Double, lifetime.isFinite,
                       (1...36_000).contains(lifetime) else { throw KVPNError.message("Invalid session.") }
-                guard process == nil else { return status() }
+                guard process == nil, !loggingOut, logoutCookie == nil else { return status() }
                 cookie = supplied
                 sessionStarted = Date()
                 expires = sessionStarted.addingTimeInterval(lifetime)
@@ -52,17 +57,18 @@ final class Helper {
             case "resume":
                 guard body.count == 1 else { throw KVPNError.message("Unexpected request fields.") }
                 if let process, process.isRunning {
-                    stopTransport(process, signal: SIGHUP)
+                    stopTransport(process)
                     message = "Closing the previous transport before rebuilding routes."
                 } else { try start() }
             case "stop":
                 guard body.count == 1 else { throw KVPNError.message("Unexpected request fields.") }
+                if logoutCookie == nil && !loggingOut { logoutCookie = cookie }
                 cookie = nil
                 expires = .distantPast
                 networkError = nil
                 if let process, process.isRunning {
-                    stopTransport(process, signal: SIGTERM)
-                } else { network.cleanup(); phase = "stopped" }
+                    stopTransport(process)
+                } else { network.cleanup(); finishLogout() }
                 message = "Disconnecting."
             case "network":
                 guard peer == 0, let values = body["values"] as? [String: String],
@@ -73,17 +79,17 @@ final class Helper {
                 switch values["reason"] {
                 case "pre-init": break
                 case "connect":
-                    guard stopSignal == nil else { return status() }
+                    guard !stoppingTransport else { return status() }
                     try network.apply(TunnelConfiguration(values))
                     phase = "connected"
                     message = "VPN interface and routes are configured."
                 case "reconnect":
-                    guard stopSignal == nil else { return status() }
+                    guard !stoppingTransport else { return status() }
                     // OpenConnect retains its tunnel across transport recovery.
                     phase = "connected"
                     message = "VPN transport recovered."
                 case "attempt-reconnect":
-                    if stopSignal == nil { phase = "recovering"; message = "VPN transport interrupted." }
+                    if !stoppingTransport { phase = "recovering"; message = "VPN transport interrupted." }
                 case "disconnect": network.cleanup()
                 default: throw KVPNError.message("Unsupported network hook.")
                 }
@@ -95,27 +101,26 @@ final class Helper {
                 hookRejected = true
                 if case KVPNError.networkUnavailable = error { networkError = nil }
                 else { networkError = error.localizedDescription }
-                if let process, process.isRunning { stopTransport(process, signal: SIGHUP) }
+                if let process, process.isRunning { stopTransport(process) }
             }
             return ["error": error.localizedDescription]
         }
     }
 
-    /// Ends the tunnel when launchd stops the helper, for example during an upgrade. SIGTERM asks OpenConnect
-    /// to log off. A lost network can prevent logout, leaving the gateway session active. The wait
-    /// gives the transport eight seconds. Cleanup is best effort within launchd's ten-second exit limit.
+    /// Best effort within launchd's ten-second exit limit. Ordinary renewal uses the full logout timeout.
     func shutdown() {
-        lock.lock()
-        cookie = nil
-        expires = .distantPast
-        let running = process?.isRunning == true ? process : nil
-        if let running, stopSignal != SIGTERM { stopTransport(running, signal: SIGTERM) }
-        lock.unlock()
+        _ = handle(["operation": "stop"], peer: 0)
         DispatchQueue.global().async { [self] in
             let deadline = Date().addingTimeInterval(8)
-            while running?.isRunning == true && Date() < deadline { usleep(100_000) }
+            while Date() < deadline {
+                lock.lock()
+                let stopped = process == nil && !loggingOut
+                lock.unlock()
+                if stopped { break }
+                usleep(100_000)
+            }
             lock.lock()
-            if let running, running.isRunning { kill(running.processIdentifier, SIGKILL) }
+            if let process, process.isRunning { kill(process.processIdentifier, SIGKILL) }
             network.cleanup()
             lock.unlock()
             exit(0)
@@ -134,31 +139,43 @@ final class Helper {
     }
 
     /// Stop only the owned child. Repeated requests never extend its grace period or signal a later child.
-    private func stopTransport(_ child: Process, signal: Int32) {
-        if let stopSignal {
-            // Explicit Stop can supersede a session-preserving recovery already in progress.
-            if stopSignal == SIGHUP && signal == SIGTERM {
-                self.stopSignal = signal
-                kill(child.processIdentifier, signal)
-            }
-            return
-        }
-        stopSignal = signal
+    private func stopTransport(_ child: Process) {
+        if stoppingTransport { return }
+        stoppingTransport = true
         phase = "stopping"
-        kill(child.processIdentifier, signal)
+        kill(child.processIdentifier, SIGHUP)
         DispatchQueue.global().asyncAfter(deadline: .now() + stopGrace) { [weak self] in
             guard let self else { return }
             self.lock.lock()
             defer { self.lock.unlock() }
             if self.process === child, child.isRunning {
-                if self.stopSignal == SIGTERM && self.logoutOutcome == nil { self.logoutOutcome = .forced }
                 kill(child.processIdentifier, SIGKILL)
             }
         }
     }
 
+    /// Logout uses only the cookie this helper owned. It cannot replace an unrelated account session.
+    /// Routes/DNS must be removed first: the stopped transport can no longer carry a logout lookup.
+    private func finishLogout() {
+        guard !loggingOut else { return }
+        guard let previous = logoutCookie else { phase = "stopped"; return }
+        logoutCookie = nil
+        loggingOut = true
+        phase = "stopping"
+        message = "Logging out of the previous KVPN session."
+        logOut(previous) { [weak self] outcome in
+            guard let self else { return }
+            self.lock.lock()
+            defer { self.lock.unlock() }
+            self.logoutOutcome = outcome
+            self.loggingOut = false
+            self.phase = "stopped"
+            self.message = outcome.title + "."
+        }
+    }
+
     private func start() throws {
-        guard process == nil else { return }
+        guard process == nil, !loggingOut, logoutCookie == nil else { return }
         guard let cookie, expires > Date() else { throw KVPNError.message("A new sign-in is required.") }
         logoutOutcome = nil
         networkError = nil
@@ -189,10 +206,10 @@ final class Helper {
             // The final logout line can arrive before exit but after the last readability callback.
             self.readOutput(reader, from: ended)
             self.process = nil
-            self.stopSignal = nil
+            self.stoppingTransport = false
             self.network.cleanup()
-            self.phase = "stopped"
             self.message = ended.terminationStatus == 0 ? "VPN transport stopped." : "VPN transport exited. Recovery is pending."
+            self.finishLogout()
         }
         reader.readabilityHandler = { [weak self] handle in
             self?.readOutput(handle, from: child)
@@ -210,7 +227,7 @@ final class Helper {
         } catch {
             output.fileHandleForReading.readabilityHandler = nil
             if child.isRunning {
-                stopTransport(child, signal: SIGTERM)
+                stopTransport(child)
             } else { process = nil; phase = "stopped" }
             throw KVPNError.message("Could not launch the installed VPN runtime.")
         }
@@ -242,20 +259,20 @@ final class Helper {
             if line.contains("cookie was rejected") || line.contains("session expired") || line.contains("cookie is no longer valid") {
                 cookie = nil
             }
-            if stopSignal == nil, line.contains("reconnect") && (line.contains("attempt") || line.contains("failed") || line.contains("sleep")) {
+            if !stoppingTransport, line.contains("reconnect") && (line.contains("attempt") || line.contains("failed") || line.contains("sleep")) {
                 phase = "recovering"
                 message = "VPN transport interrupted."
             }
             // OpenConnect keeps the tunnel open when its network script fails, so an established
             // encrypted link alone does not mean the address and routes exist.
-            if stopSignal == nil, line.contains("esp session established") && network.device != nil { phase = "connected" }
+            if !stoppingTransport, line.contains("esp session established") && network.device != nil { phase = "connected" }
             // OpenConnect's network-script failures. Its CSD and HIP script messages have other prefixes.
             let scriptFailed = line.hasPrefix("failed to spawn script '")
                 || (line.hasPrefix("script '") && (line.contains("returned error") || line.contains("exited abnormally")))
             if scriptFailed && !hookRejected {
                 hookRejected = true
                 networkError = "The VPN network setup did not run, so no traffic can pass. Reinstall Auto KVPN, then choose Retry Now."
-                stopTransport(source, signal: SIGHUP)
+                stopTransport(source)
             }
         }
     }

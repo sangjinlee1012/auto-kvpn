@@ -4,6 +4,28 @@ import Testing
 @testable import KVPNCore
 
 struct SetupTests {
+    @Test func explicitKeychainAuthorizationUsesTheSavedAccountAndPreservesItsTunnel() throws {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        fixture.deliverSession()
+        fixture.advance(2)
+        let before = fixture.operations
+        var authorized = false
+        let checks = SetupChecks(account: { _ in authorized }, helper: { $0(fixture.helper) },
+                                 codes: { $0(["ready": true]) }, notifications: { $0(.enabled) })
+        let model = SetupModel(controller: fixture.controller, checks: checks, authorizePassword: { name in
+            #expect(name == "synthetic")
+            authorized = true
+            return "synthetic"
+        })
+        model.refresh()
+        #expect(!model.readyToConnect)
+        try model.allowKeychainAccess()
+        #expect(model.readyToConnect)
+        #expect(fixture.operations == before)
+        #expect(fixture.controller.connection == .connected)
+    }
+
     @Test func aFailedOrIncompatibleHelperCheckNeverLooksHealthy() {
         for response: [String: Any]? in [nil, [:], ["error": "unavailable"], ["protocol": 999, "running": false]] {
             let controller = Controller(settings: AccountSettings(username: "example"), observesSystem: false)

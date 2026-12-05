@@ -54,7 +54,7 @@ prepare_build() {
 }
 
 compile_app() {
-    xcrun swiftc -O -o "$app/MacOS/AutoKVPN" macos/Version.swift macos/IPC.swift macos/Recovery.swift macos/Validation.swift macos/Authentication.swift macos/PathCheck.swift macos/Statistics.swift macos/Controller.swift macos/Notifications.swift macos/StatusCard.swift macos/StatusDetails.swift macos/StatusPopover.swift macos/DisplayPreferences.swift macos/ConnectionHistory.swift macos/Setup.swift macos/SettingsWindow.swift macos/ConnectionActivity.swift macos/ActivityStore.swift macos/ActivityView.swift macos/MenuApp.swift
+    xcrun swiftc -O -o "$app/MacOS/AutoKVPN" macos/Version.swift macos/IPC.swift macos/Recovery.swift macos/Validation.swift macos/Authentication.swift macos/Credentials.swift macos/PathCheck.swift macos/Statistics.swift macos/Controller.swift macos/Notifications.swift macos/StatusCard.swift macos/StatusDetails.swift macos/StatusPopover.swift macos/DisplayPreferences.swift macos/ConnectionHistory.swift macos/Setup.swift macos/SettingsWindow.swift macos/ConnectionActivity.swift macos/ActivityStore.swift macos/ActivityView.swift macos/MenuApp.swift
 }
 
 compile_command() {
@@ -62,7 +62,7 @@ compile_command() {
 }
 
 compile_helper() {
-    xcrun swiftc -O -o build/helper/AutoKVPNHelper macos/Version.swift macos/IPC.swift macos/Recovery.swift macos/Validation.swift macos/SystemNetwork.swift macos/NetworkConfiguration.swift macos/Helper.swift macos/HelperMain.swift
+    xcrun swiftc -O -o build/helper/AutoKVPNHelper macos/Version.swift macos/IPC.swift macos/Recovery.swift macos/Validation.swift macos/SystemNetwork.swift macos/NetworkConfiguration.swift macos/Helper.swift macos/SessionLogout.swift macos/HelperMain.swift
 }
 
 package_app() {

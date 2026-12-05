@@ -47,7 +47,7 @@ struct NativeTests {
         let system = FakeNetwork()
         var childPID: Int32 = 0
         var launches = 0
-        let helper = Helper(network: NetworkConfiguration(system: system), stopGrace: 0.05) { child in
+        let helper = Helper(network: NetworkConfiguration(system: system), stopGrace: 0.05, logOut: { _, complete in complete(.succeeded) }) { child in
             launches += 1
             // Ignore graceful signals and acknowledge readiness without contacting any network.
             child.executableURL = URL(fileURLWithPath: "/bin/sh")
@@ -82,48 +82,58 @@ struct NativeTests {
         #expect(status["running"] as? Bool == false)
         #expect(status["session_available"] as? Bool == false)
         #expect(status["session_started_at"] as? Double == 0)
-        #expect(status["logout"] as? String == "forced")
+        #expect(status["logout"] as? String == "succeeded")
     }
 
-    @Test func repeatedStopAllowsTheFirstLogoutToFinish() throws {
+    @Test func repeatedStopLogsOutTheOwnedSessionOnlyAfterTransportCleanup() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let ready = folder.appendingPathComponent("ready").path
-        let loggingOut = folder.appendingPathComponent("logging-out").path
-        let helper = Helper(network: NetworkConfiguration(system: FakeNetwork()), stopGrace: 2) { child in
+        let system = FakeNetwork()
+        let network = NetworkConfiguration(system: system)
+        try network.apply(configuration())
+        #expect(!system.dns.isEmpty)
+        #expect(!system.installed.isEmpty)
+        let completionLock = NSLock()
+        var finish: ((LogoutOutcome) -> Void)?
+        var logoutRequests = 0
+        let helper = Helper(network: network, stopGrace: 2, logOut: { cookie, complete in
+            completionLock.lock()
+            defer { completionLock.unlock() }
+            #expect(cookie == "synthetic-cookie")
+            #expect(system.dns.isEmpty)
+            #expect(system.installed.isEmpty)
+            logoutRequests += 1
+            finish = complete
+        }) { child in
             child.executableURL = URL(fileURLWithPath: "/bin/sh")
-            child.arguments = ["-c", """
-                logout() {
-                    trap 'printf "%s\n" "Logout failed."; exit' TERM
-                    : > "$2"
-                    /bin/sleep 0.2
-                    printf '%s\n' 'private diagnostic detail' 'Logout successful.'
-                    exit
-                }
-                trap 'logout "$@"' TERM
-                : > "$1"
-                while :; do /bin/sleep 0.01; done
-                """, "transport-test", ready, loggingOut]
+            child.arguments = ["-c", "trap 'exit' HUP; : > \"$1\"; while :; do /bin/sleep 0.01; done", "transport-test", ready]
             try child.run()
         }
-        let started = helper.handle(["operation": "start", "cookie": "synthetic-cookie", "lifetime": 36000.0], peer: 501)
-        #expect(started["running"] as? Bool == true)
+        _ = helper.handle(["operation": "start", "cookie": "synthetic-cookie", "lifetime": 36000.0], peer: 501)
         let deadline = Date().addingTimeInterval(2)
         while !FileManager.default.fileExists(atPath: ready) && Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
         try #require(FileManager.default.fileExists(atPath: ready))
         _ = helper.handle(["operation": "stop"], peer: 501)
-        while !FileManager.default.fileExists(atPath: loggingOut) && Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
-        try #require(FileManager.default.fileExists(atPath: loggingOut))
-        let repeated = helper.handle(["operation": "stop"], peer: 501)
-        #expect(repeated["phase"] as? String == "stopping")
-        var status = repeated
-        while status["phase"] as? String != "stopped" && Date() < deadline {
+        var status: [String: Any] = [:]
+        repeat {
             Thread.sleep(forTimeInterval: 0.01)
-            status = helper.handle(["operation": "status"], peer: 501)
-        }
+            status = helper.handle(["operation": "stop"], peer: 501)
+        } while status["running"] as? Bool == true && Date() < deadline
+        #expect(status["phase"] as? String == "stopping")
+        #expect(status["session_available"] as? Bool == false)
+        let premature = helper.handle(["operation": "start", "cookie": "another-cookie", "lifetime": 36000.0], peer: 501)
+        #expect(premature["running"] as? Bool == false)
+        completionLock.lock()
+        let complete = finish
+        let requests = logoutRequests
+        completionLock.unlock()
+        #expect(requests == 1)
+        try #require(complete)(.succeeded)
+        status = helper.handle(["operation": "status"], peer: 501)
+        #expect(status["phase"] as? String == "stopped")
         #expect(status["logout"] as? String == "succeeded")
-        #expect(!String(describing: status).contains("private diagnostic detail"))
     }
 
     func configuration(_ changes: [String: String] = [:]) throws -> TunnelConfiguration {
