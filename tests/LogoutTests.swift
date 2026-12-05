@@ -28,10 +28,11 @@ private final class LogoutHTTP: URLProtocol {
 }
 
 @Suite(.serialized) struct LogoutTests {
-    @Test func logoutAcceptsSuccessAndReportsRejectionOrTimeoutWithoutRetrying() async {
+    @Test func logoutRecordsHTTPAndNetworkOutcomesWithoutRetrying() async {
         for (code, error, expected): (Int, URLError?, LogoutOutcome) in [
             (200, nil, .succeeded), (403, nil, .rejected), (500, nil, .rejected),
             (0, URLError(.timedOut), .timedOut), (0, URLError(.serverCertificateUntrusted), .certificateRejected),
+            (0, URLError(.secureConnectionFailed), .connectionFailed),
             (0, URLError(.cannotFindHost), .dnsFailed), (0, URLError(.dnsLookupFailed), .dnsFailed),
             (0, URLError(.notConnectedToInternet), .connectionFailed), (0, URLError(.networkConnectionLost), .connectionFailed)
         ] {

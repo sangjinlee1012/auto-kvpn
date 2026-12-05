@@ -88,8 +88,9 @@ final class SessionLogout: NSObject, URLSessionDataDelegate {
         switch (error as? URLError)?.code {
         case .timedOut: outcome = .timedOut
         case .cannotFindHost, .dnsLookupFailed: outcome = .dnsFailed
-        case .notConnectedToInternet, .cannotConnectToHost, .networkConnectionLost: outcome = .connectionFailed
-        case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
+        case .notConnectedToInternet, .cannotConnectToHost, .networkConnectionLost,
+             .secureConnectionFailed: outcome = .connectionFailed
+        case .serverCertificateHasBadDate, .serverCertificateUntrusted,
              .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid: outcome = .certificateRejected
         default: outcome = .failed
         }
