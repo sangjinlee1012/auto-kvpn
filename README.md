@@ -2,7 +2,7 @@
 
 Auto KVPN is a small macOS menu bar app for KAIST KVPN. Choose **Connect** once. It keeps trying to restore and renew the connection until you choose **Disconnect**. It uses OpenConnect and KAIST's web sign-in, and can read verification codes from Messages.
 
-**0.3.14 is an installation candidate.** A live unattended renewal and sleep and network-movement checks are required before 1.0.0. See the [changelog](CHANGELOG.md) and [releases](https://github.com/sangjinlee1012/auto-kvpn/releases). Auto KVPN is an independent project.
+**0.3.15 is an installation candidate on `main`.** Live requested and unattended renewals, sleep and network-movement checks are required before 1.0.0. See the [changelog](CHANGELOG.md) and [releases](https://github.com/sangjinlee1012/auto-kvpn/releases). Auto KVPN is an independent project.
 
 ## Start here
 
@@ -21,7 +21,7 @@ Installation builds and signs the app locally. It needs Apple's Swift Command Li
 ## What to expect
 
 - A shield icon shows **Off**, **Connecting**, **Waiting**, **Action required** or **Connected**. The menu explains failures and offers the relevant action.
-- Scheduled renewals sign out of this Mac's session shortly before expiry and sign in again. Saved Activity shows the logout and renewal outcomes. Recovery reuses a valid session before requesting a fresh SMS code. A failed or interrupted sign-in after an SMS request pauses with an immediate Retry Now action.
+- Renewals sign out of this Mac's session and sign in again. They run automatically shortly before expiry, or when you confirm **Renew Session…** in the status panel. Saved Activity records the logout and renewal outcomes. Recovery reuses a valid session before requesting a fresh SMS code. A failed or interrupted sign-in after an SMS request pauses with an immediate Retry Now action.
 - The KAIST password lives in your login Keychain. Auto KVPN never receives or stores your Mac administrator password. Automatic SMS requires Text Message Forwarding and Full Disk Access.
 - The helper changes connection-owned routes and temporary DNS. It never rewrites saved Wi-Fi or Ethernet DNS. The gateway decides split versus full routing.
 - The live status panel updates connection changes immediately. Statistics refresh every five seconds while open, configurable in Settings.

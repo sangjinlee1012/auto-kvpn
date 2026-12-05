@@ -26,10 +26,17 @@ enum Connection: String {
     }
 }
 
+/// Consent applies only to the verified transport and connection request the user saw.
+struct RenewalContext: Equatable {
+    let generation: Int
+    let transport: Int
+}
+
 final class Controller {
     private struct Renewal {
         let id = UUID()
         let startedAt: Date
+        var evidence: RenewalEvidence
         var neededAction = false
         var replacementStarted = false
     }
@@ -120,6 +127,13 @@ final class Controller {
         let start = tunnel["session_started_at"] as? Double ?? 0
         let lead = min(60, max(0, expiry - start) / 10)
         return Date(timeIntervalSince1970: expiry - lead)
+    }
+
+    /// A working, current session can be renewed early. Reconciliation still owns scheduled renewal.
+    var renewalContext: RenewalContext? {
+        guard settings.desired, !sleeping, !blocked, !authenticating, !clearingSession, renewal == nil,
+              connection == .connected, tunnel["session_available"] as? Bool == true, renewsAt != nil else { return nil }
+        return RenewalContext(generation: generation, transport: probeGeneration)
     }
 
     init(settings: AccountSettings = AccountSettings.load(),
@@ -283,6 +297,7 @@ final class Controller {
             statistics.noteIntervention()
             show(.connecting, "Finishing the verified sign-in and replacing the other session. No new SMS is needed.")
         } catch {
+            recordRenewalIssue(.signInEnded)
             invalidateWork()
             pauseAuthentication(Finding(link: .signIn, sentence: error.localizedDescription))
         }
@@ -297,6 +312,11 @@ final class Controller {
     func retryNow() {
         guard retryAvailable else { return }
         retryConnection()
+    }
+
+    func renewSession(_ context: RenewalContext) {
+        guard renewalContext == context else { return }
+        beginRenewal(.requested)
     }
 
     private func retryConnection() {
@@ -351,6 +371,7 @@ final class Controller {
         }
         do { try authentication.submit(code: code) }
         catch {
+            recordRenewalIssue(.signInEnded)
             invalidateWork()
             let sentence = "This sign-in can no longer accept a code. Choose Retry Now to request a new code."
             pauseAuthentication(Finding(link: .signIn, sentence: sentence))
@@ -410,7 +431,8 @@ final class Controller {
                                        "monitoring_since": iso.string(from: statistics.monitoringSince),
                                        "automatic_recoveries": statistics.automaticRecoveries,
                                        "recoveries_needing_attention": statistics.recoveriesNeedingAttention,
-                                       "expiry_renewals": statistics.renewals]
+                                       "expiry_renewals": statistics.scheduledRenewals,
+                                       "requested_renewals": statistics.requestedRenewals]
         if let recovery = statistics.lastRecovery {
             measured["last_recovery"] = ["completed_at": iso.string(from: recovery.completedAt),
                                          "seconds": recovery.seconds, "needed_attention": recovery.neededAttention]
@@ -478,6 +500,7 @@ final class Controller {
         guard !sleeping else { return }
         if let error = tunnel["error"] as? String {
             stopProbes()
+            recordRenewalIssue(tunnel["incompatible"] as? Bool == true ? .helperIncompatible : .helperUnavailable)
             show(.actionRequired, error, Finding(link: .tunnel, sentence: error,
                                          fix: tunnel["incompatible"] as? Bool == true ? .reinstall : .repairHelper))
             return
@@ -486,6 +509,11 @@ final class Controller {
         let phase = tunnel["phase"] as? String
         let sessionAvailable = tunnel["session_available"] as? Bool == true
         if clearingSession {
+            if let stop = TransportStop(helperStatus: tunnel), var attempt = renewal, attempt.evidence.transportStop == nil {
+                attempt.evidence.transportStop = stop
+                renewal = attempt
+                recordActivity?(.renewalEvidence(attempt.id, attempt.evidence))
+            }
             guard phase == "stopped", !running, !sessionAvailable else {
                 show(.connecting, "Closing the previous session before signing in.")
                 if phase == "stopping" { schedule(2) }
@@ -494,19 +522,22 @@ final class Controller {
             }
             clearingSession = false
             if let renewal {
-                let outcome = (tunnel["logout"] as? String).flatMap(LogoutOutcome.init(rawValue:)) ?? .unconfirmed
-                recordActivity?(.logout(renewal.id, outcome))
-                note(outcome.title + ".")
+                recordRenewalMilestone(.previousSessionStopped)
+                let result = LogoutResult(helperStatus: tunnel) ?? LogoutResult(.unconfirmed)
+                recordActivity?(.logout(renewal.id, result))
+                note(result.title + ".")
             }
         }
         if let networkError = tunnel["network_error"] as? String, !networkError.isEmpty {
             stopProbes()
             blocked = true
+            recordRenewalIssue(.networkConfiguration)
             show(.actionRequired, networkError, Finding(link: .tunnel, sentence: networkError))
             return
         }
         if online == false {
             stopProbes()
+            recordRenewalIssue(.path(.network))
             let sentence = "No network. Auto KVPN connects when this Mac joins Wi-Fi or Ethernet."
             show(.waiting, sentence, Finding(link: .network, sentence: sentence, waiting: true, notifyAfter: nil))
             return
@@ -527,17 +558,18 @@ final class Controller {
             return
         }
         if renewal?.replacementStarted == false, !blocked {
-            beginRenewal()
+            continueRenewal()
             return
         }
         // The helper can log out a detached session without rebuilding its transport.
         let canRenew = !running || phase == "connected" || phase == "recovering"
         if renewal == nil, helperRequests == 0, !authenticating, !blocked, canRenew || !sessionAvailable,
            let renewsAt, renewsAt <= now() {
-            beginRenewal()
+            beginRenewal(.scheduled)
             return
         }
         if running && phase == "connected" {
+            recordRenewalMilestone(.tunnelConfigured)
             if kaistAnswered && kaistFailures == 0 {
                 policy.networkChanged()
                 var sentence = "Connected."
@@ -559,6 +591,7 @@ final class Controller {
         // Check the way to the KVPN server first, so no code is requested while it cannot be reached.
         guard let path, now().timeIntervalSince(pathArrived) < 10 else { startPathCheck(); return }
         if let found = path.finding {
+            recordRenewalIssue(.path(ActivityCause(found)))
             show(found.waiting ? .waiting : .actionRequired, found.sentence, found)
             schedule(found.link == .network && found.notifyAfter == nil ? 60 : policy.delayAfterFailure())
             return
@@ -582,21 +615,31 @@ final class Controller {
         }
     }
 
-    private func beginRenewal() {
-        if renewal == nil {
-            let attempt = Renewal(startedAt: now())
-            renewal = attempt
-            recordActivity?(.add(ActivityEntry(id: attempt.id, startedAt: attempt.startedAt, cause: nil,
-                                               outcome: .waiting, recoverySeconds: nil)))
+    private func beginRenewal(_ trigger: RenewalTrigger) {
+        let commit = Bundle.main.object(forInfoDictionaryKey: "AutoKVPNCommit") as? String
+        let build = commit.map { "\(applicationVersion) (\($0))" } ?? applicationVersion
+        let evidence = RenewalEvidence(trigger: trigger, build: build)
+        let attempt = Renewal(startedAt: now(), evidence: evidence)
+        renewal = attempt
+        recordActivity?(.add(ActivityEntry(id: attempt.id, startedAt: attempt.startedAt, cause: nil,
+                                           outcome: .waiting, recoverySeconds: nil, renewalEvidence: evidence)))
+        continueRenewal()
+    }
+
+    private func continueRenewal() {
+        do {
+            guard !settings.username.isEmpty else { throw KVPNError.message("No KAIST account is saved. Save it in Settings.") }
+            _ = try unattendedPassword()
         }
-        do { _ = try unattendedPassword() }
         catch {
+            recordRenewalIssue(.credentialsUnavailable(keychainStatus: (error as? CredentialAccessError)?.keychainStatus))
             let retained = tunnel["running"] as? Bool == true
                 ? " The current tunnel has been kept open." : " The previous session has not been replaced."
             let sentence = error.localizedDescription + retained
             pauseAuthentication(Finding(link: .signIn, sentence: sentence, fix: .account))
             return
         }
+        recordRenewalMilestone(.credentialsReady)
         renewal?.replacementStarted = true
         if renewal?.neededAction == true { statistics.noteIntervention() }
         clearingSession = true
@@ -667,6 +710,7 @@ final class Controller {
             guard !settings.username.isEmpty else { throw KVPNError.message("No KAIST account is saved. Save it in Settings.") }
             password = try unattendedPassword()
         } catch {
+            recordRenewalIssue(.credentialsUnavailable(keychainStatus: (error as? CredentialAccessError)?.keychainStatus))
             pauseAuthentication(Finding(link: .signIn, sentence: error.localizedDescription, fix: .account))
             return
         }
@@ -676,6 +720,7 @@ final class Controller {
             confirmationExpiresAt = nil
             let expiry = now.addingTimeInterval(Self.authenticationTimeout)
             authenticationExpiresAt = expiry
+            recordRenewalMilestone(.signInStarted)
             show(.connecting, "Signing in to KAIST.")
             let token = generation
             try authentication.start(settings: settings, password: password, expiresAt: expiry) { [weak self] value in
@@ -686,11 +731,13 @@ final class Controller {
             if observesSystem { deadline = Self.scheduleTimer(interval: Self.authenticationTimeout, repeats: false) { [weak self] _ in
                 guard let self else { return }
                 if self.confirmationExpiresAt != nil { self.expireReplacement(); return }
+                self.recordRenewalIssue(.signInTimeout)
                 self.invalidateWork()
                 let sentence = "Sign-in timed out after five minutes. Choose Retry Now to start a new sign-in."
                 self.pauseAuthentication(Finding(link: .signIn, sentence: sentence))
             } }
         } catch {
+            recordRenewalIssue(.signInStartFailed)
             invalidateWork()
             pauseAuthentication(Finding(link: .signIn, sentence: error.localizedDescription))
         }
@@ -708,13 +755,17 @@ final class Controller {
         switch value["event"] as? String {
         case "sms-requested":
             smsRequested = true
+            recordRenewalMilestone(.smsRequested)
         case "code":
             smsRequested = true
+            recordRenewalMilestone(.smsRequested)
             if value["automatic"] as? Bool == true {
                 codePrompt = nil
                 show(.connecting, "Waiting for the KAIST text. You may need to confirm an existing session next.")
             } else {
                 if codePrompt == nil { codePrompt = UUID() }
+                let reason = (value["reason"] as? String).flatMap(RenewalIssue.SMSReason.init(rawValue:))
+                recordRenewalIssue(.verificationCodeRequired(reason))
                 let sentence = value["message"] as? String ?? "Enter the SMS code sent to your phone."
                 show(.actionRequired, sentence, Finding(link: .signIn, sentence: sentence,
                                                   fix: Fix(smsReason: value["reason"] as? String) ?? .enterCode))
@@ -723,6 +774,7 @@ final class Controller {
             guard authenticating, let expiry = value["expires_at"] as? Double, let authenticationExpiresAt else { return }
             codePrompt = nil
             confirmationExpiresAt = min(Date(timeIntervalSince1970: expiry), authenticationExpiresAt)
+            recordRenewalIssue(.replacementConfirmation)
             let sentence = "Your SMS was verified. Replacing the active session ends that connection."
             show(.actionRequired, sentence, Finding(link: .signIn, sentence: sentence, fix: .replaceSession))
         case "session":
@@ -735,20 +787,24 @@ final class Controller {
                   let lifetime = value["lifetime"] as? Double, (1...36_000).contains(lifetime),
                   let authenticatedAt = value["authenticated_at"] as? Double,
                   authenticatedAt.isFinite, authenticatedAt > 0 else {
+                recordRenewalIssue(.invalidSession)
                 pauseAuthentication(Finding(link: .signIn, sentence: "Sign-in returned invalid session data. Choose Retry Now."))
                 return
             }
             let remaining = lifetime - max(0, now().timeIntervalSince1970 - authenticatedAt)
             guard remaining >= 1 else {
+                recordRenewalIssue(.expiredSession)
                 pauseAuthentication(Finding(link: .signIn, sentence: "The session expired before the tunnel could start. Choose Retry Now."))
                 return
             }
+            recordRenewalMilestone(.sessionAccepted)
             show(.connecting, "Starting the tunnel.")
             callHelper(["operation": "start", "cookie": cookie, "lifetime": remaining]) { [weak self] result in
                 guard let self else { return }
                 guard self.settings.desired else { return }
                 self.tunnel = result
                 if let error = result["error"] as? String {
+                    self.recordRenewalIssue(.tunnelStart)
                     self.blocked = true
                     self.show(.actionRequired, error, Finding(link: .tunnel, sentence: error))
                 } else { self.schedule(2) }
@@ -757,6 +813,8 @@ final class Controller {
             let kind = value["kind"] as? String
             if kind == "account" { connectionPassword = nil }
             if kind == "replacement-expired" { expireReplacement(); return }
+            let reason = (value["reason"] as? String).flatMap(RenewalIssue.SMSReason.init(rawValue:))
+            recordRenewalIssue(RenewalIssue(workerErrorKind: kind, smsReason: reason))
             deadline?.invalidate()
             confirmationExpiresAt = nil
             authenticationExpiresAt = nil
@@ -780,6 +838,7 @@ final class Controller {
         case "ended":
             deadline?.invalidate()
             if authenticating {
+                recordRenewalIssue(.signInEnded)
                 confirmationExpiresAt = nil
                 authenticationExpiresAt = nil
                 authenticating = false
@@ -801,6 +860,7 @@ final class Controller {
 
     /// No confirmation was accepted, so the other session was left alone.
     private func expireReplacement() {
+        recordRenewalIssue(.confirmationExpired)
         invalidateWork()
         pauseAuthentication(restartReplacementFinding("Confirmation expired."))
     }
@@ -814,6 +874,7 @@ final class Controller {
     /// ordered on the worker queue, but their replies must not update the new state.
     private func invalidateWork(pauseRequestedSMS: Bool = false) {
         if pauseRequestedSMS && authenticating {
+            recordRenewalIssue(confirmationExpiresAt == nil ? .signInInterrupted : .confirmationInterrupted)
             if confirmationExpiresAt != nil {
                 pauseAuthentication(restartReplacementFinding("Confirmation was interrupted."))
             } else if smsRequested {
@@ -856,6 +917,7 @@ final class Controller {
         nextAttempt = nil
         policy.networkChanged()
         if !available {
+            recordRenewalIssue(.path(.network))
             let sentence = "No network. Auto KVPN connects when this Mac joins Wi-Fi or Ethernet."
             show(.waiting, sentence, Finding(link: .network, sentence: sentence, waiting: true, notifyAfter: nil))
         } else {
@@ -921,6 +983,7 @@ final class Controller {
                 self.kaistFailures = 0
             } else {
                 self.kaistFailures += 1
+                self.recordRenewalIssue(.kaistUnanswered)
                 if self.kaistFailures >= 2 {
                     if self.renewal == nil, let renewsAt = self.renewsAt, renewsAt <= self.now() {
                         self.reconcile()
@@ -999,7 +1062,7 @@ final class Controller {
         guard let renewal else { return }
         if connected && renewal.replacementStarted {
             self.renewal = nil
-            statistics.recordRenewal(at: time)
+            statistics.recordRenewal(trigger: renewal.evidence.trigger, at: time)
             let outcome: ActivityOutcome = renewal.neededAction ? .renewedAfterAction : .renewed
             recordActivity?(.finish(renewal.id, outcome, max(0, time.timeIntervalSince(renewal.startedAt)), completedAt: time))
             return
@@ -1008,6 +1071,18 @@ final class Controller {
             self.renewal?.neededAction = true
             recordActivity?(.renewalNeedsAction(renewal.id))
         }
+    }
+
+    private func recordRenewalMilestone(_ milestone: RenewalMilestone) {
+        guard var attempt = renewal, attempt.evidence.note(milestone, at: now()) else { return }
+        renewal = attempt
+        recordActivity?(.renewalEvidence(attempt.id, attempt.evidence))
+    }
+
+    private func recordRenewalIssue(_ issue: RenewalIssue) {
+        guard var attempt = renewal, attempt.evidence.note(issue, at: now()) else { return }
+        renewal = attempt
+        recordActivity?(.renewalEvidence(attempt.id, attempt.evidence))
     }
 
     /// Connection work must continue during AppKit menu tracking and modal dialogs, not just idle UI time.

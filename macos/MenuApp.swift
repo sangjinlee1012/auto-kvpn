@@ -172,6 +172,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         case .retry: controller.retryNow()
         case .connect: controller.connect()
         case .disconnect: controller.disconnect()
+        case .renewSession(let context): controller.renewSession(context)
         case .settings: openSettings()
         case .activity: showSettings(tab: "activity")
         case .recentProblems: activityStore.loadRecentProblems()

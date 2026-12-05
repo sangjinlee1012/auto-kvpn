@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.15 — 2026-12-06 (installation candidate)
+
+- **Renew Session…** in the connected status panel starts an early renewal after confirmation. Scheduled renewal continues automatically using the new session's expiry.
+- Saved Activity identifies scheduled and requested renewals and records the originating build, first stage times, observed issues, transport termination and available Keychain, HTTP and URL error numbers. It marks an unfinished previous run's result unknown and reclaims free database pages when pruning or clearing rows.
+- Both verified renewal types count under **Completed renewals**. JSON status adds `requested_renewals` alongside the scheduled `expiry_renewals` count.
+
 ## 0.3.14 — 2026-12-05 (installation candidate)
 
 - Renewal checks credential access before closing a working tunnel and reuses the KAIST password only in memory while a connection is requested. Background Keychain reads cannot open permission dialogs. **Account → Allow Keychain Access…** authorizes an existing saved password without re-entry.

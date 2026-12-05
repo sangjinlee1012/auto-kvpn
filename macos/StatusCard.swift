@@ -9,6 +9,7 @@ struct StatusSnapshot {
     var links: [PathLink: Bool] = [:]
     var address: String?
     var renewsAt: Date?
+    var renewalContext: RenewalContext?
     var routes: String?
     var network: String?
     var traffic: (received: UInt64, sent: UInt64)?
@@ -68,6 +69,7 @@ extension StatusSnapshot {
         let tunnel = controller.tunnel
         address = (tunnel["address"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         renewsAt = controller.renewsAt
+        renewalContext = controller.renewalContext
         routes = tunnel["routes"] as? String
         network = controller.path?.network?.service
         statistics = controller.statistics
@@ -151,10 +153,7 @@ struct StatusCard: View {
                     Text(requirement).font(.callout).fixedSize(horizontal: false, vertical: true)
                 } else if snapshot.connection == .connected {
                     if let expiry = snapshot.renewsAt {
-                        Text(expiry > snapshot.capturedAt
-                             ? "Renews at \(time(expiry)) · \(ReadingFormat.duration(expiry.timeIntervalSince(snapshot.capturedAt))) left"
-                             : "Renewal is due. The next controller check will handle it.")
-                            .font(.callout)
+                        renewalRow(expiry)
                     }
                     Text(snapshot.routes == "full" ? "All IPv4 traffic through KVPN"
                          : snapshot.routes == "split" ? "KAIST traffic only" : "Routing information unavailable")
@@ -188,6 +187,20 @@ struct StatusCard: View {
             }
             if !disconnectInHeader { connectionActions }
             if let setup = snapshot.setup { setupSection(setup) }
+        }
+    }
+
+    private func renewalRow(_ expiry: Date) -> some View {
+        HStack(spacing: 8) {
+            Text(expiry > snapshot.capturedAt
+                 ? "Renews at \(time(expiry)) · \(ReadingFormat.duration(expiry.timeIntervalSince(snapshot.capturedAt))) left"
+                 : "Renewal is due. The next controller check will handle it.")
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            if let context = snapshot.renewalContext {
+                Button("Renew Session…") { perform(.renewSession(context)) }
+                    .fixedSize()
+            }
         }
     }
 

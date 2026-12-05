@@ -3,14 +3,23 @@ import Foundation
 import Darwin
 
 final class Helper {
+    private struct PendingTransportStop {
+        let requestedAt = DispatchTime.now()
+        var graceSignalSent = false
+    }
+
     private let lock = NSRecursiveLock()
     private let network: NetworkConfiguration
     private let launchTransport: (Process) throws -> Void
     private let stopGrace: TimeInterval
-    private let logOut: (String, @escaping (LogoutOutcome) -> Void) -> Void
+    private let logOut: (String, @escaping (LogoutResult) -> Void) -> Void
     private var process: Process?
-    private var stoppingTransport = false
-    private var logoutOutcome: LogoutOutcome?
+    private var pendingTransportStop: PendingTransportStop?
+    private var stoppingTransport: Bool { pendingTransportStop != nil }
+    /// Only the transport closed for a Stop operation is published as logout evidence.
+    private var recordingLogoutTransportStop = false
+    private var logoutTransportStop: TransportStop?
+    private var logoutResult: LogoutResult?
     private var logoutCookie: String?
     private var loggingOut = false
     private var cookie: String?
@@ -27,7 +36,7 @@ final class Helper {
 
     /// Tests substitute process launch and elapsed grace time. Neither is controllable through IPC.
     init(network: NetworkConfiguration = NetworkConfiguration(), stopGrace: TimeInterval = 8,
-         logOut: @escaping (String, @escaping (LogoutOutcome) -> Void) -> Void = SessionLogout.start,
+         logOut: @escaping (String, @escaping (LogoutResult) -> Void) -> Void = SessionLogout.start,
          launchTransport: @escaping (Process) throws -> Void = { try $0.run() }) {
         self.network = network
         self.stopGrace = stopGrace
@@ -62,7 +71,15 @@ final class Helper {
                 } else { try start() }
             case "stop":
                 guard body.count == 1 else { throw KVPNError.message("Unexpected request fields.") }
-                if logoutCookie == nil && !loggingOut { logoutCookie = cookie }
+                if logoutCookie == nil && !loggingOut {
+                    if let process, process.isRunning {
+                        recordingLogoutTransportStop = true
+                        logoutTransportStop = nil
+                    } else if cookie != nil {
+                        logoutTransportStop = nil
+                    }
+                    logoutCookie = cookie
+                }
                 cookie = nil
                 expires = .distantPast
                 networkError = nil
@@ -128,20 +145,22 @@ final class Helper {
     }
 
     private func status() -> [String: Any] {
-        ["protocol": helperProtocolVersion, "version": applicationVersion, "runtime": installedRuntimeVersion,
+        var fields: [String: Any] = ["protocol": helperProtocolVersion, "version": applicationVersion, "runtime": installedRuntimeVersion,
          "phase": phase, "message": message, "network_error": networkError ?? network.cleanupIssue ?? "", "running": process?.isRunning ?? false,
          "session_available": cookie != nil && expires > Date(), "expires_at": expires.timeIntervalSince1970,
          "session_started_at": cookie == nil ? 0.0 : sessionStarted.timeIntervalSince1970,
-         "logout": logoutOutcome?.rawValue ?? "",
          "interface": network.device ?? "", "address": network.address ?? "",
          "dns": network.applied?.dns ?? [], "routes": network.applied.map { $0.full ? "full" : "split" } ?? "",
          "started_at": started.timeIntervalSince1970]
+        fields.merge(logoutResult?.helperFields ?? ["logout": ""]) { _, current in current }
+        if let logoutTransportStop { fields["transport_stop"] = logoutTransportStop.helperFields }
+        return fields
     }
 
     /// Stop only the owned child. Repeated requests never extend its grace period or signal a later child.
     private func stopTransport(_ child: Process) {
         if stoppingTransport { return }
-        stoppingTransport = true
+        pendingTransportStop = PendingTransportStop()
         phase = "stopping"
         kill(child.processIdentifier, SIGHUP)
         DispatchQueue.global().asyncAfter(deadline: .now() + stopGrace) { [weak self] in
@@ -149,7 +168,7 @@ final class Helper {
             self.lock.lock()
             defer { self.lock.unlock() }
             if self.process === child, child.isRunning {
-                kill(child.processIdentifier, SIGKILL)
+                self.pendingTransportStop?.graceSignalSent = kill(child.processIdentifier, SIGKILL) == 0
             }
         }
     }
@@ -163,21 +182,22 @@ final class Helper {
         loggingOut = true
         phase = "stopping"
         message = "Logging out of the previous KVPN session."
-        logOut(previous) { [weak self] outcome in
+        logOut(previous) { [weak self] result in
             guard let self else { return }
             self.lock.lock()
             defer { self.lock.unlock() }
-            self.logoutOutcome = outcome
+            self.logoutResult = result
             self.loggingOut = false
             self.phase = "stopped"
-            self.message = outcome.title + "."
+            self.message = result.outcome.title + "."
         }
     }
 
     private func start() throws {
         guard process == nil, !loggingOut, logoutCookie == nil else { return }
         guard let cookie, expires > Date() else { throw KVPNError.message("A new sign-in is required.") }
-        logoutOutcome = nil
+        logoutResult = nil
+        logoutTransportStop = nil
         networkError = nil
         hookRejected = false
         let child = Process()
@@ -206,7 +226,14 @@ final class Helper {
             // The final logout line can arrive before exit but after the last readability callback.
             self.readOutput(reader, from: ended)
             self.process = nil
-            self.stoppingTransport = false
+            if self.recordingLogoutTransportStop, let stop = self.pendingTransportStop {
+                let elapsed = DispatchTime.now().uptimeNanoseconds - stop.requestedAt.uptimeNanoseconds
+                self.logoutTransportStop = TransportStop(seconds: Double(elapsed) / 1_000_000_000,
+                    graceSignalSent: stop.graceSignalSent, termination: ended.terminationReason == .uncaughtSignal ? .signal : .exit,
+                    status: ended.terminationStatus)
+            }
+            self.pendingTransportStop = nil
+            self.recordingLogoutTransportStop = false
             self.network.cleanup()
             self.message = ended.terminationStatus == 0 ? "VPN transport stopped." : "VPN transport exited. Recovery is pending."
             self.finishLogout()
@@ -254,8 +281,8 @@ final class Helper {
             let line = String(decoding: outputBuffer.prefix(upTo: newline), as: UTF8.self).lowercased()
             outputBuffer.removeSubrange(...newline)
             // Raw transport output is never persisted or returned, even on errors.
-            if line == "logout successful." { logoutOutcome = .succeeded }
-            if line == "logout failed." { logoutOutcome = .failed }
+            if line == "logout successful." { logoutResult = LogoutResult(.succeeded) }
+            if line == "logout failed." { logoutResult = LogoutResult(.failed) }
             if line.contains("cookie was rejected") || line.contains("session expired") || line.contains("cookie is no longer valid") {
                 cookie = nil
             }

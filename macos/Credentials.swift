@@ -4,16 +4,46 @@ import Security
 
 private let keychainLock = NSRecursiveLock()
 
+/// Keep the OSStatus available as a diagnostic without parsing a message or reading account data.
+enum CredentialAccessError: LocalizedError {
+    case interactionPolicy(OSStatus)
+    case passwordMissing
+    case passwordUnavailable(OSStatus)
+    case unreadablePassword
+
+    var keychainStatus: OSStatus? {
+        switch self {
+        case .interactionPolicy(let status), .passwordUnavailable(let status): return status
+        case .passwordMissing: return errSecItemNotFound
+        case .unreadablePassword: return nil
+        }
+    }
+
+    var errorDescription: String? {
+        switch self {
+        case .interactionPolicy:
+            return "Keychain access could not be prepared. Open Account Settings and try again."
+        case .passwordMissing:
+            return "No KAIST password is saved. Save it in Account Settings."
+        case .passwordUnavailable(let status):
+            return "The saved KAIST password is unavailable (Keychain error \(status)). "
+                + "Open Account Settings and choose Allow Keychain Access. In the macOS dialog, choose Always Allow for future app launches. You do not need to re-enter the KAIST password."
+        case .unreadablePassword:
+            return "The saved KAIST password could not be read. Save it again in Account Settings."
+        }
+    }
+}
+
 /// File-based Keychain interaction is process-wide. Serialize every credential operation and restore
 /// its previous policy. LAContext alone does not suppress legacy Keychain access-control dialogs.
 func withKeychainInteraction<T>(_ allowed: Bool, operation: () throws -> T) throws -> T {
     keychainLock.lock()
     defer { keychainLock.unlock() }
     var previous = DarwinBoolean(false)
-    guard SecKeychainGetUserInteractionAllowed(&previous) == errSecSuccess,
-          SecKeychainSetUserInteractionAllowed(allowed) == errSecSuccess else {
-        throw KVPNError.message("Keychain access could not be prepared. Open Account Settings and try again.")
-    }
+    let readPolicy = SecKeychainGetUserInteractionAllowed(&previous)
+    guard readPolicy == errSecSuccess else { throw CredentialAccessError.interactionPolicy(readPolicy) }
+    let setPolicy = SecKeychainSetUserInteractionAllowed(allowed)
+    guard setPolicy == errSecSuccess else { throw CredentialAccessError.interactionPolicy(setPolicy) }
     defer { SecKeychainSetUserInteractionAllowed(previous.boolValue) }
     return try operation()
 }
@@ -26,13 +56,10 @@ func passwordForAccount(_ username: String, allowInteraction: Bool = false,
             kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
         var item: CFTypeRef?
         let status = read(query as CFDictionary, &item)
-        if status == errSecItemNotFound {
-            throw KVPNError.message("No KAIST password is saved. Save it in Account Settings.")
-        }
-        guard status == errSecSuccess, let data = item as? Data,
-              let password = String(data: data, encoding: .utf8), !password.isEmpty else {
-            throw KVPNError.message("The saved KAIST password is unavailable (Keychain error \(status)). "
-                + "Open Account Settings and choose Allow Keychain Access. In the macOS dialog, choose Always Allow for future app launches. You do not need to re-enter the KAIST password.")
+        guard status != errSecItemNotFound else { throw CredentialAccessError.passwordMissing }
+        guard status == errSecSuccess else { throw CredentialAccessError.passwordUnavailable(status) }
+        guard let data = item as? Data, let password = String(data: data, encoding: .utf8), !password.isEmpty else {
+            throw CredentialAccessError.unreadablePassword
         }
         return password
     }

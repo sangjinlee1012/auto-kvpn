@@ -60,6 +60,41 @@ struct PopoverTests {
         #expect(commands == [.disconnect])
     }
 
+    @Test func renewalCancelAndConsentApplyOnlyToTheDisplayedSession() {
+        _ = NSApplication.shared
+        var current = StatusSnapshot()
+        let context = RenewalContext(generation: 1, transport: 10)
+        current.renewalContext = context
+        var commands: [StatusCommand] = []
+        var confirmations = 0
+        var stale = 0
+        var accept = false
+        var replaceWhileConfirming = false
+        let panel = StatusPopover(preferences: preferences(), readSnapshot: { current }, perform: { commands.append($0) },
+                                  staleAction: { stale += 1 }, confirmRenewal: { alert in
+            confirmations += 1
+            #expect(alert.buttons.map(\.title) == ["Cancel", "Renew Session"])
+            if replaceWhileConfirming {
+                current.renewalContext = RenewalContext(generation: 1, transport: 11)
+            }
+            return accept
+        })
+        let shown = panel.snapshot
+        panel.activate(.renewSession(context), from: shown)
+        #expect(confirmations == 1)
+        #expect(commands.isEmpty)
+        accept = true
+        panel.activate(.renewSession(context), from: shown)
+        #expect(commands == [.renewSession(context)])
+        replaceWhileConfirming = true
+        panel.activate(.renewSession(context), from: shown)
+        #expect(commands == [.renewSession(context)])
+        #expect(stale == 1)
+        panel.activate(.renewSession(context), from: shown)
+        #expect(confirmations == 3)
+        #expect(stale == 2)
+    }
+
     @Test func aRecoveryActionCannotActOnAReplacementContext() {
         _ = NSApplication.shared
         var current = StatusSnapshot()

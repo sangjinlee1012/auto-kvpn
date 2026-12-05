@@ -39,7 +39,7 @@ final class FakeNetwork: NetworkSystem {
 }
 
 struct NativeTests {
-    @Test func anUnresponsiveOwnedTransportIsKilledAfterTheGracePeriod() throws {
+    @Test func anUnresponsiveOwnedTransportIsKilledAfterTheGracePeriodAndRecordedAlongsideLogout() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -47,7 +47,9 @@ struct NativeTests {
         let system = FakeNetwork()
         var childPID: Int32 = 0
         var launches = 0
-        let helper = Helper(network: NetworkConfiguration(system: system), stopGrace: 0.05, logOut: { _, complete in complete(.succeeded) }) { child in
+        let helper = Helper(network: NetworkConfiguration(system: system), stopGrace: 0.05, logOut: { _, complete in
+            complete(LogoutResult(.succeeded, code: .http(200)))
+        }) { child in
             launches += 1
             // Ignore graceful signals and acknowledge readiness without contacting any network.
             child.executableURL = URL(fileURLWithPath: "/bin/sh")
@@ -82,7 +84,12 @@ struct NativeTests {
         #expect(status["running"] as? Bool == false)
         #expect(status["session_available"] as? Bool == false)
         #expect(status["session_started_at"] as? Double == 0)
-        #expect(status["logout"] as? String == "succeeded")
+        #expect(LogoutResult(helperStatus: status) == LogoutResult(.succeeded, code: .http(200)))
+        let stop = try #require(TransportStop(helperStatus: status))
+        #expect(stop.seconds >= 0.05)
+        #expect(stop.graceSignalSent)
+        #expect(stop.termination == .signal)
+        #expect(stop.status == SIGKILL)
     }
 
     @Test func repeatedStopLogsOutTheOwnedSessionOnlyAfterTransportCleanup() throws {
@@ -96,7 +103,7 @@ struct NativeTests {
         #expect(!system.dns.isEmpty)
         #expect(!system.installed.isEmpty)
         let completionLock = NSLock()
-        var finish: ((LogoutOutcome) -> Void)?
+        var finish: ((LogoutResult) -> Void)?
         var logoutRequests = 0
         let helper = Helper(network: network, stopGrace: 2, logOut: { cookie, complete in
             completionLock.lock()
@@ -130,10 +137,11 @@ struct NativeTests {
         let requests = logoutRequests
         completionLock.unlock()
         #expect(requests == 1)
-        try #require(complete)(.succeeded)
+        try #require(complete)(LogoutResult(.succeeded, code: .http(302)))
         status = helper.handle(["operation": "status"], peer: 501)
         #expect(status["phase"] as? String == "stopped")
         #expect(status["logout"] as? String == "succeeded")
+        #expect(LogoutResult(helperStatus: status) == LogoutResult(.succeeded, code: .http(302)))
     }
 
     func configuration(_ changes: [String: String] = [:]) throws -> TunnelConfiguration {

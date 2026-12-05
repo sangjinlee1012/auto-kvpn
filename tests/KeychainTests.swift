@@ -41,7 +41,7 @@ struct KeychainTests {
             var before = DarwinBoolean(false)
             #expect(SecKeychainGetUserInteractionAllowed(&before) == errSecSuccess)
             for status in [errSecInteractionNotAllowed, errSecUserCanceled, errSecItemNotFound] {
-                #expect(throws: (any Error).self) {
+                do {
                     _ = try passwordForAccount("synthetic", read: { query, _ in
                         var allowed = DarwinBoolean(true)
                         #expect(SecKeychainGetUserInteractionAllowed(&allowed) == errSecSuccess)
@@ -49,6 +49,9 @@ struct KeychainTests {
                         #expect((query as NSDictionary)[kSecReturnData] as? Bool == true)
                         return status
                     })
+                    Issue.record("The Keychain failure was not reported")
+                } catch let error as CredentialAccessError {
+                    #expect(error.keychainStatus == status)
                 }
             }
             var after = DarwinBoolean(false)

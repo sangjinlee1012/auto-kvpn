@@ -1,7 +1,7 @@
 // Important connection events, grouped from observed controller state without saving diagnostic text.
 import Foundation
 
-enum ActivityCause: String {
+enum ActivityCause: String, Codable {
     case network
     case internet
     case server
@@ -56,6 +56,7 @@ enum ActivityOutcome: String {
     case recoveryAfterAction
     case ended
     case unknown
+    case unknownAfterAction
     case renewed
     case renewalNeedsAction
     case renewedAfterAction
@@ -68,10 +69,163 @@ enum ActivityOutcome: String {
         case .recoveryAfterAction: return "Recovered after action"
         case .ended: return "Connection request ended"
         case .unknown: return "Outcome unknown"
+        case .unknownAfterAction: return "Outcome unknown · Action was needed"
         case .renewed: return "Connected after renewal"
         case .renewalNeedsAction: return "Renewal needed action"
         case .renewedAfterAction: return "Connected after action"
         }
+    }
+}
+
+enum RenewalTrigger: String, Codable {
+    case scheduled
+    case requested
+
+    var title: String {
+        switch self {
+        case .scheduled: return "Scheduled session renewal"
+        case .requested: return "Requested session renewal"
+        }
+    }
+}
+
+/// Each stage retains its first observation. Verification time is the activity entry's completion time.
+enum RenewalMilestone: String, Codable, CaseIterable {
+    case credentialsReady
+    case previousSessionStopped
+    case signInStarted
+    case smsRequested
+    case sessionAccepted
+    case tunnelConfigured
+
+    var title: String {
+        switch self {
+        case .credentialsReady: return "Credentials ready"
+        case .previousSessionStopped: return "Previous session stopped"
+        case .signInStarted: return "Sign-in started"
+        case .smsRequested: return "SMS request began"
+        case .sessionAccepted: return "Sign-in session accepted"
+        case .tunnelConfigured: return "Tunnel configured"
+        }
+    }
+}
+
+/// Fixed observations at the controller boundary. Raw worker and helper messages stay out of the store.
+enum RenewalIssue: Equatable, Codable {
+    enum SMSReason: String, Codable {
+        case permission
+        case noMessages = "no-messages"
+        case noSender = "no-sender"
+        case ambiguous
+        case database
+
+        var title: String {
+            switch self {
+            case .permission: return "Messages access denied"
+            case .noMessages: return "No forwarded messages"
+            case .noSender: return "KVPN sender not found"
+            case .ambiguous: return "KVPN sender ambiguous"
+            case .database: return "Messages database unavailable"
+            }
+        }
+    }
+
+    case path(ActivityCause)
+    case credentialsUnavailable(keychainStatus: Int32?)
+    case helperUnavailable
+    case helperIncompatible
+    case networkConfiguration
+    case signInStartFailed
+    case signInNetwork
+    case signInAccount
+    case signInCode(SMSReason?)
+    case signInSession
+    case signInUnexpected
+    case signInTimeout
+    case signInEnded
+    case signInInterrupted
+    case verificationCodeRequired(SMSReason?)
+    case replacementConfirmation
+    case confirmationExpired
+    case confirmationInterrupted
+    case invalidSession
+    case expiredSession
+    case tunnelStart
+    case kaistUnanswered
+
+    init(workerErrorKind: String?, smsReason: SMSReason?) {
+        switch workerErrorKind {
+        case "network": self = .signInNetwork
+        case "account": self = .signInAccount
+        case "code": self = .signInCode(smsReason)
+        case "session": self = .signInSession
+        default: self = .signInUnexpected
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .path(let cause): return cause.title
+        case .credentialsUnavailable(let code):
+            guard let code else { return "Credentials unavailable" }
+            return "Credentials unavailable (Keychain error \(code))"
+        case .helperUnavailable: return "System helper did not answer"
+        case .helperIncompatible: return "System helper incompatible"
+        case .networkConfiguration: return "Tunnel network setup or cleanup failed"
+        case .signInStartFailed: return "Could not start sign-in"
+        case .signInNetwork: return "Sign-in service did not answer"
+        case .signInAccount: return "Sign-in reported an account error"
+        case .signInCode(let reason):
+            return "SMS verification timed out" + (reason.map { " (\($0.title))" } ?? "")
+        case .signInSession: return "Sign-in reported a session conflict"
+        case .signInUnexpected: return "Unexpected sign-in error"
+        case .signInTimeout: return "Sign-in timed out"
+        case .signInEnded: return "Sign-in ended without a session"
+        case .signInInterrupted: return "Sign-in interrupted"
+        case .verificationCodeRequired(let reason):
+            return "Manual verification code needed" + (reason.map { " (\($0.title))" } ?? "")
+        case .replacementConfirmation: return "Other-session confirmation needed"
+        case .confirmationExpired: return "Other-session confirmation expired"
+        case .confirmationInterrupted: return "Other-session confirmation interrupted"
+        case .invalidSession: return "Invalid session from sign-in"
+        case .expiredSession: return "New session expired before tunnel start"
+        case .tunnelStart: return "System helper could not start the tunnel"
+        case .kaistUnanswered: return "KAIST check failed"
+        }
+    }
+}
+
+struct RenewalEvidence: Codable {
+    struct Observation: Equatable, Codable {
+        let issue: RenewalIssue
+        let time: Date
+    }
+
+    let trigger: RenewalTrigger
+    let build: String
+    private(set) var milestones: [RenewalMilestone: Date] = [:]
+    var transportStop: TransportStop?
+    private(set) var firstIssue: Observation?
+    private(set) var latestIssue: Observation?
+
+    init(trigger: RenewalTrigger, build: String) {
+        self.trigger = trigger
+        self.build = String(build.prefix(64))
+    }
+
+    mutating func note(_ milestone: RenewalMilestone, at time: Date) -> Bool {
+        guard milestones[milestone] == nil else { return false }
+        milestones[milestone] = time
+        return true
+    }
+
+    /// Keep first and most recent distinct observations and avoid writes for repeated identical checks.
+    mutating func note(_ issue: RenewalIssue, at time: Date) -> Bool {
+        guard latestIssue?.issue != issue else { return false }
+        let observation = Observation(issue: issue, time: time)
+        if firstIssue == nil { firstIssue = observation }
+        latestIssue = observation
+        return true
     }
 }
 
@@ -82,11 +236,12 @@ struct ActivityEntry: Identifiable {
     let outcome: ActivityOutcome
     /// Awake time for recoveries. Elapsed time from start to verification for renewals.
     let recoverySeconds: TimeInterval?
-    var logout: LogoutOutcome? = nil
-    /// The instant a recovery or scheduled renewal was verified.
+    var logout: LogoutResult? = nil
+    /// The instant a recovery or renewal was verified.
     var completedAt: Date? = nil
+    var renewalEvidence: RenewalEvidence? = nil
 
-    var title: String { cause?.title ?? "Session renewal" }
+    var title: String { cause?.title ?? (renewalEvidence?.trigger ?? .scheduled).title }
 
     var result: String {
         var summary = outcome.title
@@ -99,8 +254,9 @@ struct ActivityEntry: Identifiable {
 enum ActivityChange {
     case add(ActivityEntry)
     case finish(UUID, ActivityOutcome, TimeInterval?, completedAt: Date? = nil)
-    case logout(UUID, LogoutOutcome)
+    case logout(UUID, LogoutResult)
     case renewalNeedsAction(UUID)
+    case renewalEvidence(UUID, RenewalEvidence)
 }
 
 /// A problem is one entry from first observed cause to terminal outcome, across retries and sleep.

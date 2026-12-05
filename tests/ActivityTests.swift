@@ -102,6 +102,30 @@ struct ActivityTests {
         #expect(after.oldest == now.addingTimeInterval(-999))
     }
 
+    @Test func anUnresolvedRenewalSurvivesCrowdingUntilItCanBeCompleted() throws {
+        let database = try ActivityDatabase(path: ":memory:", now: now)
+        let start = now.addingTimeInterval(-7200)
+        let pending = ActivityEntry(id: UUID(), startedAt: start, cause: nil, outcome: .waiting, recoverySeconds: nil)
+        try database.record(.add(pending), at: now)
+        try database.record(.renewalNeedsAction(pending.id), at: now)
+        for index in 0..<1_000 {
+            let event = ActivityEntry(id: UUID(), startedAt: now.addingTimeInterval(-Double(index)), cause: .kaist,
+                                      outcome: .ended, recoverySeconds: nil)
+            try database.record(.add(event), at: now)
+        }
+        let since = start.addingTimeInterval(-1)
+        let unresolved = try database.page(since: since, through: now, filter: .renewals, index: 0)
+        #expect(unresolved.entries.map(\.id) == [pending.id])
+        #expect(unresolved.count(.all) == 1_000)
+        #expect(unresolved.connectionCounts.completedRenewals == 0)
+
+        try database.record(.finish(pending.id, .renewedAfterAction, 7200, completedAt: now), at: now)
+        let finished = try database.page(since: since, through: now, filter: .renewals, index: 0)
+        #expect(finished.entries.map(\.id) == [pending.id])
+        #expect(finished.count(.all) == 1_000)
+        #expect(finished.connectionCounts.completedRenewals == 1)
+    }
+
     @Test func clearingAnOpenProblemDoesNotRestoreItOnRecovery() throws {
         let database = try ActivityDatabase(path: ":memory:", now: now)
         let entry = ActivityEntry(id: UUID(), startedAt: now, cause: .network, outcome: .waiting, recoverySeconds: nil)
@@ -114,7 +138,7 @@ struct ActivityTests {
         #expect(page.connectionCounts.automaticRecoveries == 0)
     }
 
-    @Test(arguments: [1, 2])
+    @Test(arguments: [1, 2, 3])
     func upgradedActivityKeepsEarlierRowsAndRenewalEvidenceAcrossReopen(version: Int) throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -125,14 +149,17 @@ struct ActivityTests {
             var handle: OpaquePointer?
             try #require(sqlite3_open(path, &handle) == SQLITE_OK)
             defer { sqlite3_close(handle) }
-            let logoutColumn = version == 2 ? ", logout TEXT" : ""
-            let logoutValue = version == 2 ? ", 'succeeded'" : ""
+            let logoutColumn = version >= 2 ? ", logout TEXT" : ""
+            let logoutValue = version >= 2 ? ", 'succeeded'" : ""
+            let completedColumn = version == 3 ? ", completed REAL" : ""
+            let completedValue = version == 3 ? ", \(now.timeIntervalSince1970)" : ""
             let oldFormat = """
                 CREATE TABLE activity (id TEXT PRIMARY KEY NOT NULL, started REAL NOT NULL, cause TEXT,
-                                       outcome TEXT NOT NULL, seconds REAL\(logoutColumn));
+                                       outcome TEXT NOT NULL, seconds REAL\(logoutColumn)\(completedColumn));
                 CREATE INDEX activity_started ON activity(started);
                 PRAGMA user_version = \(version);
-                INSERT INTO activity VALUES ('\(earlierID.uuidString)', \(now.timeIntervalSince1970), NULL, 'renewed', NULL\(logoutValue));
+                INSERT INTO activity VALUES ('\(earlierID.uuidString)', \(now.timeIntervalSince1970), NULL,
+                                             'renewed', NULL\(logoutValue)\(completedValue));
                 """
             try #require(sqlite3_exec(handle, oldFormat, nil, nil, nil) == SQLITE_OK)
         }
@@ -147,10 +174,17 @@ struct ActivityTests {
                                             cause: nil, outcome: .waiting, recoverySeconds: nil)
                 try database.record(.add(attempt), at: now)
             }
-            try database.record(.logout(success, .succeeded), at: now)
+            try database.record(.logout(success, LogoutResult(.succeeded, code: .http(302))), at: now)
             try database.record(.finish(success, .renewed, 12, completedAt: completedAt), at: completedAt)
-            try database.record(.logout(pending, .forced), at: now)
-            try database.record(.logout(intervention, .failed), at: now)
+            try database.record(.logout(pending, LogoutResult(.forced)), at: now)
+            try database.record(.logout(intervention, LogoutResult(.connectionFailed, code: .url(-1004))), at: now)
+            var evidence = RenewalEvidence(trigger: .requested, build: "0.3.15 (abc123)")
+            _ = evidence.note(.credentialsReady, at: now)
+            _ = evidence.note(.path(.network), at: now.addingTimeInterval(1))
+            _ = evidence.note(.signInNetwork, at: now.addingTimeInterval(2))
+            let repeated = evidence.note(.signInNetwork, at: now.addingTimeInterval(3))
+            #expect(!repeated)
+            try database.record(.renewalEvidence(intervention, evidence), at: now)
             try database.record(.renewalNeedsAction(intervention), at: now)
         }
         let later = now.addingTimeInterval(3 * 86400)
@@ -159,9 +193,47 @@ struct ActivityTests {
         #expect(page.count(.renewals) == 4)
         #expect(page.connectionCounts.completedRenewals == 2)
         #expect(page.entries.map(\.id) == [success, intervention, pending, earlierID])
-        #expect(page.entries.map(\.outcome) == [.renewed, .renewalNeedsAction, .unknown, .renewed])
-        #expect(page.entries.map(\.logout) == [.succeeded, .failed, .forced, version == 2 ? .succeeded : nil])
-        #expect(page.entries.map(\.completedAt) == [completedAt, nil, nil, nil])
+        #expect(page.entries.map(\.outcome) == [.renewed, .unknownAfterAction, .unknown, .renewed])
+        #expect(page.entries.map(\.logout) == [
+            LogoutResult(.succeeded, code: .http(302)), LogoutResult(.connectionFailed, code: .url(-1004)),
+            LogoutResult(.forced), version >= 2 ? LogoutResult(.succeeded) : nil
+        ])
+        #expect(page.entries.map(\.completedAt) == [completedAt, nil, nil, version == 3 ? now : nil])
+        #expect(page.entries.map(\.title) == [
+            "Scheduled session renewal", "Requested session renewal", "Scheduled session renewal", "Scheduled session renewal"
+        ])
+        let retained = try #require(page.entries[1].renewalEvidence)
+        #expect(retained.build == "0.3.15 (abc123)")
+        #expect(retained.milestones == [.credentialsReady: now])
+        #expect(retained.firstIssue?.issue == .path(.network))
+        #expect(retained.latestIssue?.issue == .signInNetwork)
+        #expect(retained.latestIssue?.time == now.addingTimeInterval(2))
         #expect(page.entries.first?.recoverySeconds == 12)
+    }
+
+    @Test func clearingSavedRenewalsReclaimsPagesAndLateObservationsStayRemoved() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("activity.sqlite3")
+        let database = try ActivityDatabase(path: file.path, now: now)
+        let pending = ActivityEntry(id: UUID(), startedAt: now, cause: nil, outcome: .waiting, recoverySeconds: nil)
+        try database.record(.add(pending), at: now)
+        for _ in 0..<200 {
+            let entry = ActivityEntry(id: UUID(), startedAt: now, cause: nil, outcome: .renewed, recoverySeconds: 20,
+                                      logout: LogoutResult(.succeeded, code: .http(200)),
+                                      renewalEvidence: RenewalEvidence(trigger: .requested, build: "0.3.15 (abc123)"))
+            try database.record(.add(entry), at: now)
+        }
+        let before = try #require(FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int)
+        try database.clear()
+        try database.record(.renewalEvidence(pending.id, RenewalEvidence(trigger: .requested, build: "0.3.15")), at: now)
+        try database.record(.logout(pending.id, LogoutResult(.succeeded, code: .http(200))), at: now)
+        try database.record(.finish(pending.id, .renewed, 1, completedAt: now), at: now)
+        let after = try #require(FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int)
+        let page = try database.page(since: now.addingTimeInterval(-1), through: now, filter: .renewals, index: 0)
+        #expect(page.entries.isEmpty)
+        #expect(after < before)
+        #expect(!FileManager.default.fileExists(atPath: file.path + "-wal"))
     }
 }

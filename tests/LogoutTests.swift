@@ -40,13 +40,14 @@ private final class LogoutHTTP: URLProtocol {
             LogoutHTTP.failure = error
             LogoutHTTP.redirect = nil
             LogoutHTTP.requests = 0
-            let outcome: LogoutOutcome = await withCheckedContinuation { continuation in
+            let result: LogoutResult = await withCheckedContinuation { continuation in
                 let config = URLSessionConfiguration.ephemeral
                 config.protocolClasses = [LogoutHTTP.self]
                 let logout = SessionLogout(anchors: [], completion: { continuation.resume(returning: $0) })
                 logout.start(cookie: "synthetic-cookie", configuration: config)
             }
-            #expect(outcome == expected)
+            let detail: LogoutResult.Code = error.map { .url($0.errorCode) } ?? .http(code)
+            #expect(result == LogoutResult(expected, code: detail))
             #expect(LogoutHTTP.requests == 1)
         }
     }
@@ -60,13 +61,13 @@ private final class LogoutHTTP: URLProtocol {
             LogoutHTTP.failure = nil
             LogoutHTTP.redirect = URL(string: target)!
             LogoutHTTP.requests = 0
-            let outcome: LogoutOutcome = await withCheckedContinuation { continuation in
+            let result: LogoutResult = await withCheckedContinuation { continuation in
                 let config = URLSessionConfiguration.ephemeral
                 config.protocolClasses = [LogoutHTTP.self]
                 let logout = SessionLogout(anchors: [], completion: { continuation.resume(returning: $0) })
                 logout.start(cookie: "synthetic-cookie", configuration: config)
             }
-            #expect(outcome == expected)
+            #expect(result == LogoutResult(expected, code: .http(302)))
             #expect(LogoutHTTP.requests == 1)
         }
     }

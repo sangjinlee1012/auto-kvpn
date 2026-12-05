@@ -36,6 +36,92 @@ enum LogoutOutcome: String {
     }
 }
 
+/// A fixed outcome and, when observed, an HTTP status or Foundation URL error code.
+struct LogoutResult: Equatable {
+    enum Code: Equatable, Codable {
+        case http(Int)
+        case url(Int)
+
+        var title: String {
+            switch self {
+            case .http(let code): return "HTTP \(code)"
+            case .url(let code): return "URL error \(code)"
+            }
+        }
+    }
+
+    let outcome: LogoutOutcome
+    let code: Code?
+
+    init(_ outcome: LogoutOutcome, code: Code? = nil) {
+        self.outcome = outcome
+        self.code = code
+    }
+
+    /// Older helpers return the same outcome without a code.
+    init?(helperStatus: [String: Any]) {
+        guard let outcome = (helperStatus["logout"] as? String).flatMap(LogoutOutcome.init(rawValue:)) else { return nil }
+        let http = helperStatus["logout_http_status"] as? Int
+        let url = helperStatus["logout_url_error"] as? Int
+        let code: Code?
+        switch (http, url) {
+        case (let http?, nil) where (100...599).contains(http): code = .http(http)
+        case (nil, let url?) where Int32(exactly: url) != nil: code = .url(url)
+        default: code = nil
+        }
+        self.init(outcome, code: code)
+    }
+
+    var helperFields: [String: Any] {
+        var fields: [String: Any] = ["logout": outcome.rawValue]
+        switch code {
+        case .http(let status): fields["logout_http_status"] = status
+        case .url(let error): fields["logout_url_error"] = error
+        case nil: break
+        }
+        return fields
+    }
+
+    var title: String {
+        guard let code else { return outcome.title }
+        return "\(outcome.title) (\(code.title))"
+    }
+}
+
+/// The helper's observed transport termination, independent of the subsequent HTTPS logout.
+struct TransportStop: Equatable, Codable {
+    enum Termination: String, Codable {
+        case exit
+        case signal
+    }
+
+    let seconds: TimeInterval
+    let graceSignalSent: Bool
+    let termination: Termination
+    let status: Int32
+
+    init(seconds: TimeInterval, graceSignalSent: Bool, termination: Termination, status: Int32) {
+        self.seconds = seconds
+        self.graceSignalSent = graceSignalSent
+        self.termination = termination
+        self.status = status
+    }
+
+    /// This diagnostic is optional on helper status, including responses from an older helper.
+    init?(helperStatus: [String: Any]) {
+        guard let stop = helperStatus["transport_stop"] as? [String: Any],
+              let seconds = stop["seconds"] as? Double, seconds.isFinite, seconds >= 0,
+              let graceSignalSent = stop["grace_signal_sent"] as? Bool,
+              let termination = (stop["termination"] as? String).flatMap(Termination.init(rawValue:)),
+              let status = (stop["status"] as? Int).flatMap(Int32.init(exactly:)) else { return nil }
+        self.init(seconds: seconds, graceSignalSent: graceSignalSent, termination: termination, status: status)
+    }
+
+    var helperFields: [String: Any] {
+        ["seconds": seconds, "grace_signal_sent": graceSignalSent, "termination": termination.rawValue, "status": Int(status)]
+    }
+}
+
 /// A missing or mismatched protocol is an incompatible installation, not a stopped tunnel.
 func isHelperStatus(_ value: [String: Any]) -> Bool {
     value["error"] == nil && value["protocol"] as? Int == helperProtocolVersion &&

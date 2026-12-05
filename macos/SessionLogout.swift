@@ -4,21 +4,21 @@ import Security
 
 final class SessionLogout: NSObject, URLSessionDataDelegate {
     static let endpoint = URL(string: "https://kvpn.kaist.ac.kr/dana-na/auth/logout.cgi")!
-    private let completion: (LogoutOutcome) -> Void
+    private let completion: (LogoutResult) -> Void
     private let anchors: [SecCertificate]
     private var session: URLSession?
     private var finished = false
 
-    init(anchors: [SecCertificate], completion: @escaping (LogoutOutcome) -> Void) {
+    init(anchors: [SecCertificate], completion: @escaping (LogoutResult) -> Void) {
         self.anchors = anchors
         self.completion = completion
     }
 
     /// Neither the destination nor trust roots can be supplied by a local client.
-    static func start(cookie: String, completion: @escaping (LogoutOutcome) -> Void) {
+    static func start(cookie: String, completion: @escaping (LogoutResult) -> Void) {
         guard validCookie(cookie),
               let pem = try? String(contentsOfFile: helperRoot + "/ca.pem", encoding: .utf8) else {
-            completion(.failed)
+            completion(LogoutResult(.failed))
             return
         }
         let anchors = pem.components(separatedBy: "-----BEGIN CERTIFICATE-----").dropFirst().compactMap { block -> SecCertificate? in
@@ -26,7 +26,7 @@ final class SessionLogout: NSObject, URLSessionDataDelegate {
                   let data = Data(base64Encoded: body, options: .ignoreUnknownCharacters) else { return nil }
             return SecCertificateCreateWithData(nil, data as CFData)
         }
-        guard !anchors.isEmpty else { completion(.failed); return }
+        guard !anchors.isEmpty else { completion(LogoutResult(.failed)); return }
         let logout = SessionLogout(anchors: anchors, completion: completion)
         logout.start(cookie: cookie)
     }
@@ -49,9 +49,12 @@ final class SessionLogout: NSObject, URLSessionDataDelegate {
     /// Header acceptance is sufficient. Do not download, retain or log gateway HTML.
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         completionHandler(.cancel)
-        finish((200..<300).contains(code) ? .succeeded : .rejected)
+        guard let code = (response as? HTTPURLResponse)?.statusCode else {
+            finish(.rejected)
+            return
+        }
+        finish((200..<300).contains(code) ? .succeeded : .rejected, code: .http(code))
     }
 
     /// Logout commonly redirects to sign-in. Never follow a redirect with the session cookie.
@@ -61,7 +64,7 @@ final class SessionLogout: NSObject, URLSessionDataDelegate {
         let target = request.url
         let sameOrigin = target?.scheme == "https" && target?.host == Self.endpoint.host
             && (target?.port ?? 443) == 443
-        finish(sameOrigin ? .succeeded : .rejected)
+        finish(sameOrigin ? .succeeded : .rejected, code: .http(response.statusCode))
     }
 
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
@@ -85,7 +88,8 @@ final class SessionLogout: NSObject, URLSessionDataDelegate {
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         let outcome: LogoutOutcome
-        switch (error as? URLError)?.code {
+        let code = (error as? URLError)?.code
+        switch code {
         case .timedOut: outcome = .timedOut
         case .cannotFindHost, .dnsLookupFailed: outcome = .dnsFailed
         case .notConnectedToInternet, .cannotConnectToHost, .networkConnectionLost,
@@ -94,14 +98,14 @@ final class SessionLogout: NSObject, URLSessionDataDelegate {
              .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid: outcome = .certificateRejected
         default: outcome = .failed
         }
-        finish(outcome)
+        finish(outcome, code: code.map { .url($0.rawValue) })
     }
 
-    private func finish(_ outcome: LogoutOutcome) {
+    private func finish(_ outcome: LogoutOutcome, code: LogoutResult.Code? = nil) {
         guard !finished else { return }
         finished = true
         session?.invalidateAndCancel()
         session = nil
-        completion(outcome)
+        completion(LogoutResult(outcome, code: code))
     }
 }

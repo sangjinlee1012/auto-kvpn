@@ -137,7 +137,8 @@ final class ActivityDatabase {
             if path != ":memory:" && chmod(path, 0o600) != 0 { throw Failure.database }
             sqlite3_busy_timeout(handle, 150)
             try run("PRAGMA secure_delete = ON")
-            let version = try query("PRAGMA user_version") { Int(sqlite3_column_int($0, 0)) }.first
+            guard let version = try pragmaNumber("user_version"), (0...4).contains(version) else { throw Failure.format }
+            if path != ":memory:" { try configureFileStorage(version: version) }
             switch version {
             case 0:
                 try transaction {
@@ -149,24 +150,32 @@ final class ActivityDatabase {
                             outcome TEXT NOT NULL,
                             seconds REAL,
                             logout TEXT,
-                            completed REAL
+                            completed REAL,
+                            renewal_evidence TEXT,
+                            logout_code TEXT
                         )
                         """)
                     try run("CREATE INDEX activity_started ON activity(started)")
-                    try run("PRAGMA user_version = 3")
+                    try run("PRAGMA user_version = 4")
                 }
-            case 1, 2:
+            case 1...3:
                 try transaction {
                     if version == 1 { try run("ALTER TABLE activity ADD COLUMN logout TEXT") }
-                    try run("ALTER TABLE activity ADD COLUMN completed REAL")
-                    try run("PRAGMA user_version = 3")
+                    if version < 3 { try run("ALTER TABLE activity ADD COLUMN completed REAL") }
+                    try run("ALTER TABLE activity ADD COLUMN renewal_evidence TEXT")
+                    try run("ALTER TABLE activity ADD COLUMN logout_code TEXT")
+                    try run("PRAGMA user_version = 4")
                 }
-            case 3: break
+            case 4: break
             default: throw Failure.format
             }
-            try run("UPDATE activity SET outcome = ? WHERE outcome = ?",
-                    [.text(ActivityOutcome.unknown.rawValue), .text(ActivityOutcome.waiting.rawValue)])
-            try prune(at: now)
+            try transaction {
+                try run("UPDATE activity SET outcome = ? WHERE outcome = ?",
+                        [.text(ActivityOutcome.unknown.rawValue), .text(ActivityOutcome.waiting.rawValue)])
+                try run("UPDATE activity SET outcome = ? WHERE outcome = ?",
+                        [.text(ActivityOutcome.unknownAfterAction.rawValue), .text(ActivityOutcome.renewalNeedsAction.rawValue)])
+                try prune(at: now)
+            }
         } catch {
             sqlite3_close(handle)
             handle = nil
@@ -176,16 +185,37 @@ final class ActivityDatabase {
 
     deinit { sqlite3_close(handle) }
 
+    /// A single writer needs no persistent WAL. Reclaim free pages when pruning or clearing.
+    private func configureFileStorage(version: Int) throws {
+        let journal = try query("PRAGMA journal_mode = DELETE") { string($0, at: 0) }.first ?? nil
+        guard journal == "delete" else { throw Failure.database }
+        let priorMode = try pragmaNumber("auto_vacuum")
+        guard priorMode != 1 else { return }
+        try run("PRAGMA auto_vacuum = FULL")
+        // Existing tables require one SQLite rebuild outside the schema migration transaction.
+        // If interrupted after the rebuild, the previous schema and rows remain readable.
+        if priorMode == 0 && version > 0 { try run("VACUUM") }
+        guard try pragmaNumber("auto_vacuum") == 1 else { throw Failure.database }
+    }
+
+    private func pragmaNumber(_ name: String) throws -> Int? {
+        try query("PRAGMA \(name)") { Int(sqlite3_column_int($0, 0)) }.first
+    }
+
     func record(_ change: ActivityChange, at now: Date) throws {
         try transaction {
             switch change {
             case .add(let entry):
-                try run("INSERT INTO activity (id, started, cause, outcome, seconds, logout, completed) VALUES (?, ?, ?, ?, ?, ?, ?)", [
+                try run("""
+                    INSERT INTO activity (id, started, cause, outcome, seconds, logout, completed, renewal_evidence, logout_code)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, [
                     .text(entry.id.uuidString), .number(entry.startedAt.timeIntervalSince1970),
                     entry.cause.map { .text($0.rawValue) } ?? .null, .text(entry.outcome.rawValue),
                     entry.recoverySeconds.map(Value.number) ?? .null,
-                    entry.logout.map { .text($0.rawValue) } ?? .null,
-                    entry.completedAt.map { .number($0.timeIntervalSince1970) } ?? .null
+                    entry.logout.map { .text($0.outcome.rawValue) } ?? .null,
+                    entry.completedAt.map { .number($0.timeIntervalSince1970) } ?? .null,
+                    try encoded(entry.renewalEvidence), try encoded(entry.logout?.code)
                 ])
             case .finish(let id, let outcome, let seconds, let completedAt):
                 // An entry removed by retention or Clear Activity stays removed.
@@ -194,12 +224,15 @@ final class ActivityDatabase {
                          completedAt.map { .number($0.timeIntervalSince1970) } ?? .null, .text(id.uuidString),
                          .text(ActivityOutcome.waiting.rawValue), .text(ActivityOutcome.renewalNeedsAction.rawValue)])
             case .logout(let id, let result):
-                try run("UPDATE activity SET logout = ? WHERE id = ? AND cause IS NULL",
-                        [.text(result.rawValue), .text(id.uuidString)])
+                try run("UPDATE activity SET logout = ?, logout_code = ? WHERE id = ? AND cause IS NULL",
+                        [.text(result.outcome.rawValue), try encoded(result.code), .text(id.uuidString)])
             case .renewalNeedsAction(let id):
                 try run("UPDATE activity SET outcome = ? WHERE id = ? AND cause IS NULL AND outcome = ?",
                         [.text(ActivityOutcome.renewalNeedsAction.rawValue), .text(id.uuidString),
                          .text(ActivityOutcome.waiting.rawValue)])
+            case .renewalEvidence(let id, let evidence):
+                try run("UPDATE activity SET renewal_evidence = ? WHERE id = ? AND cause IS NULL",
+                        [try encoded(evidence), .text(id.uuidString)])
             }
             try prune(at: now)
         }
@@ -242,7 +275,7 @@ final class ActivityDatabase {
     private func entries(from start: Date, through end: Date, filter: ActivityFilter, limit: Int, offset: Int,
                          timestamp: String) throws -> [ActivityEntry] {
         try query("""
-            SELECT id, started, cause, outcome, seconds, logout, completed FROM activity
+            SELECT id, started, cause, outcome, seconds, logout, completed, renewal_evidence, logout_code FROM activity
              WHERE \(timestamp) > ? AND \(timestamp) <= ?\(filter.condition)
              ORDER BY \(timestamp) DESC, rowid DESC LIMIT ? OFFSET ?
             """, [.number(start.timeIntervalSince1970), .number(end.timeIntervalSince1970),
@@ -253,20 +286,25 @@ final class ActivityDatabase {
             let cause = string(statement, at: 2)
             let activityCause = cause.flatMap(ActivityCause.init(rawValue:))
             guard cause == nil || activityCause != nil else { throw Failure.format }
+            let logout = try string(statement, at: 5).flatMap(LogoutOutcome.init(rawValue:)).map {
+                LogoutResult($0, code: try decoded(LogoutResult.Code.self, statement, at: 8))
+            }
             return ActivityEntry(id: id, startedAt: started, cause: activityCause, outcome: outcome,
-                                 recoverySeconds: number(statement, at: 4),
-                                 logout: string(statement, at: 5).flatMap(LogoutOutcome.init(rawValue:)),
-                                 completedAt: date(statement, at: 6))
+                                 recoverySeconds: number(statement, at: 4), logout: logout,
+                                 completedAt: date(statement, at: 6),
+                                 renewalEvidence: try decoded(RenewalEvidence.self, statement, at: 7))
         }
     }
 
     private func prune(at now: Date) throws {
-        try run("DELETE FROM activity WHERE \(Self.eventTime) < ?", [.number(now.timeIntervalSince1970 - Self.retention)])
+        try run("DELETE FROM activity WHERE \(Self.eventTime) <= ?", [.number(now.timeIntervalSince1970 - Self.retention)])
+        // Keep unresolved events inside the age window until outcomes can update the same rows.
         try run("""
             DELETE FROM activity WHERE rowid IN (
-                SELECT rowid FROM activity ORDER BY \(Self.eventTime) DESC, rowid DESC LIMIT -1 OFFSET ?
+                SELECT rowid FROM activity ORDER BY outcome IN (?, ?) DESC, \(Self.eventTime) DESC, rowid DESC
+                LIMIT -1 OFFSET ?
             )
-            """, [.integer(Self.limit)])
+            """, [.text(ActivityOutcome.waiting.rawValue), .text(ActivityOutcome.renewalNeedsAction.rawValue), .integer(Self.limit)])
     }
 
     private func transaction(_ write: () throws -> Void) throws {
@@ -316,6 +354,16 @@ final class ActivityDatabase {
 
     private func string(_ statement: OpaquePointer, at column: Int32) -> String? {
         sqlite3_column_text(statement, column).map { String(cString: $0) }
+    }
+
+    private func encoded<Item: Encodable>(_ item: Item?) throws -> Value {
+        guard let item else { return .null }
+        return .text(String(decoding: try JSONEncoder().encode(item), as: UTF8.self))
+    }
+
+    private func decoded<Item: Decodable>(_ type: Item.Type, _ statement: OpaquePointer, at column: Int32) throws -> Item? {
+        guard let value = string(statement, at: column) else { return nil }
+        return try JSONDecoder().decode(type, from: Data(value.utf8))
     }
 
     private func number(_ statement: OpaquePointer, at column: Int32) -> Double? {

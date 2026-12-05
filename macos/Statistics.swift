@@ -160,7 +160,8 @@ struct Statistics {
     private(set) var connectedSince: Date?
     let monitoringSince: Date
     private(set) var firstConnectedAt: Date?
-    private(set) var renewals = 0
+    private(set) var scheduledRenewals = 0
+    private(set) var requestedRenewals = 0
     private(set) var lastRenewalAt: Date?
     private var recoveryHistory: [RecoveryEvent] = []
     private var renewalHistory: [Date] = []
@@ -185,9 +186,12 @@ struct Statistics {
 
     init(startedAt: Date = Date()) { monitoringSince = startedAt }
 
-    /// The controller calls this once when the new tunnel for a scheduled renewal answers.
-    mutating func recordRenewal(at time: Date) {
-        renewals += 1
+    /// Count a renewal once the replacement tunnel answers, regardless of who requested it.
+    mutating func recordRenewal(trigger: RenewalTrigger, at time: Date) {
+        switch trigger {
+        case .scheduled: scheduledRenewals += 1
+        case .requested: requestedRenewals += 1
+        }
         renewalHistory.append(time)
         renewalHistory.removeAll { $0 <= time.addingTimeInterval(-Self.retention) }
         if renewalHistory.count > Self.stateLimit { renewalHistory.removeFirst(renewalHistory.count - Self.stateLimit) }
@@ -279,7 +283,7 @@ struct Statistics {
     }
 
     /// Called on every controller state change. A tunnel that comes back after being lost counts as one
-    /// interruption, including reconnection after wake. A scheduled renewal without a problem
+    /// interruption, including reconnection after wake. A renewal without a problem
     /// remains visible on the timeline without counting as an interruption or recovery.
     mutating func update(connected: Bool, requested: Bool, awake: Bool, needsAttention: Bool = false,
                          recordsRecovery: Bool = true, at time: Date) {

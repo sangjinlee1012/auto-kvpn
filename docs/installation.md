@@ -20,12 +20,11 @@ xcode-select --install
 brew install python openconnect pandoc
 ```
 
-If Command Line Tools are already installed, macOS says so. Then clone this repository and use the named installation candidate:
+If Command Line Tools are already installed, macOS says so. Then clone this repository to build the current candidate on its default branch, `main`:
 
 ```sh
 git clone https://github.com/sangjinlee1012/auto-kvpn.git
 cd auto-kvpn
-git switch --detach v0.3.14
 ./scripts/test.sh
 ./scripts/install.sh
 ```
@@ -46,16 +45,17 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ## Upgrade
 
-Read the candidate's release notes first. In your existing clone, fetch and select the new tag. For 0.3.14:
+Read the [changelog](../CHANGELOG.md) first. In your existing clone, check for local edits before moving to the current candidate on `main`:
 
 ```sh
-git fetch origin --tags
-git switch --detach v0.3.14
+git status --short
+git switch main
+git pull --ff-only
 ./scripts/test.sh
 ./scripts/install.sh
 ```
 
-If Git reports local modifications, preserve or commit them before switching. Do not discard them to make installation proceed. A developer can also install a reviewed `main` checkout. About Auto KVPN identifies its commit and whether the build included local changes.
+If Git reports local modifications, preserve or commit them before switching. A fast-forward-only pull stops if your branch has diverged. Review the branch before building. **About Auto KVPN** identifies the installed commit and whether the build included local changes.
 
 The installer builds before stopping the installed app. Installing restarts the VPN transport, so SSH sessions, transfers and downloads may be interrupted. Choose a suitable time. The account, Keychain password and saved Connect/Disconnect choice are preserved. Version 0.3.4 removes the earlier hourly sign-in quota. It reads the existing account and intent, then saves settings format 2. Older releases cannot read that format. Keep a backup before downgrading. The status panel shows what happens next. If the VPN was requested, follow the sign-in progress there. If it was off, choose **Connect** when ready. KAIST may still report a session left by a failed logout. Choose **Replace Other Session** if that session can be disconnected.
 
@@ -75,7 +75,7 @@ A failure while replacing the system payload restores the previous app, helper a
 
 If recovery fails, the installer reports the retained staging directory under `/Library/PrivilegedHelperTools/auto-kvpn-install.*`. Do not delete it until recovery is complete. Rerunning the installer is the normal recovery path. If the system payload installed successfully but the login item could not start, fix the reported error and rerun installation. Power loss or a forced process kill cannot run the rollback handler. Those cases may require reinstalling from the checkout or recovering the retained files with administrator assistance.
 
-There is no one-click downgrade. Check the selected tag's settings format and platform requirements and keep a preferences backup. Versions from 0.3.1 onward refuse to overwrite unreadable or newer preferences. The 0.3.10 Activity upgrade preserves earlier entries. Builds from 0.3.6 through 0.3.9 leave the upgraded database intact. Reinstall 0.3.10 or later to display or update that history.
+There is no one-click downgrade. Check the selected tag's settings format and platform requirements and keep a preferences backup. Versions from 0.3.1 onward refuse to overwrite unreadable or newer preferences. The 0.3.15 Activity upgrade preserves earlier entries and adds renewal details. Older builds leave the upgraded database intact. Reinstall 0.3.15 or later to display or update that history.
 
 ## Uninstall
 

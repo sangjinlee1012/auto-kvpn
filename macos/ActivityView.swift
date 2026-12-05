@@ -162,18 +162,51 @@ struct ActivityView: View {
         let start = ReadingFormat.time(event.startedAt, relativeTo: now, seconds: true)
         let detail = event.completedAt == nil ? event.result : "\(event.result) · Started \(start)"
         return VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(event.title).fontWeight(.medium)
-                Spacer(minLength: 8)
-                Text(ReadingFormat.time(timestamp, relativeTo: now, seconds: true, includeDate: true))
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(event.title).fontWeight(.medium)
+                    Spacer(minLength: 8)
+                    Text(ReadingFormat.time(timestamp, relativeTo: now, seconds: true, includeDate: true))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+                Text(detail).font(.caption).foregroundStyle(.secondary)
             }
-            Text(detail).font(.caption).foregroundStyle(.secondary)
+            .accessibilityElement(children: .combine)
+            if let evidence = event.renewalEvidence {
+                DisclosureGroup("Renewal Details") {
+                    renewalDetails(evidence, relativeTo: now)
+                }.font(.caption)
+            }
         }
         .font(.callout)
         .padding(.vertical, 6)
-        .accessibilityElement(children: .combine)
         .overlay(alignment: .bottom) { Divider() }
+    }
+
+    private func renewalDetails(_ evidence: RenewalEvidence, relativeTo now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Auto KVPN \(evidence.build)")
+            ForEach(RenewalMilestone.allCases, id: \.self) { milestone in
+                if let time = evidence.milestones[milestone] {
+                    Text("\(milestone.title) · \(ReadingFormat.time(time, relativeTo: now, seconds: true))")
+                }
+            }
+            if let stop = evidence.transportStop {
+                let termination = stop.termination == .signal ? "signal \(stop.status)" : "exit status \(stop.status)"
+                let grace = stop.graceSignalSent ? " · SIGKILL sent after grace period" : ""
+                Text("Transport stopped in \(ReadingFormat.duration(stop.seconds)) · \(termination)\(grace)")
+            }
+            if let first = evidence.firstIssue {
+                Text("First issue · \(first.issue.title) · \(ReadingFormat.time(first.time, relativeTo: now, seconds: true))")
+                if let latest = evidence.latestIssue, latest != first {
+                    Text("Later issue · \(latest.issue.title) · \(ReadingFormat.time(latest.time, relativeTo: now, seconds: true))")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(.secondary)
+        .textSelection(.enabled)
+        .padding(.vertical, 4)
     }
 
     private var diagnostics: some View {

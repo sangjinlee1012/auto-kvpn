@@ -10,6 +10,7 @@ enum StatusCommand: Equatable {
     case retry
     case connect
     case disconnect
+    case renewSession(RenewalContext)
     case settings
     case activity
     case recentProblems
@@ -78,12 +79,14 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     private let prepare: () -> Void
     private let perform: (StatusCommand) -> Void
     private let staleAction: () -> Void
+    private let confirmRenewal: (NSAlert) -> Bool
     private let closed: () -> Void
     private let preferences: DisplayPreferences
     private let model: StatusPopoverModel
     private var availableHeight = StatusPopoverModel.actionHeight
     private var timer: Timer?
     private var preferenceChange: AnyCancellable?
+    private var confirmingRenewal = false
     private(set) var isOpen = false
 
     var snapshot: StatusSnapshot { model.snapshot }
@@ -91,12 +94,17 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
 
     init(preferences: DisplayPreferences, readSnapshot: @escaping () -> StatusSnapshot,
          perform: @escaping (StatusCommand) -> Void, staleAction: @escaping () -> Void,
+         confirmRenewal: @escaping (NSAlert) -> Bool = { alert in
+             NSApp.activate(ignoringOtherApps: true)
+             return alert.runModal() == .alertSecondButtonReturn
+         },
          prepare: @escaping () -> Void = {}, closed: @escaping () -> Void = {}) {
         self.preferences = preferences
         self.readSnapshot = readSnapshot
         self.prepare = prepare
         self.perform = perform
         self.staleAction = staleAction
+        self.confirmRenewal = confirmRenewal
         self.closed = closed
         model = StatusPopoverModel(readSnapshot())
         super.init()
@@ -186,6 +194,8 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
                 && (fix != .enterCode || sameCodePrompt)
         case .enterCode: allowed = sameContext && sameCodePrompt
         case .retry: allowed = sameContext && current.retryAvailable
+        case .renewSession(let context):
+            allowed = shown.renewalContext == context && current.renewalContext == context
         case .setupAction(let step):
             allowed = sameContext && shown.setup?.action(for: step) != nil
                 && shown.setup?.action(for: step) == current.setup?.action(for: step)
@@ -193,6 +203,19 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         }
         guard allowed else { update(); staleAction(); return }
         switch command {
+        case .renewSession(let context):
+            guard confirmingRenewal == false else { return }
+            confirmingRenewal = true
+            defer { confirmingRenewal = false }
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Renew KVPN Session?"
+            alert.informativeText = "Starts a new session now. SSH connections and transfers through KVPN may be interrupted. "
+                + "KAIST may request a new verification code."
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Renew Session")
+            guard confirmRenewal(alert) else { return }
+            guard readSnapshot().renewalContext == context else { update(); staleAction(); return }
         case .settings, .enterCode, .help, .about, .quit, .activity: popover.performClose(nil)
         case .setupAction(let step) where step != .alerts: popover.performClose(nil)
         case .fix(let fix) where fix != .replaceSession && fix != .restartReplacement: popover.performClose(nil)

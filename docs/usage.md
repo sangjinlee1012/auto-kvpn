@@ -51,7 +51,7 @@ Click the shield to open the live status panel. Its default colors are green for
 
 The action for a connection problem appears beside its explanation. The panel gives instructions extra room when the screen allows it. Click anywhere on the **Performance** or **Connection Details** heading to expand it. These sections keep their expansion state through updates. Opening the panel returns to the top. **Help**, **Settings** and the **More actions** menu stay at the bottom.
 
-When connected, **Disconnect** appears beside the status. The lines below show when the session renews, the time remaining, what traffic uses KVPN, and the SMS and notification settings. **Connection Details** shows the current connection duration. **Activity…** beside History opens saved connection activity. **More actions → About Auto KVPN** identifies the installed version and source commit.
+When connected, **Disconnect** appears beside the status. The lines below show when the session renews, the time remaining, what traffic uses KVPN, and the SMS and notification settings. Choose **Renew Session…** beside the renewal time to start a fresh session early. The confirmation explains the interruption before you choose **Cancel** or **Renew Session**. **Connection Details** shows the current connection duration. **Activity…** beside History opens saved connection activity. **More actions → About Auto KVPN** identifies the installed version and source commit.
 
 ### Connection history
 
@@ -66,10 +66,10 @@ Choose **15 min**, **1 h**, **6 h** or **24 h**. The timeline, recovery counts, 
 | Blank span | No observation is available. It is not counted as healthy time. |
 | Recovered automatically | The app restored a lost connection without requiring action or a manual retry. |
 | Recovered after action | The connection returned after the app required action or received a manual retry or code. |
-| Completed renewals | A scheduled replacement finished and the new tunnel answered. |
+| Completed renewals | A scheduled or requested replacement finished and the new tunnel answered. |
 | Last recovery | Duration of the most recent completed recovery in the selected period, excluding known sleep. |
 
-All three counts use the time the connection returned or the renewal completed. A scheduled renewal that runs without a problem counts as a renewal. If it hits a problem, History and saved Activity also record its recovery when the connection returns. Credential repair for the same account stays part of the same recovery. A renewal that needed action counts once under **Recovered after action** and once under **Completed renewals**, with no automatic recovery. Explicit Disconnect followed by Connect starts a new request. First connection and last renewal in **Connection Details** always include the local date. Elsewhere, times include the date when they refer to a different local day and the year when it differs from the current year. A selected point includes seconds even across midnight.
+All three counts use the time the connection returned or the renewal completed. A renewal that runs without a problem counts only under **Completed renewals**. If it hits a problem, History and saved Activity also record its recovery when the connection returns. Credential repair for the same account stays part of the same recovery. A renewal that needed action counts once under **Recovered after action** and once under **Completed renewals**. Explicit Disconnect followed by Connect starts a new request. First connection and last renewal in **Connection Details** always include the local date. Elsewhere, times include the date when they refer to a different local day and the year when it differs from the current year. A selected point includes seconds even across midnight.
 
 Before teardown, a renewal may need Keychain access while the current tunnel still works. That warning stays in the renewal record. The retained tunnel is still checked, and an independent network recovery is counted separately.
 
@@ -81,9 +81,11 @@ Choose **Recent Problems** beside History for up to three problem entries. Choos
 
 A problem records the first observed cause. Retries for the same problem update one entry when the connection returns or the request ends. Recovery durations exclude known sleep. A failed first connection is a problem even if it never recovers.
 
-Choose **Renewals** to see scheduled attempts, including failed and interrupted attempts. The row shows its start, the logout request result, whether action was needed and the elapsed time if the replacement tunnel reached KAIST. The **Completed renewals** count includes verified replacements. An app restart leaves a pending outcome marked **Outcome unknown** if the result was never observed. Activity reports observations from this Mac, and a successful KAIST check does not measure individual service availability.
+Choose **Renewals** to see scheduled and requested attempts, including interrupted attempts. The row shows the logout result, whether action was needed and the elapsed time if the replacement tunnel reached KAIST. Open **Renewal Details** for the originating app build, first observed times for credential preflight, the previous session stopping, sign-in, the SMS request and tunnel setup, and the first and latest distinct issues.
 
-Activity keeps the latest 30 days and up to 1,000 entries on this Mac. Whichever limit is reached first removes the oldest entries. The oldest saved date is displayed beneath the list. Entries contain timestamps, event categories, fixed outcomes and durations. They store no account IDs, network names, IP addresses, cookies, passwords, codes or probe samples. **Clear Activity…** removes the saved entries without changing the connection or account. Cleared entries stay removed when their outcome arrives.
+When captured, the transport stop includes its duration, process exit status or signal, and whether the helper sent SIGKILL after its grace period. The later HTTPS logout result can include an HTTP status or a URL error number. A failed credential read can include its Keychain error number. Earlier entries keep the observations available when they were saved. A restart marks an unfinished attempt **Outcome unknown** and preserves any observed need for action. A successful KAIST check verifies the replacement tunnel through DNS.
+
+Activity keeps up to 30 days and 1,000 entries on this Mac. At the entry limit, it keeps unresolved entries before retaining the newest completed entries. The oldest saved date is displayed beneath the list. Entries contain timestamps, event categories, fixed outcomes and durations. They store no account IDs, network names, IP addresses, cookies, passwords, SMS codes or probe samples. **Clear Activity…** removes the saved entries without changing the connection or account. Cleared entries stay removed when their outcome arrives.
 
 **Recent Diagnostic Messages** shows up to 200 messages from the current app run. It is the same diagnostic stream reported by `auto-kvpn activity`. Review those messages before sharing them.
 
@@ -114,7 +116,9 @@ Display units scale automatically: byte totals use bytes, KB, MB or GB as approp
 
 ## Sleep, moving and renewal
 
-The app does not keep the Mac awake. On wake or a network change, it rebuilds the transport using the existing session when possible. Scheduled renewal normally starts one minute before estimated expiry, with a shorter lead time for unusually short sessions. Before closing a working tunnel, the app verifies that credentials are available without a prompt. It then closes its transport, removes its routes and sends a separate logout request for that session before signing in again. Logout has a 15-second timeout. A failed logout is recorded and may still lead to a session-confirmation prompt. The app never silently replaces an unrelated session. A missed renewal runs after wake when the network is available. Renewal may briefly interrupt SSH or transfers. It requires a working network and a fresh verification code when KAIST asks for one.
+The app does not keep the Mac awake. On wake or a network change, it rebuilds the transport using the existing session when possible. Scheduled renewal normally starts one minute before estimated expiry, with a shorter lead time for unusually short sessions. A missed renewal runs after wake when the network is available. **Renew Session…** uses the same procedure and schedules the next renewal from the new session's estimated expiry.
+
+Before closing a working tunnel, the app verifies that credentials are available without a prompt. If access needs attention, it keeps the current tunnel open while you resolve it. When credentials are ready, the app closes its transport, removes its routes and sends a separate logout request before signing in again. Logout has a 15-second timeout. A failed logout is recorded and may still lead to a session-confirmation prompt. Replacing another session requires separate consent. Renewal can interrupt SSH or transfers and can require a fresh verification code.
 
 Automatic retries wait 2, 5, 10, 20 and then at most 30 seconds. No-network waiting uses macOS events and a slower fallback check where the path check detected the outage. Wrong credentials, conflicting sessions and unexpected sign-in pages pause automatic authentication until corrected.
 
@@ -151,7 +155,7 @@ While connecting or connected, repeated Connect requests keep the same attempt o
 | `tunnel` | When connected: interface, address, split/full routing, `connected_at`, `session_started_at` and `renews_at` timestamps when available. |
 | `statistics` | Today's recovered interruptions and longest observed gap in seconds, latest delays in milliseconds, and available tunnel byte counts. |
 | `statistics.monitoring_since` | Start of this app's observations. Recovery and renewal totals are since this time. |
-| `statistics.automatic_recoveries`, `recoveries_needing_attention`, `expiry_renewals` | App-lifetime totals. `expiry_renewals` counts verified scheduled renewals, including renewals that finish before the old session would have expired. The menu filters events to its selected period. |
+| `statistics.automatic_recoveries`, `recoveries_needing_attention`, `expiry_renewals`, `requested_renewals` | App-lifetime totals. `expiry_renewals` counts verified scheduled renewals. `requested_renewals` counts verified renewals started with **Renew Session…**. The status panel sums both kinds for its selected period. |
 | `statistics.first_connected_at`, `last_renewal_at`, `last_recovery` | Available observed milestones. Last recovery includes `completed_at`, `seconds` and `needed_attention`. |
 | `statistics.vpn_check`, `network_check` | `checked_at` when available, `fresh`, `interpretation`, last-hour sample/answer counts and `median_ms_last_hour` when available. Independent of the menu's selected period. |
 
@@ -167,7 +171,7 @@ These operations never return passwords, cookies or SMS codes. They do not grant
 - **Helper unavailable:** use **Repair Installation…**. A protocol mismatch requires the [upgrade procedure](installation.md#upgrade) so both components match.
 - **Removal or update failed:** follow [installation recovery](installation.md#failed-upgrades-and-downgrades). Keep any reported backup until recovery is complete.
 
-When reporting a problem, include the app/helper/runtime versions, macOS version, network type, expected result, observed state and reproducible steps. Recent Diagnostic Messages and status may include network names, addresses or account-related details. Review and redact them before sharing. Do not share passwords, SMS codes, cookies, raw sign-in responses or Messages files.
+When reporting a problem, include the app/helper/runtime versions, macOS version, network type, expected result, observed state and reproducible steps. For a renewal problem, include the saved outcome and **Renewal Details**. Recent Diagnostic Messages and status may include network names, addresses or account-related details. Review and redact them before sharing. Do not share passwords, SMS codes, cookies, raw sign-in responses or Messages files.
 
 ## Limits
 
@@ -179,4 +183,4 @@ When reporting a problem, include the app/helper/runtime versions, macOS version
 - The app starts after login. It cannot renew while the Mac is asleep or logged out, without internet, or when authentication requires user action.
 - Automatic SMS depends on iPhone forwarding, macOS permissions and recognizing the sender. KAIST can change its sign-in pages and break this unofficial client.
 - The copied OpenConnect `nc` protocol is experimental. The transport uses deprecated macOS `sandbox-exec`. Future OS compatibility is not guaranteed.
-- Version 0.3.14 is an installation candidate. Live unattended renewal and physical network transitions require installed checks.
+- Version 0.3.15 is an installation candidate. Live requested renewal, unattended renewal and physical network transitions require installed checks.

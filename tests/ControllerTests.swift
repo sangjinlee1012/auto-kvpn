@@ -107,6 +107,100 @@ final class ControllerFixture {
 }
 
 struct ControllerTests {
+    @Test func requestedRenewalVerifiesOneReplacementAndInvalidatesTheOldConfirmation() throws {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        fixture.deliverSession()
+        fixture.advance(2)
+        let consent = try #require(fixture.controller.renewalContext)
+        let requestedAt = fixture.now
+        fixture.delayedLogout = true
+        fixture.controller.renewSession(consent)
+        fixture.controller.renewSession(consent)
+        #expect(fixture.operations.filter { $0 == "stop" }.count == 1)
+        #expect(fixture.controller.renewalContext == nil)
+        #expect(fixture.authentication.starts == 1)
+
+        fixture.helper["running"] = false
+        let transport = TransportStop(seconds: 8.25, graceSignalSent: true, termination: .signal, status: 9)
+        fixture.helper["transport_stop"] = transport.helperFields
+        fixture.controller.refresh()
+        #expect(fixture.authentication.starts == 1)
+        #expect(fixture.activityChanges.contains {
+            if case .renewalEvidence(_, let evidence) = $0 { return evidence.transportStop == transport }
+            return false
+        })
+        fixture.helper["phase"] = "stopped"
+        fixture.helper["logout"] = "succeeded"
+        fixture.helper["logout_http_status"] = 302
+        fixture.advance(2)
+        #expect(fixture.authentication.starts == 2)
+        fixture.now.addTimeInterval(2)
+        fixture.authentication.event?(["event": "sms-requested"])
+        fixture.deferredProbes = true
+        fixture.deliverSession()
+        fixture.advance(2)
+        #expect(fixture.controller.statistics.requestedRenewals == 0)
+        #expect(fixture.controller.renewalContext == nil)
+        try #require(fixture.probeReplies.first)(12)
+        #expect(fixture.controller.connection == .connected)
+        #expect(fixture.controller.renewalContext != consent)
+        fixture.controller.renewSession(consent)
+        #expect(fixture.operations.filter { $0 == "stop" }.count == 1)
+        #expect(fixture.controller.statistics.interruptionsToday == 0)
+        #expect(fixture.controller.statistics.renewalCount(in: .hour, at: fixture.now) == 1)
+        let statistics = try #require(fixture.controller.status()["statistics"] as? [String: Any])
+        #expect(statistics["expiry_renewals"] as? Int == 0)
+        #expect(statistics["requested_renewals"] as? Int == 1)
+
+        let database = try ActivityDatabase(path: ":memory:", now: fixture.now)
+        for change in fixture.activityChanges { try database.record(change, at: fixture.now) }
+        let page = try database.page(since: requestedAt.addingTimeInterval(-1), through: fixture.now, filter: .renewals, index: 0)
+        #expect(page.connectionCounts == ConnectionCounts(automaticRecoveries: 0, recoveriesAfterAction: 0, completedRenewals: 1))
+        let entry = try #require(page.entries.first)
+        #expect(page.entries.count == 1)
+        #expect(entry.outcome == .renewed)
+        #expect(entry.logout == LogoutResult(.succeeded, code: .http(302)))
+        #expect(entry.completedAt == fixture.now)
+        #expect(entry.renewalEvidence?.trigger == .requested)
+        #expect(entry.renewalEvidence?.transportStop == transport)
+        #expect(entry.renewalEvidence?.milestones == [
+            .credentialsReady: requestedAt,
+            .previousSessionStopped: requestedAt.addingTimeInterval(2),
+            .signInStarted: requestedAt.addingTimeInterval(2),
+            .smsRequested: requestedAt.addingTimeInterval(4),
+            .sessionAccepted: requestedAt.addingTimeInterval(4),
+            .tunnelConfigured: requestedAt.addingTimeInterval(6)
+        ])
+    }
+
+    @Test func requestedRenewalKeepsTheVerifiedTunnelWhenPreflightFails() throws {
+        let fixture = ControllerFixture()
+        fixture.initial.desired = true
+        fixture.helper = ["protocol": 1, "running": true, "phase": "connected", "session_available": true,
+                          "dns": ["192.0.2.53"], "interface": "utun7", "started_at": 10_000.0,
+                          "session_started_at": 10_000.0, "expires_at": 46_000.0]
+        fixture.passwordError = CredentialAccessError.passwordUnavailable(-25308)
+        fixture.controller.refresh()
+        let consent = try #require(fixture.controller.renewalContext)
+        fixture.controller.renewSession(consent)
+        fixture.controller.renewSession(consent)
+        #expect(fixture.passwordReads == 1)
+        #expect(!fixture.operations.contains("stop"))
+        #expect(fixture.authentication.starts == 0)
+        #expect(fixture.controller.connection == .actionRequired)
+        #expect(fixture.controller.statistics.interruptionsToday == 0)
+
+        let database = try ActivityDatabase(path: ":memory:", now: fixture.now)
+        for change in fixture.activityChanges { try database.record(change, at: fixture.now) }
+        let page = try database.page(since: fixture.now.addingTimeInterval(-1), through: fixture.now, filter: .renewals, index: 0)
+        let entry = try #require(page.entries.first)
+        #expect(page.entries.count == 1)
+        #expect(entry.outcome == .renewalNeedsAction)
+        #expect(entry.renewalEvidence?.milestones.isEmpty == true)
+        #expect(entry.renewalEvidence?.firstIssue?.issue == .credentialsUnavailable(keychainStatus: -25308))
+    }
+
     @Test func renewalLogsOutADetachedSessionWithoutRebuildingItsTransport() {
         let fixture = ControllerFixture()
         fixture.initial.desired = true
@@ -157,7 +251,7 @@ struct ControllerTests {
         let stats = fixture.controller.statistics
         #expect(stats.automaticRecoveries == 0)
         #expect(stats.recoveriesNeedingAttention == 1)
-        #expect(stats.renewals == 1)
+        #expect(stats.scheduledRenewals == 1)
         #expect(stats.recoveries(in: .hour, at: fixture.now).filter(\.neededAttention).count == 1)
         #expect(stats.renewalCount(in: .hour, at: fixture.now) == 1)
         #expect(fixture.activityChanges.contains {
@@ -194,7 +288,7 @@ struct ControllerTests {
         fixture.advance(2)
         fixture.deliverSession()
         fixture.advance(2)
-        #expect(fixture.controller.statistics.renewals == 1)
+        #expect(fixture.controller.statistics.scheduledRenewals == 1)
         #expect(fixture.controller.statistics.recoveriesNeedingAttention == 1)
         #expect(fixture.controller.statistics.automaticRecoveries == 0)
     }
@@ -245,7 +339,7 @@ struct ControllerTests {
         let final = try database.page(since: fixture.now.addingTimeInterval(-3600), through: fixture.now, filter: .all, index: 0)
         #expect(fixture.controller.statistics.automaticRecoveries == 1)
         #expect(fixture.controller.statistics.recoveriesNeedingAttention == 1)
-        #expect(fixture.controller.statistics.renewals == 1)
+        #expect(fixture.controller.statistics.scheduledRenewals == 1)
         #expect(final.connectionCounts == ConnectionCounts(automaticRecoveries: 1, recoveriesAfterAction: 1, completedRenewals: 1))
     }
 
@@ -397,6 +491,7 @@ struct ControllerTests {
         #expect(entry.startedAt == scheduled)
         #expect(entry.outcome == .waiting)
         #expect(entry.cause == nil)
+        #expect(entry.renewalEvidence?.trigger == .scheduled)
         fixture.helper["running"] = false
         fixture.advance(2)
         #expect(fixture.authentication.starts == 1)
@@ -404,22 +499,23 @@ struct ControllerTests {
         fixture.helper["logout"] = "succeeded"
         fixture.advance(2)
         #expect(fixture.authentication.starts == 2)
-        guard case .logout(let logoutID, .succeeded) = try #require(fixture.activityChanges.last) else {
-            Issue.record("Expected the logout result")
-            return
-        }
-        #expect(logoutID == entry.id)
+        #expect(fixture.activityChanges.contains {
+            if case .logout(let id, let result) = $0 { return id == entry.id && result.outcome == .succeeded }
+            return false
+        })
         fixture.deferredProbes = true
         fixture.deliverSession()
         fixture.advance(2)
-        #expect(fixture.controller.statistics.renewals == 0)
-        #expect(fixture.activityChanges.count == 2)
+        #expect(fixture.controller.statistics.scheduledRenewals == 0)
+        #expect(!fixture.activityChanges.contains {
+            if case .finish(_, .renewed, _, _) = $0 { return true }
+            return false
+        })
         fixture.probeReplies.removeFirst()(12)
-        #expect(fixture.controller.statistics.renewals == 1)
+        #expect(fixture.controller.statistics.scheduledRenewals == 1)
         #expect(fixture.controller.statistics.automaticRecoveries == 0)
         #expect(fixture.controller.statistics.interruptionsToday == 0)
         fixture.advance(1)
-        #expect(fixture.activityChanges.count == 3)
         guard case .finish(let finishedID, .renewed, let seconds, let completedAt) = try #require(fixture.activityChanges.last) else {
             Issue.record("Expected a verified renewal")
             return
@@ -439,12 +535,12 @@ struct ControllerTests {
         fixture.advance(2)
         fixture.authentication.event?(["event": "replacement", "expires_at": fixture.now.timeIntervalSince1970 + 60])
         #expect(fixture.authentication.confirmations == 0)
-        #expect(fixture.controller.statistics.renewals == 0)
+        #expect(fixture.controller.statistics.scheduledRenewals == 0)
         fixture.controller.replaceOtherSession()
         fixture.deliverSession()
         fixture.advance(2)
         #expect(fixture.controller.connection == .connected)
-        #expect(fixture.controller.statistics.renewals == 1)
+        #expect(fixture.controller.statistics.scheduledRenewals == 1)
         #expect(fixture.controller.statistics.automaticRecoveries == 0)
         #expect(fixture.controller.statistics.recoveriesNeedingAttention == 1)
         #expect(fixture.activityChanges.contains {
@@ -722,7 +818,7 @@ struct ControllerTests {
         #expect(fixture.controller.connection == .actionRequired)
         #expect(fixture.authentication.starts == 0)
         #expect(fixture.activityChanges.contains {
-            if case .logout(_, .succeeded) = $0 { return true }
+            if case .logout(_, let result) = $0 { return result.outcome == .succeeded }
             return false
         })
     }
@@ -916,7 +1012,9 @@ struct ControllerTests {
 
     @Test func helperRejectsCommandsAndUnprivilegedNetworkHooksWithoutEffects() {
         let system = FakeNetwork()
-        let helper = Helper(network: NetworkConfiguration(system: system), logOut: { _, complete in complete(.succeeded) })
+        let helper = Helper(network: NetworkConfiguration(system: system), logOut: { _, complete in
+            complete(LogoutResult(.succeeded))
+        })
         for body: [String: Any] in [["operation": "shell", "command": "example"],
                                    ["operation": "start", "cookie": "synthetic-cookie", "lifetime": 36000.0, "script": "example"],
                                    ["operation": "network", "values": ["reason": "connect", "VPNPID": "1"]]] {
