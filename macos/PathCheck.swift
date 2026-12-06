@@ -54,7 +54,7 @@ struct Finding: Equatable {
     let link: PathLink
     let sentence: String
     var fix: Fix? = nil
-    /// True when the cause is outside the person's control and Auto KVPN keeps trying by itself.
+    /// True when Auto KVPN keeps trying without requiring a user action.
     var waiting = false
     /// How long the finding must last before a notification is shown. Nil: never notify.
     var notifyAfter: TimeInterval? = 0
@@ -94,7 +94,8 @@ struct PathReport: Equatable {
     var internet: InternetObservation?
     var server: ServerObservation?
 
-    /// The first broken link among network, internet and server, or nil when all three work.
+    /// The gateway is authoritative for starting sign-in. The Apple check is supporting evidence,
+    /// not a prerequisite: a blocked check endpoint does not prove KVPN is unavailable.
     var finding: Finding? {
         guard let network else {
             return Finding(link: .network, sentence: "No network. Auto KVPN connects when this Mac joins Wi-Fi or Ethernet.",
@@ -110,6 +111,7 @@ struct PathReport: Equatable {
             return Finding(link: .network, sentence: "\(name) is connected but got no address from the network.",
                            fix: .networkSettings, waiting: true, notifyAfter: 60)
         }
+        if case .reachable? = server { return nil }
         switch internet {
         case .captivePortal?:
             return Finding(link: .internet, sentence: "\(name) asks you to sign in to it before it allows internet access.",
@@ -123,75 +125,99 @@ struct PathReport: Equatable {
             return Finding(link: .internet, sentence: sentence, fix: .networkSettings, notifyAfter: 60)
         case .dnsNotAnswering?:
             let servers = network.dnsServers.isEmpty ? "" : " (\(network.dnsServers.joined(separator: ", ")))"
-            return Finding(link: .internet, sentence: "The DNS servers of \(name)\(servers) do not answer, so no name can be looked up.",
+            return Finding(link: .internet, sentence: "The connectivity-check name could not be resolved on \(name)\(servers), and KVPN is not reachable yet.",
                            fix: .networkSettings, notifyAfter: 60)
         case .unreachable?:
-            return Finding(link: .internet, sentence: "\(name) is connected but has no internet. Auto KVPN connects when "
-                + "it returns, or choose another network.", fix: .networkSettings, waiting: true, notifyAfter: 60)
+            return Finding(link: .internet, sentence: "Neither the connectivity check nor KVPN answered on \(name). Auto KVPN keeps trying. You can also choose another network.",
+                           fix: .networkSettings, waiting: true, notifyAfter: 60)
         case .reachable?, nil: break
         }
         if server == .unreachable {
             return Finding(link: .server, sentence: "The KVPN server does not answer from this network. KAIST may be down, "
                 + "or this network may block VPNs. Auto KVPN keeps trying.", waiting: true, notifyAfter: 180)
         }
-        return nil
+        return Finding(link: .server, sentence: "KVPN reachability has not been confirmed yet. Auto KVPN keeps checking.",
+                       waiting: true, notifyAfter: 180)
     }
 }
 
-/// Runs the probes off the main thread. One check at a time: a request during a check waits for its result.
+/// Runs probes serially off the main thread. New requests during a probe get a fresh subsequent probe.
 final class PathChecker {
     static let gateway = "kvpn.kaist.ac.kr"
     static let captiveHost = "captive.apple.com"
     private let queue = DispatchQueue(label: "local.auto-kvpn.path")
-    private let store = SCDynamicStoreCreate(nil, "Auto KVPN path check" as CFString, nil, nil)!
+    private let store = SCDynamicStoreCreate(nil, "Auto KVPN path check" as CFString, nil, nil)
     private var waiting: [(PathReport) -> Void] = []
+    private var checking = false
+    private let probeOverride: (() -> PathReport)?
     /// The last address that answered, to tell a failing DNS from a missing internet.
     private var knownCaptiveAddress: sockaddr_in?
+
+    init(probe: (() -> PathReport)? = nil) { probeOverride = probe }
+
+    /// Invalidated callers already reject late results. Drop their queued work as well.
+    func invalidate() { waiting.removeAll() }
 
     /// Check links 1 to 3. Probes bind to the physical interface so a running tunnel cannot hide a broken network.
     func check(completion: @escaping (PathReport) -> Void) {
         waiting.append(completion)
-        guard waiting.count == 1 else { return }
+        startNextCheck()
+    }
+
+    private func startNextCheck() {
+        guard !checking, !waiting.isEmpty else { return }
+        checking = true
+        let callbacks = waiting
+        waiting.removeAll()
         queue.async { [self] in
-            let report = probe()
+            let report = probeOverride?() ?? probe()
             DispatchQueue.main.async { [self] in
-                let callbacks = waiting
-                waiting = []
+                checking = false
                 callbacks.forEach { $0(report) }
+                startNextCheck()
             }
         }
     }
 
     private func probe() -> PathReport {
-        var report = PathReport(network: currentNetwork(store: store))
-        guard let network = report.network, network.address != nil else { return report }
+        let network = store.flatMap { currentNetwork(store: $0) }
+        return Self.probe(network: network, internet: internet, server: { network in
+            if let address = Probe.resolve(Self.gateway, timeout: 5)?.first,
+               let time = Probe.connect(address, port: 443, interface: network.interface, timeout: 5) {
+                return .reachable(milliseconds: time)
+            }
+            return .unreachable
+        })
+    }
+
+    /// Independent observations are collected even when the auxiliary endpoint fails.
+    static func probe(network: NetworkObservation?, internet: (NetworkObservation) -> InternetObservation,
+                      server: (NetworkObservation) -> ServerObservation) -> PathReport {
+        guard let network, network.address != nil else { return PathReport(network: network) }
+        let gateway = server(network)
+        return PathReport(network: network, internet: internet(network), server: gateway)
+    }
+
+    private func internet(_ network: NetworkObservation) -> InternetObservation {
         if network.dnsServers.isEmpty {
-            report.internet = .noDNSServer
-            return report
+            return .noDNSServer
         }
         guard let captive = Probe.resolve(Self.captiveHost, timeout: 5)?.first else {
             // Names fail. A known address that still answers means only DNS is broken.
             if let known = knownCaptiveAddress, Probe.connect(known, port: 80, interface: network.interface, timeout: 3) != nil {
-                report.internet = .dnsNotAnswering
-            } else { report.internet = knownCaptiveAddress == nil ? .dnsNotAnswering : .unreachable }
-            return report
+                return .dnsNotAnswering
+            }
+            return knownCaptiveAddress == nil ? .dnsNotAnswering : .unreachable
         }
         switch Probe.captiveCheck(captive, host: Self.captiveHost, interface: network.interface, timeout: 5) {
         case .success(let milliseconds):
             knownCaptiveAddress = captive
-            report.internet = .reachable(milliseconds: milliseconds)
+            return .reachable(milliseconds: milliseconds)
         case .portal:
-            report.internet = .captivePortal
-            return report
+            return .captivePortal
         case .failed:
-            report.internet = .unreachable
-            return report
+            return .unreachable
         }
-        if let address = Probe.resolve(Self.gateway, timeout: 5)?.first,
-           let time = Probe.connect(address, port: 443, interface: network.interface, timeout: 5) {
-            report.server = .reachable(milliseconds: time)
-        } else { report.server = .unreachable }
-        return report
     }
 }
 

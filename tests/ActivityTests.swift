@@ -7,6 +7,21 @@ import Testing
 struct ActivityTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    @Test func authenticationFailuresRetainTheirMeaningInSavedRenewals() throws {
+        for (kind, expected) in [("verification", RenewalIssue.signInVerification),
+                                 ("security", RenewalIssue.signInSecurity),
+                                 ("protocol", RenewalIssue.signInProtocol)] {
+            let database = try ActivityDatabase(path: ":memory:", now: now)
+            var evidence = RenewalEvidence(trigger: .scheduled, build: "fixture")
+            _ = evidence.note(RenewalIssue(workerErrorKind: kind, smsReason: nil), at: now)
+            let entry = ActivityEntry(id: UUID(), startedAt: now, cause: nil, outcome: .renewalNeedsAction,
+                                      recoverySeconds: nil, renewalEvidence: evidence)
+            try database.record(.add(entry), at: now)
+            let saved = try database.page(since: now.addingTimeInterval(-1), through: now, filter: .renewals, index: 0)
+            #expect(saved.entries.first?.renewalEvidence?.firstIssue?.issue == expected)
+        }
+    }
+
     @Test func reopeningPreservesEntriesAndMarksAnUnobservedOutcomeUnknown() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -179,6 +194,9 @@ struct ActivityTests {
             try database.record(.logout(pending, LogoutResult(.forced)), at: now)
             try database.record(.logout(intervention, LogoutResult(.connectionFailed, code: .url(-1004))), at: now)
             var evidence = RenewalEvidence(trigger: .requested, build: "0.3.15 (abc123)")
+            evidence.transportStop = TransportStop(seconds: 0.2, graceSignalSent: false, termination: .exit, status: 1,
+                                                  hookFailure: HookFailure(stage: .disconnect, kind: .exit, status: 1))
+            evidence.networkFailures = [.cleanupPending, .routeObservationFailed]
             _ = evidence.note(.credentialsReady, at: now)
             _ = evidence.note(.path(.network), at: now.addingTimeInterval(1))
             _ = evidence.note(.signInNetwork, at: now.addingTimeInterval(2))
@@ -208,6 +226,8 @@ struct ActivityTests {
         #expect(retained.firstIssue?.issue == .path(.network))
         #expect(retained.latestIssue?.issue == .signInNetwork)
         #expect(retained.latestIssue?.time == now.addingTimeInterval(2))
+        #expect(retained.transportStop?.hookFailure == HookFailure(stage: .disconnect, kind: .exit, status: 1))
+        #expect(retained.networkFailures == [.cleanupPending, .routeObservationFailed])
         #expect(page.entries.first?.recoverySeconds == 12)
     }
 

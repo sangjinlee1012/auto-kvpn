@@ -88,6 +88,46 @@ struct LogoutResult: Equatable {
     }
 }
 
+/// Sanitized network-script evidence. Stage describes what was happening, not a guessed cause.
+struct HookFailure: Equatable, Codable {
+    enum Stage: String, Codable { case setup, disconnect }
+    enum Kind: String, Codable { case launch, exit, signal }
+    let stage: Stage
+    let kind: Kind
+    /// errno for a recognized launch failure, otherwise the script's exit status or signal.
+    let status: Int32?
+
+    var title: String {
+        let detail = status.map { kind == .launch ? " (errno \($0))" : " (\($0))" } ?? ""
+        return "Network hook \(stage.rawValue): \(kind.rawValue) failure\(detail)"
+    }
+
+    /// OpenConnect prints strerror under LC_ALL=C. Retain only recognized OS codes, never raw text.
+    static func launchError(in line: String) -> Int32? {
+        let codes: [Int32] = [E2BIG, EACCES, EAGAIN, EBADF, EFAULT, EINTR, EINVAL, EIO, ELOOP,
+                              EMFILE, ENAMETOOLONG, ENFILE, ENOENT, ENOEXEC, ENOMEM, ENOTDIR, EPERM]
+        return codes.first { line.hasSuffix(": " + String(cString: strerror($0)).lowercased()) }
+    }
+
+    var helperFields: [String: Any] {
+        var fields: [String: Any] = ["stage": stage.rawValue, "kind": kind.rawValue]
+        if let status { fields["status"] = Int(status) }
+        return fields
+    }
+
+    init(stage: Stage, kind: Kind, status: Int32? = nil) {
+        self.stage = stage
+        self.kind = kind
+        self.status = status
+    }
+
+    init?(fields: [String: Any]) {
+        guard let stage = (fields["stage"] as? String).flatMap(Stage.init(rawValue:)),
+              let kind = (fields["kind"] as? String).flatMap(Kind.init(rawValue:)) else { return nil }
+        self.init(stage: stage, kind: kind, status: (fields["status"] as? Int).flatMap(Int32.init(exactly:)))
+    }
+}
+
 /// The helper's observed transport termination, independent of the subsequent HTTPS logout.
 struct TransportStop: Equatable, Codable {
     enum Termination: String, Codable {
@@ -99,12 +139,14 @@ struct TransportStop: Equatable, Codable {
     let graceSignalSent: Bool
     let termination: Termination
     let status: Int32
+    let hookFailure: HookFailure?
 
-    init(seconds: TimeInterval, graceSignalSent: Bool, termination: Termination, status: Int32) {
+    init(seconds: TimeInterval, graceSignalSent: Bool, termination: Termination, status: Int32, hookFailure: HookFailure? = nil) {
         self.seconds = seconds
         self.graceSignalSent = graceSignalSent
         self.termination = termination
         self.status = status
+        self.hookFailure = hookFailure
     }
 
     /// This diagnostic is optional on helper status, including responses from an older helper.
@@ -114,11 +156,14 @@ struct TransportStop: Equatable, Codable {
               let graceSignalSent = stop["grace_signal_sent"] as? Bool,
               let termination = (stop["termination"] as? String).flatMap(Termination.init(rawValue:)),
               let status = (stop["status"] as? Int).flatMap(Int32.init(exactly:)) else { return nil }
-        self.init(seconds: seconds, graceSignalSent: graceSignalSent, termination: termination, status: status)
+        self.init(seconds: seconds, graceSignalSent: graceSignalSent, termination: termination, status: status,
+                  hookFailure: (stop["hook_failure"] as? [String: Any]).flatMap(HookFailure.init(fields:)))
     }
 
     var helperFields: [String: Any] {
-        ["seconds": seconds, "grace_signal_sent": graceSignalSent, "termination": termination.rawValue, "status": Int(status)]
+        var fields: [String: Any] = ["seconds": seconds, "grace_signal_sent": graceSignalSent, "termination": termination.rawValue, "status": Int(status)]
+        if let hookFailure { fields["hook_failure"] = hookFailure.helperFields }
+        return fields
     }
 }
 
@@ -291,13 +336,20 @@ func execute(_ path: String, _ arguments: [String], input: Data? = nil, timeout:
         if process.isRunning { kill(process.processIdentifier, SIGKILL) }
     }
     DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: watchdog)
-    defer { watchdog.cancel() }
+    defer {
+        watchdog.cancel()
+        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+    }
     if let input { try pipe.fileHandleForWriting.write(contentsOf: input) }
     try? pipe.fileHandleForWriting.close()
-    let data = output.fileHandleForReading.readDataToEndOfFile()
+    var data = Data()
+    // Keep a bounded diagnostic prefix while draining the pipe so a verbose child cannot block.
+    while let chunk = try output.fileHandleForReading.read(upToCount: 4096), !chunk.isEmpty {
+        if data.count < 65_536 { data.append(chunk.prefix(65_536 - data.count)) }
+    }
     process.waitUntilExit()
     if process.terminationReason == .uncaughtSignal && process.terminationStatus == SIGKILL {
         throw KVPNError.message("A system network command timed out.")
     }
-    return (process.terminationStatus, String(decoding: data.prefix(65_536), as: UTF8.self))
+    return (process.terminationStatus, String(decoding: data, as: UTF8.self))
 }

@@ -23,6 +23,8 @@ final class ControllerFixture {
     var now = Date(timeIntervalSince1970: 10_000)
     var saved = AccountSettings()
     var operations: [String] = []
+    var helperBackend: (([String: Any]) -> [String: Any])?
+    var scheduleRetry: ((TimeInterval, @escaping () -> Void) -> Timer)?
     var helper: [String: Any] = ["protocol": 1, "running": false, "session_available": false, "phase": "stopped"]
     var delayedLogout = false
     var passwordError: Error?
@@ -57,10 +59,11 @@ final class ControllerFixture {
             if let error = self.passwordError { throw error }
             return "synthetic"
         },
-        now: { self.now }, observesSystem: false,
+        now: { self.now }, observesSystem: false, scheduleRetry: scheduleRetry,
         helperRequest: { body, completion in
             let operation = body["operation"] as! String
             self.operations.append(operation)
+            if let backend = self.helperBackend { completion(backend(body)); return }
             if operation == "stop" {
                 self.helper = ["protocol": 1, "running": self.delayedLogout, "session_available": false,
                                "phase": self.delayedLogout ? "stopping" : "stopped"]
@@ -107,6 +110,27 @@ final class ControllerFixture {
 }
 
 struct ControllerTests {
+    @Test func recentDiagnosticsAlwaysFitTheCommandProtocolAndKeepTheLatestMessage() throws {
+        let fixture = ControllerFixture()
+        for index in 0..<250 { fixture.controller.note("\(index) " + String(repeating: "문제 ", count: 100)) }
+        let response = fixture.controller.handle(["operation": "activity"])
+        let bytes = try JSONSerialization.data(withJSONObject: response)
+        #expect(bytes.count + 1 <= maximumMessage)
+        #expect(fixture.controller.activity.last?.contains("249 ") == true)
+    }
+    @Test func retryAfterLoggedOutCleanupFailureDoesNotResumeAMissingSession() {
+        let fixture = ControllerFixture()
+        fixture.initial.desired = true
+        fixture.helper = ["protocol": 1, "running": false, "session_available": false, "phase": "stopped",
+                          "network_error": "Route cleanup failed."]
+        fixture.controller.refresh()
+        fixture.controller.retryNow()
+        fixture.advance(2)
+        #expect(!fixture.operations.contains("resume"))
+        #expect(fixture.operations.contains("stop"))
+        #expect(fixture.authentication.starts == 1)
+    }
+
     @Test func requestedRenewalVerifiesOneReplacementAndInvalidatesTheOldConfirmation() throws {
         let fixture = ControllerFixture()
         fixture.controller.connect()
@@ -701,12 +725,14 @@ struct ControllerTests {
     @Test func captivePortalAsksThePersonToSignInToTheNetwork() {
         let fixture = ControllerFixture()
         fixture.internet = .captivePortal
+        fixture.server = .unreachable
         fixture.controller.connect()
         #expect(fixture.controller.connection == .actionRequired)
         #expect(fixture.controller.finding?.fix == .signInPage)
         #expect(fixture.controller.status()["fix"] as? String == "sign-in-page")
         // Signing in to the portal is noticed by the next check, without Retry Now.
         fixture.internet = .reachable(milliseconds: 9)
+        fixture.server = .reachable(milliseconds: 8)
         fixture.advance(30)
         #expect(fixture.authentication.starts == 1)
     }

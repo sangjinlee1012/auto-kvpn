@@ -27,7 +27,10 @@ final class Helper {
     private var sessionStarted = Date.distantPast
     private var phase = "stopped"
     private var message = "Disconnected."
-    private var networkError: String?
+    private var networkFailure: NetworkFailure?
+    private var hookFailure: HookFailure?
+    private var cleanupRetryPending = false
+    private var cleanupPolicy = RecoveryPolicy()
     // Set when the helper itself rejected a network hook. OpenConnect then reports a failed script,
     // which must not be reported a second time as a hook that never ran.
     private var hookRejected = false
@@ -42,6 +45,7 @@ final class Helper {
         self.stopGrace = stopGrace
         self.logOut = logOut
         self.launchTransport = launchTransport
+        if network.cleanupFailure != nil { cleanupAndFinish() }
     }
 
     func handle(_ body: [String: Any], peer: uid_t) -> [String: Any] {
@@ -82,10 +86,10 @@ final class Helper {
                 }
                 cookie = nil
                 expires = .distantPast
-                networkError = nil
+                networkFailure = nil
                 if let process, process.isRunning {
                     stopTransport(process)
-                } else { network.cleanup(); finishLogout() }
+                } else { cleanupAndFinish() }
                 message = "Disconnecting."
             case "network":
                 guard peer == 0, let values = body["values"] as? [String: String],
@@ -103,6 +107,7 @@ final class Helper {
                 case "reconnect":
                     guard !stoppingTransport else { return status() }
                     // OpenConnect retains its tunnel across transport recovery.
+                    guard network.applied != nil else { throw NetworkFailure.hookFailed }
                     phase = "connected"
                     message = "VPN transport recovered."
                 case "attempt-reconnect":
@@ -116,9 +121,13 @@ final class Helper {
         } catch {
             if managedHook {
                 hookRejected = true
-                if case KVPNError.networkUnavailable = error { networkError = nil }
-                else { networkError = error.localizedDescription }
+                if case KVPNError.networkUnavailable = error { networkFailure = nil }
+                else { networkFailure = error as? NetworkFailure ?? .unclassified }
                 if let process, process.isRunning { stopTransport(process) }
+            }
+            if let failure = error as? NetworkFailure, !managedHook {
+                networkFailure = failure
+                return status()
             }
             return ["error": error.localizedDescription]
         }
@@ -146,7 +155,9 @@ final class Helper {
 
     private func status() -> [String: Any] {
         var fields: [String: Any] = ["protocol": helperProtocolVersion, "version": applicationVersion, "runtime": installedRuntimeVersion,
-         "phase": phase, "message": message, "network_error": networkError ?? network.cleanupIssue ?? "", "running": process?.isRunning ?? false,
+         "phase": phase, "message": message, "network_error": (network.cleanupFailure ?? networkFailure)?.localizedDescription ?? "",
+         "network_failure": (network.cleanupFailure ?? networkFailure)?.rawValue ?? "", "cleanup_pending": network.cleanupFailure != nil,
+         "running": process?.isRunning ?? false,
          "session_available": cookie != nil && expires > Date(), "expires_at": expires.timeIntervalSince1970,
          "session_started_at": cookie == nil ? 0.0 : sessionStarted.timeIntervalSince1970,
          "interface": network.device ?? "", "address": network.address ?? "",
@@ -154,6 +165,7 @@ final class Helper {
          "started_at": started.timeIntervalSince1970]
         fields.merge(logoutResult?.helperFields ?? ["logout": ""]) { _, current in current }
         if let logoutTransportStop { fields["transport_stop"] = logoutTransportStop.helperFields }
+        if let hookFailure { fields["network_hook"] = hookFailure.helperFields }
         return fields
     }
 
@@ -176,6 +188,7 @@ final class Helper {
     /// Logout uses only the cookie this helper owned. It cannot replace an unrelated account session.
     /// Routes/DNS must be removed first: the stopped transport can no longer carry a logout lookup.
     private func finishLogout() {
+        guard network.cleanupFailure == nil else { return }
         guard !loggingOut else { return }
         guard let previous = logoutCookie else { phase = "stopped"; return }
         logoutCookie = nil
@@ -193,12 +206,38 @@ final class Helper {
         }
     }
 
+    /// Cleanup belongs to the helper even if the menu app quits or the user has disconnected.
+    /// Only retry known transient failures. No sign-in, SMS or new transport is started here.
+    private func cleanupAndFinish() {
+        network.cleanup()
+        guard let failure = network.cleanupFailure else {
+            cleanupPolicy.networkChanged()
+            finishLogout()
+            return
+        }
+        phase = "stopping"
+        message = failure.localizedDescription
+        guard failure.retryable, !cleanupRetryPending else { return }
+        cleanupRetryPending = true
+        DispatchQueue.global().asyncAfter(deadline: .now() + cleanupPolicy.delayAfterFailure()) { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            defer { self.lock.unlock() }
+            self.cleanupRetryPending = false
+            guard self.process == nil, self.network.cleanupFailure != nil else { return }
+            self.cleanupAndFinish()
+        }
+    }
+
     private func start() throws {
         guard process == nil, !loggingOut, logoutCookie == nil else { return }
         guard let cookie, expires > Date() else { throw KVPNError.message("A new sign-in is required.") }
+        cleanupAndFinish()
+        if let failure = network.cleanupFailure { throw failure }
         logoutResult = nil
         logoutTransportStop = nil
-        networkError = nil
+        networkFailure = nil
+        hookFailure = nil
         hookRejected = false
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
@@ -230,13 +269,12 @@ final class Helper {
                 let elapsed = DispatchTime.now().uptimeNanoseconds - stop.requestedAt.uptimeNanoseconds
                 self.logoutTransportStop = TransportStop(seconds: Double(elapsed) / 1_000_000_000,
                     graceSignalSent: stop.graceSignalSent, termination: ended.terminationReason == .uncaughtSignal ? .signal : .exit,
-                    status: ended.terminationStatus)
+                    status: ended.terminationStatus, hookFailure: self.hookFailure)
             }
             self.pendingTransportStop = nil
             self.recordingLogoutTransportStop = false
-            self.network.cleanup()
             self.message = ended.terminationStatus == 0 ? "VPN transport stopped." : "VPN transport exited. Recovery is pending."
-            self.finishLogout()
+            self.cleanupAndFinish()
         }
         reader.readabilityHandler = { [weak self] handle in
             self?.readOutput(handle, from: child)
@@ -256,7 +294,7 @@ final class Helper {
             if child.isRunning {
                 stopTransport(child)
             } else { process = nil; phase = "stopped" }
-            throw KVPNError.message("Could not launch the installed VPN runtime.")
+            throw NetworkFailure.runtimeUnavailable
         }
     }
 
@@ -298,8 +336,14 @@ final class Helper {
                 || (line.hasPrefix("script '") && (line.contains("returned error") || line.contains("exited abnormally")))
             if scriptFailed && !hookRejected {
                 hookRejected = true
-                networkError = "The VPN network setup did not run, so no traffic can pass. Reinstall Auto KVPN, then choose Retry Now."
-                stopTransport(source)
+                let disconnect = stoppingTransport || line.contains("for disconnect:") || network.applied != nil
+                let kind: HookFailure.Kind = line.hasPrefix("failed to spawn") ? .launch : (line.contains("exited abnormally") ? .signal : .exit)
+                let lastNumber = line.split(whereSeparator: { !$0.isNumber && $0 != "-" }).last.flatMap { Int32($0) }
+                hookFailure = HookFailure(stage: disconnect ? .disconnect : .setup, kind: kind,
+                                          status: kind == .launch ? HookFailure.launchError(in: line) : lastNumber)
+                // A disconnect-hook failure is evidence about teardown. Our own verified cleanup
+                // still runs after exit and decides whether renewal can continue.
+                if !disconnect { networkFailure = .hookFailed; stopTransport(source) }
             }
         }
     }

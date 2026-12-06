@@ -140,6 +140,9 @@ enum RenewalIssue: Equatable, Codable {
     case signInAccount
     case signInCode(SMSReason?)
     case signInSession
+    case signInVerification
+    case signInSecurity
+    case signInProtocol
     case signInUnexpected
     case signInTimeout
     case signInEnded
@@ -159,6 +162,9 @@ enum RenewalIssue: Equatable, Codable {
         case "account": self = .signInAccount
         case "code": self = .signInCode(smsReason)
         case "session": self = .signInSession
+        case "verification": self = .signInVerification
+        case "security": self = .signInSecurity
+        case "protocol": self = .signInProtocol
         default: self = .signInUnexpected
         }
     }
@@ -178,6 +184,9 @@ enum RenewalIssue: Equatable, Codable {
         case .signInCode(let reason):
             return "SMS verification timed out" + (reason.map { " (\($0.title))" } ?? "")
         case .signInSession: return "Sign-in reported a session conflict"
+        case .signInVerification: return "Verification code was rejected or absent"
+        case .signInSecurity: return "Sign-in security check failed"
+        case .signInProtocol: return "Sign-in response was not recognized"
         case .signInUnexpected: return "Unexpected sign-in error"
         case .signInTimeout: return "Sign-in timed out"
         case .signInEnded: return "Sign-in ended without a session"
@@ -205,6 +214,8 @@ struct RenewalEvidence: Codable {
     let build: String
     private(set) var milestones: [RenewalMilestone: Date] = [:]
     var transportStop: TransportStop?
+    /// Distinct fixed failure codes, bounded by the NetworkFailure cases, in first-observed order.
+    var networkFailures: [NetworkFailure]?
     private(set) var firstIssue: Observation?
     private(set) var latestIssue: Observation?
 

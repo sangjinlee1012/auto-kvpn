@@ -2,11 +2,14 @@
 import json
 from pathlib import Path
 import select
+import ssl
 import sys
 import time
+import urllib.error
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from kvpn_gateway import Account, ExistingSessionError, GatewayError, REALMS, sign_in
+from kvpn_gateway import (Account, AccountRejected, ExistingSessionError, GatewayError,
+                          GatewaySecurityError, REALMS, VerificationRejected, sign_in)
 from kvpn_sms import SMSReader, SMSError
 
 CODE_WAIT_SECONDS = 120
@@ -148,9 +151,25 @@ def main():
         emit({"event": "error", "kind": "session", "message": str(error)})
     except CodeTimeout as error:
         emit({"event": "error", "kind": "code", "reason": error.reason, "message": str(error)})
+    except AccountRejected as error:
+        emit({"event": "error", "kind": "account", "message": str(error)})
+    except VerificationRejected as error:
+        emit({"event": "error", "kind": "verification", "message": str(error)})
+    except GatewaySecurityError as error:
+        emit({"event": "error", "kind": "security", "message": str(error)})
     except GatewayError as error:
         # GatewayError messages contain no supplied credentials. Avoid arbitrary exception text.
-        emit({"event": "error", "kind": "account", "message": str(error)})
+        emit({"event": "error", "kind": "protocol", "message": str(error) + " Choose Retry Now. If it repeats, report it or use Ivanti."})
+    except urllib.error.HTTPError as error:
+        retryable = error.code >= 500 or error.code in (408, 429)
+        emit({"event": "error", "kind": "network" if retryable else "protocol",
+              "message": "The sign-in service returned HTTP %d." % error.code})
+    except (urllib.error.URLError, ssl.SSLCertVerificationError) as error:
+        certificate = isinstance(getattr(error, "reason", error), ssl.SSLCertVerificationError)
+        emit({"event": "error", "kind": "security" if certificate else "network",
+              "message": "The sign-in server certificate could not be verified. Check this Mac's date and network. "
+                         "Certificate verification stays enabled. Choose Retry Now after correcting the problem."
+                         if certificate else "The sign-in service could not be reached."})
     except OSError:
         emit({"event": "error", "kind": "network", "message": "The sign-in service could not be reached."})
     except Exception as error:

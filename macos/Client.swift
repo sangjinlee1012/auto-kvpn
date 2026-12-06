@@ -26,11 +26,14 @@ struct ClientMain {
             if ["connect", "disconnect"].contains(operation), (try? request(appSocket, ["operation": "status"])) == nil {
                 // The app hands itself over to its login item, so launchd keeps it running from here on.
                 let launch = ["-g", "/Applications/AutoKVPN.app"] + (operation == "disconnect" ? ["--args", "--disconnect"] : [])
-                try execute("/usr/bin/open", launch)
-                for _ in 0..<50 {
+                guard try execute("/usr/bin/open", launch).0 == 0 else {
+                    throw KVPNError.message("Auto KVPN could not be opened. Check that it is installed in Applications.")
+                }
+                let deadline = Date().addingTimeInterval(10)
+                repeat {
                     if (try? request(appSocket, ["operation": "status"])) != nil { break }
                     Thread.sleep(forTimeInterval: 0.2)
-                }
+                } while Date() < deadline
             }
             let response = try request(appSocket, ["operation": operation])
             if let error = response["error"] as? String { fputs("\(error)\n", stderr); exit(1) }

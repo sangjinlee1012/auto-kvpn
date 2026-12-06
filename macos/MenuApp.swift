@@ -35,15 +35,14 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         do {
             try FileManager.default.createDirectory(atPath: AccountSettings.directory, withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
-            instanceLock = Darwin.open(AccountSettings.directory + "/app.lock", O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
             // Another copy is running and serving: this one leaves without asking launchd to restart it.
-            guard instanceLock >= 0, flock(instanceLock, LOCK_EX | LOCK_NB) == 0 else { exit(0) }
+            guard try takeInstanceLock() else { exit(0) }
             var account = AccountSettings.load()
             if CommandLine.arguments.contains("--disconnect") {
                 account.desired = false
                 try account.save()
             }
-            if ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] != Self.loginItem, handOverToLaunchd() { exit(0) }
+            if ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] != Self.loginItem, try handOverToLaunchd() { exit(0) }
             controller = Controller(settings: account, recordActivity: activityStore.record)
             let notificationSender = Notifier(delegate: self)
             notifier = notificationSender
@@ -98,14 +97,27 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
 
     /// Starts the login item, loading it first if it was unloaded. Returns false when there is none to start,
     /// for example in a build run from its folder, and this copy then keeps running by itself.
-    private func handOverToLaunchd() -> Bool {
+    private func handOverToLaunchd() throws -> Bool {
         guard FileManager.default.fileExists(atPath: Self.loginItemPlist) else { return false }
         Darwin.close(instanceLock)
         let domain = "gui/\(getuid())"
         if (try? execute("/bin/launchctl", ["kickstart", "\(domain)/\(Self.loginItem)"]))?.0 == 0 { return true }
         if (try? execute("/bin/launchctl", ["bootstrap", domain, Self.loginItemPlist]))?.0 == 0 { return true }
+        return try !takeInstanceLock()
+    }
+
+    /// A duplicate owner is normal. A disk or permission failure must be reported instead of silently exiting.
+    private func takeInstanceLock() throws -> Bool {
         instanceLock = Darwin.open(AccountSettings.directory + "/app.lock", O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
-        return instanceLock < 0 || flock(instanceLock, LOCK_EX | LOCK_NB) != 0
+        guard instanceLock >= 0 else {
+            throw KVPNError.message("Auto KVPN cannot open its app lock. Check permissions and free space in " + AccountSettings.directory + ".")
+        }
+        if flock(instanceLock, LOCK_EX | LOCK_NB) == 0 { return true }
+        let duplicate = errno == EWOULDBLOCK
+        Darwin.close(instanceLock)
+        instanceLock = -1
+        if duplicate { return false }
+        throw KVPNError.message("Auto KVPN could not establish a single app owner. Check permissions in " + AccountSettings.directory + ".")
     }
 
     /// Any end the person did not choose exits with EX_TEMPFAIL, so launchd starts the app again.

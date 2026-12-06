@@ -9,7 +9,7 @@ if [[ $EUID != 0 || $# != 1 || ! $1 =~ ^[0-9]+$ || $1 -lt 501 ]]; then
 fi
 owner_uid=$1
 user=$(/usr/bin/id -un "$owner_uid")
-user_home=$(/usr/bin/dscl . -read "/Users/$user" NFSHomeDirectory | /usr/bin/awk '{print $2}')
+user_home=$(/usr/bin/dscl . -read "/Users/$user" NFSHomeDirectory | /usr/bin/sed -n 's/^NFSHomeDirectory: //p')
 [[ -d $user_home ]] || { echo "No home folder for user $owner_uid." >&2; exit 1; }
 if [[ -e /Applications/AutoKVPN.app ]]; then
     installed_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' /Applications/AutoKVPN.app/Contents/Info.plist)

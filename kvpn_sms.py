@@ -78,6 +78,8 @@ class SMSReader:
         try:
             database = sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=2)
             database.execute("PRAGMA query_only=ON")
+            deadline = time.monotonic() + 2
+            database.set_progress_handler(lambda: time.monotonic() >= deadline, 1000)
             database.execute("SELECT ROWID, date, text, attributedBody, handle_id, is_from_me "
                              "FROM message LIMIT 0")
             return database
@@ -93,42 +95,59 @@ class SMSReader:
         Only messages after this mark can supply the code, so an old code is
         never reused.
         """
-        with closing(self._connect()) as database:
-            newest_row = database.execute("SELECT coalesce(max(ROWID), 0) FROM message").fetchone()[0]
+        try:
+            with closing(self._connect()) as database:
+                newest_row = database.execute("SELECT coalesce(max(ROWID), 0) FROM message").fetchone()[0]
+        except sqlite3.Error:
+            raise SMSError("database", "Messages is busy or could not be read. Enter this code by hand.") from None
         return newest_row, int(time.time())
 
-    def _incoming(self, since, after_row=0):
-        with closing(self._connect()) as database:
-            return database.execute(
-                """SELECT handle.id, message.text, message.attributedBody
-                   FROM message JOIN handle ON handle.ROWID = message.handle_id
-                   WHERE message.is_from_me = 0 AND message.ROWID > ? AND message.date >= ?
-                   ORDER BY message.ROWID DESC LIMIT 200""",
-                (after_row, int((since - APPLE_EPOCH) * 1e9))).fetchall()
+    def _incoming(self, since, after_row=0, sender=None):
+        """Stream the relevant window with bounded memory and a two-second query budget.
+
+        Unrelated texts cannot consume a row limit before sender/code validation.
+        A query that cannot finish reports uncertainty instead of selecting from a partial scan.
+        """
+        try:
+            with closing(self._connect()) as database:
+                query = """SELECT handle.id, message.text, message.attributedBody
+                           FROM message JOIN handle ON handle.ROWID = message.handle_id
+                           WHERE message.is_from_me = 0 AND message.ROWID > ? AND message.date >= ?"""
+                parameters = [after_row, int((since - APPLE_EPOCH) * 1e9)]
+                if sender is not None:
+                    query += " AND handle.id = ?"
+                    parameters.append(sender)
+                yield from database.execute(query, parameters)
+        except sqlite3.Error:
+            raise SMSError("database", "Messages is busy or the lookup could not finish. Enter this code by hand.") from None
 
     def find_sender(self):
         """Identify the KAIST VPN code sender from recent texts that mention KVPN."""
-        senders = {sender for sender, text, body in self._incoming(time.time() - SENDER_SEARCH_DAYS * 86400)
-                   if re.search(r"\bKVPN\b", _message_text(text, body), re.I)
-                   and extract_code(_message_text(text, body))}
+        senders = set()
+        for sender, text, body in self._incoming(time.time() - SENDER_SEARCH_DAYS * 86400):
+            message = _message_text(text, body)
+            if re.search(r"\bKVPN\b", message, re.I) and extract_code(message):
+                senders.add(sender)
+                if len(senders) > 1:
+                    raise SMSError("no-sender", "KVPN code texts in Messages come from more than one sender, so the "
+                                   "right one cannot be chosen. Enter the code by hand.")
         if not senders:
             raise SMSError("no-sender", "No KVPN code text from the last %d days is in Messages. Type the next "
                            "code by hand once. Later codes are then read automatically." % SENDER_SEARCH_DAYS)
-        if len(senders) > 1:
-            raise SMSError("no-sender", "KVPN code texts in Messages come from more than one sender, so the "
-                           "right one cannot be chosen. Enter the code by hand.")
         return next(iter(senders))
 
     def fresh_code(self, sender, mark):
         """Return one fresh incoming code, or None. Refuse ambiguous messages."""
         after_row, requested_at = mark
-        codes = {extract_code(_message_text(text, body))
-                 for source, text, body in self._incoming(requested_at, after_row) if source == sender}
-        codes.discard(None)
-        if len(codes) > 1:
-            raise SMSError("ambiguous", "More than one fresh KAIST code arrived. Enter the code from the "
-                           "latest text by hand.")
-        return next(iter(codes)) if codes else None
+        found = None
+        for _, text, body in self._incoming(requested_at, after_row, sender):
+            code = extract_code(_message_text(text, body))
+            if code is not None:
+                if found is not None and found != code:
+                    raise SMSError("ambiguous", "More than one fresh KAIST code arrived. Enter the code from the "
+                                   "latest text by hand.")
+                found = code
+        return found
 
 
 def readiness(reader=None):

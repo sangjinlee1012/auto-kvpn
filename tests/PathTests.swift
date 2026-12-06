@@ -45,6 +45,52 @@ struct PathTests {
         #expect(report.finding == nil)
     }
 
+    @Test(arguments: [InternetObservation.unreachable, .dnsNotAnswering, .captivePortal, .noDNSServer])
+    func aReachableGatewayIsNotBlockedByAnAuxiliaryCheck(internet: InternetObservation) {
+        let report = PathReport(network: wifi, internet: internet, server: .reachable(milliseconds: 8))
+        #expect(report.finding == nil)
+    }
+
+    @Test func anUnobservedGatewayIsNotReportedAsReadyForSignIn() {
+        #expect(PathReport(network: wifi, internet: .reachable(milliseconds: 9)).finding?.link == .server)
+    }
+
+    @Test func gatewayProbeStillRunsWhenTheAppleEndpointFails() {
+        var checked = false
+        let report = PathChecker.probe(network: wifi, internet: { _ in .unreachable }, server: { _ in
+            checked = true
+            return .reachable(milliseconds: 12)
+        })
+        #expect(checked)
+        #expect(report.internet == .unreachable)
+        #expect(report.server == .reachable(milliseconds: 12))
+        #expect(report.finding == nil)
+    }
+
+    @Test @MainActor func aNewNetworkCheckDoesNotReuseAnInFlightResult() async {
+        let release = DispatchSemaphore(value: 0)
+        let started = DispatchSemaphore(value: 0)
+        var calls = 0
+        let checker = PathChecker {
+            calls += 1
+            if calls == 1 {
+                started.signal()
+                _ = release.wait(timeout: .now() + 2)
+                return PathReport(network: nil)
+            }
+            return PathReport(network: wifi, internet: .reachable(milliseconds: 8), server: .reachable(milliseconds: 9))
+        }
+        checker.check { _ in }
+        #expect(started.wait(timeout: .now() + 1) == .success)
+        checker.invalidate()
+        let report = await withCheckedContinuation { continuation in
+            checker.check { continuation.resume(returning: $0) }
+            release.signal()
+        }
+        #expect(report.finding == nil)
+        #expect(calls == 2)
+    }
+
     @Test func theFirstBrokenLinkIsNamed() {
         #expect(PathReport(network: nil).finding?.link == .network)
         #expect(PathReport(network: wifi, internet: .captivePortal).finding?.fix == .signInPage)

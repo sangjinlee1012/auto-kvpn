@@ -67,14 +67,25 @@ final class Authentication: AuthenticationSession {
     private var input: FileHandle?
     private let queue = DispatchQueue(label: "local.auto-kvpn.authentication")
     private var generation = UUID()
+    private let prepareWorker: (Process) throws -> Void
 
-    func start(settings: AccountSettings, password: String, expiresAt: Date, event: @escaping ([String: Any]) -> Void) throws {
-        let child = Process()
+    /// Tests launch a private local child. IPC cannot choose an executable or its arguments.
+    init(prepareWorker: @escaping (Process) throws -> Void = Authentication.prepareInstalledWorker) {
+        self.prepareWorker = prepareWorker
+    }
+
+    private static func prepareInstalledWorker(_ child: Process) throws {
         guard let resources = Bundle.main.resourcePath else { throw KVPNError.message("App resources are missing.") }
         let python = try String(contentsOfFile: resources + "/python-path", encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
         child.executableURL = URL(fileURLWithPath: python)
         child.arguments = ["-I", resources + "/auth_worker.py"]
         child.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": NSHomeDirectory(), "TERM_PROGRAM": "Auto KVPN"]
+    }
+
+    func start(settings: AccountSettings, password: String, expiresAt: Date, event: @escaping ([String: Any]) -> Void) throws {
+        guard process == nil else { throw KVPNError.message("A sign-in is already running.") }
+        let child = Process()
+        try prepareWorker(child)
         let output = Pipe()
         let stdin = Pipe()
         child.standardInput = stdin
@@ -84,11 +95,16 @@ final class Authentication: AuthenticationSession {
         generation = token
         process = child
         input = stdin.fileHandleForWriting
-        try child.run()
-        var data = try JSONSerialization.data(withJSONObject: ["username": settings.username,
-            "password": password, "realm": settings.realm, "expires_at": expiresAt.timeIntervalSince1970])
-        data.append(10)
-        try stdin.fileHandleForWriting.write(contentsOf: data)
+        do {
+            try child.run()
+            var data = try JSONSerialization.data(withJSONObject: ["username": settings.username,
+                "password": password, "realm": settings.realm, "expires_at": expiresAt.timeIntervalSince1970])
+            data.append(10)
+            try stdin.fileHandleForWriting.write(contentsOf: data)
+        } catch {
+            cancel()
+            throw error
+        }
         queue.async { [weak self] in
             var buffer = Data()
             while true {
@@ -96,7 +112,7 @@ final class Authentication: AuthenticationSession {
                 if bytes.isEmpty { break }
                 buffer.append(bytes)
                 guard let self else { return }
-                if buffer.count > 16_384 { child.terminate(); break }
+                if buffer.count > 16_384 { Self.stop(child); break }
                 while let newline = buffer.firstIndex(of: 10) {
                     let line = buffer.prefix(upTo: newline)
                     let value = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any]
@@ -139,7 +155,16 @@ final class Authentication: AuthenticationSession {
         generation = UUID()
         try? input?.close()
         input = nil
-        if process?.isRunning == true { process?.terminate() }
+        if let process { Self.stop(process) }
         process = nil
+    }
+
+    /// Cancellation cannot leave a blocked worker holding the serial reader queue indefinitely.
+    private static func stop(_ child: Process) {
+        guard child.isRunning else { return }
+        child.terminate()
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+            if child.isRunning { kill(child.processIdentifier, SIGKILL) }
+        }
     }
 }

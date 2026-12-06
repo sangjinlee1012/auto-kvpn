@@ -29,6 +29,7 @@ import re
 import ssl
 import time
 import urllib.parse
+import urllib.error
 import urllib.request
 
 GATEWAY = "https://kvpn.kaist.ac.kr"
@@ -44,11 +45,24 @@ BROWSER_USER_AGENT = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebK
                       "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
 SESSION_LIMIT_ENDPOINT = GATEWAY + "/api/v1/enduser/landing-page"
 REQUEST_TIMEOUT_SECONDS = 30
+MAXIMUM_PAGE_BYTES = 1_048_576
 REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 
 
 class GatewayError(Exception):
     """The sign-in stopped; the message says at which step and why."""
+
+
+class AccountRejected(GatewayError):
+    """The service explicitly rejected the account sign-in, not merely an unexpected page."""
+
+
+class VerificationRejected(GatewayError):
+    """The one-time code was rejected. This says nothing about the saved password."""
+
+
+class GatewaySecurityError(GatewayError):
+    """A response would cross the trusted authentication boundary."""
 
 
 class ExistingSessionError(GatewayError):
@@ -89,7 +103,7 @@ class _TrustedRedirects(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, request, response, code, message, headers, new_url):
         if not _trusted_url(new_url):
-            raise GatewayError("Unexpected authentication redirect destination.")
+            raise GatewaySecurityError("Unexpected authentication redirect destination. Sign-in was stopped safely.")
         return super().redirect_request(request, response, code, message, headers, new_url)
 
 
@@ -115,7 +129,7 @@ def _opener(cookies, follow_redirects=True):
 def _request(opener, url, form=None, referer=None, headers=()):
     """Send one GET (form is None) or form POST; return (final URL, status, headers, body)."""
     if not _trusted_url(url):
-        raise GatewayError("Unexpected authentication request destination.")
+        raise GatewaySecurityError("Unexpected authentication request destination. Sign-in was stopped safely.")
     body = urllib.parse.urlencode(form).encode() if form is not None else None
     request = urllib.request.Request(url, data=body)
     if form is not None:
@@ -124,9 +138,20 @@ def _request(opener, url, form=None, referer=None, headers=()):
         request.add_header("Referer", referer)
     for name, value in headers:
         request.add_header(name, value)
-    with opener.open(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
-        return (response.geturl(), response.getcode(), response.headers,
-                response.read().decode("utf-8", "replace"))
+    try:
+        with opener.open(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+            status = response.getcode()
+            # Manual redirect traversal must retain HTTP failure classification too.
+            if status >= 400:
+                raise urllib.error.HTTPError(response.geturl(), status, "Authentication service error", response.headers, None)
+            data = response.read(MAXIMUM_PAGE_BYTES + 1)
+            if len(data) > MAXIMUM_PAGE_BYTES:
+                raise GatewayError("The sign-in service returned an unexpectedly large page. Sign-in was stopped.")
+            return response.geturl(), status, response.headers, data.decode("utf-8", "replace")
+    except urllib.error.HTTPError as error:
+        # HTTPError also owns a response stream. Only its status is used by callers.
+        error.close()
+        raise
 
 
 def _same_origin(url, origin):
@@ -221,7 +246,7 @@ class _Gateway:
             "password#2": second_factor_token,
         }, referer=self.welcome_url)
         if "p=failed" in url or "p=locked" in url:
-            raise GatewayError("The gateway rejected the login: wrong password, a locked account, "
+            raise AccountRejected("The gateway rejected the login: wrong password, a locked account, "
                                "or the sign-in took too long.")
         if self._is_existing_session_page(url, body):
             # The account already has a live session (another device, or an old
@@ -267,7 +292,9 @@ class _Gateway:
             if url != SESSION_LIMIT_ENDPOINT:
                 return None
             limit = json.loads(body).get("DSmaxTimeout")
-        except (OSError, ValueError, AttributeError):
+        except GatewaySecurityError:
+            raise
+        except (OSError, ValueError, AttributeError, GatewayError):
             return None
         if type(limit) is not int or not 0 < limit <= 366 * 86400:
             return None
@@ -334,7 +361,7 @@ class _Portal:
             "otp_flag": "1",
         }, referer=main_menu, headers=frame_headers)
         if status not in REDIRECT_STATUSES:
-            raise GatewayError("The code was not accepted (wrong or expired).")
+            raise GatewayError("The verification service did not return the expected sign-in response.")
         location = urllib.parse.urljoin(PORTAL + "/", headers.get("Location"))
         body = ""
         for _ in range(6):
@@ -368,7 +395,7 @@ def sign_in(account, obtain_code, allow_replacement):
     portal.open_session(account.username)
     code = obtain_code(lambda delivery: portal.send_code(account.username, delivery))
     if not code:
-        raise GatewayError("No verification code was entered.")
+        raise VerificationRejected("No verification code was entered. Choose Retry Now to request a new code.")
     token = portal.submit_code(account.username, code)
     dsid = gateway.submit_login(account, token, allow_replacement)
     authenticated_at = time.time()

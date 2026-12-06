@@ -73,6 +73,22 @@ class SMSTests(unittest.TestCase):
         with self.assertRaisesRegex(SMSError, "more than one sender"):
             self.reader.find_sender()
 
+    def test_unrelated_message_volume_cannot_hide_the_sender_or_a_fresh_code(self):
+        self.add("KVPN OTP number : [111111]", sent_at=time.time() - 60)
+        mark = self.reader.mark()
+        self.add("KVPN OTP number : [123456]")
+        for _ in range(250):
+            self.add("An unrelated message", sender=2)
+        self.assertEqual(self.reader.find_sender(), "KAIST-SENDER")
+        self.assertEqual(self.reader.fresh_code("KAIST-SENDER", mark), "123456")
+
+    def test_busy_sender_discovery_still_rejects_another_sender(self):
+        self.add("KVPN OTP number : [654321]", sender=2)
+        for _ in range(250):
+            self.add("KVPN OTP number : [123456]")
+        with self.assertRaisesRegex(SMSError, "more than one sender"):
+            self.reader.find_sender()
+
     def test_missing_sender_asks_for_one_manual_code(self):
         with self.assertRaises(SMSError) as caught:
             self.reader.find_sender()

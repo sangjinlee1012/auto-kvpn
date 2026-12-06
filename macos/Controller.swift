@@ -9,7 +9,7 @@ enum Connection: String {
     case off
     /// Requested and on the way: checking the network, signing in, starting or rebuilding the tunnel.
     case connecting
-    /// Requested, but something outside the person's control stops it. Auto KVPN keeps trying.
+    /// Recovery is pending. Auto KVPN keeps trying without requiring a user action.
     case waiting
     /// Requested, and only the person can fix what stops it. The menu offers the fix.
     case actionRequired = "needs-you"
@@ -83,12 +83,14 @@ final class Controller {
     private let now: () -> Date
     private let helperRequest: (([String: Any], @escaping ([String: Any]) -> Void) -> Void)?
     private let checkPath: (@escaping (PathReport) -> Void) -> Void
+    private let invalidatePathCheck: () -> Void
     private let probeKAIST: ([String], String, @escaping (Double?) -> Void) -> Void
     private let compareRouteDelays: (String, String, String, @escaping (Double?, Double?) -> Void) -> Void
     private let observesSystem: Bool
+    private let scheduleRetry: ((TimeInterval, @escaping () -> Void) -> Timer)?
     private let monitor = NWPathMonitor()
     private let worker = DispatchQueue(label: "local.auto-kvpn.controller")
-    private let networkStore = SCDynamicStoreCreate(nil, "Auto KVPN network observer" as CFString, nil, nil)!
+    private let networkStore = SCDynamicStoreCreate(nil, "Auto KVPN network observer" as CFString, nil, nil)
     /// Nil until macOS reports its first path. A known offline path overrides cached helper status.
     private var online: Bool?
     private var networkSignature = ""
@@ -142,6 +144,7 @@ final class Controller {
          password: @escaping (String) throws -> String = { try passwordForAccount($0) },
          now: @escaping () -> Date = Date.init,
          observesSystem: Bool = true,
+         scheduleRetry: ((TimeInterval, @escaping () -> Void) -> Timer)? = nil,
          helperRequest: (([String: Any], @escaping ([String: Any]) -> Void) -> Void)? = nil,
          checkPath: ((@escaping (PathReport) -> Void) -> Void)? = nil,
          probeKAIST: (([String], String, @escaping (Double?) -> Void) -> Void)? = nil,
@@ -155,8 +158,12 @@ final class Controller {
         self.recordActivity = recordActivity
         statistics = Statistics(startedAt: now())
         self.observesSystem = observesSystem
+        self.scheduleRetry = scheduleRetry ?? (observesSystem ? { interval, action in
+            Self.scheduleTimer(interval: interval, repeats: false) { _ in action() }
+        } : nil)
         self.helperRequest = helperRequest
         let checker = PathChecker()
+        self.invalidatePathCheck = checker.invalidate
         self.checkPath = checkPath ?? { checker.check(completion: $0) }
         self.probeKAIST = probeKAIST ?? { servers, interface, completion in
             DispatchQueue.global().async {
@@ -174,10 +181,10 @@ final class Controller {
         monitor.pathUpdateHandler = { [weak self] path in
             DispatchQueue.main.async {
                 guard let self else { return }
-                let primary = SCDynamicStoreCopyValue(self.networkStore, "State:/Network/Global/IPv4" as CFString) as? [String: Any] ?? [:]
+                let primary = self.networkStore.flatMap { SCDynamicStoreCopyValue($0, "State:/Network/Global/IPv4" as CFString) as? [String: Any] } ?? [:]
                 let interface = primary["PrimaryInterface"] as? String ?? ""
                 let router = primary["Router"] as? String ?? ""
-                let addresses = SCDynamicStoreCopyValue(self.networkStore, "State:/Network/Interface/\(interface)/IPv4" as CFString) as? [String: Any] ?? [:]
+                let addresses = self.networkStore.flatMap { SCDynamicStoreCopyValue($0, "State:/Network/Interface/\(interface)/IPv4" as CFString) as? [String: Any] } ?? [:]
                 let signature = "\(path.status):\(interface):\(router):\(addresses["Addresses"] ?? "")"
                 guard self.networkSignature != signature else { return }
                 self.networkSignature = signature
@@ -328,7 +335,8 @@ final class Controller {
         path = nil
         policy.networkChanged()
         if let error = tunnel["network_error"] as? String, !error.isEmpty {
-            callHelper(["operation": "resume"]) { [weak self] result in self?.tunnel = result; self?.schedule(2) }
+            let operation = tunnel["session_available"] as? Bool == true ? "resume" : "stop"
+            callHelper(["operation": operation]) { [weak self] result in self?.tunnel = result; self?.schedule(2) }
         } else { refresh() }
     }
 
@@ -514,26 +522,42 @@ final class Controller {
                 renewal = attempt
                 recordActivity?(.renewalEvidence(attempt.id, attempt.evidence))
             }
-            guard phase == "stopped", !running, !sessionAvailable else {
+            if phase == "stopped", !running, !sessionAvailable {
+                clearingSession = false
+                if let renewal {
+                    recordRenewalMilestone(.previousSessionStopped)
+                    let result = LogoutResult(helperStatus: tunnel) ?? LogoutResult(.unconfirmed)
+                    recordActivity?(.logout(renewal.id, result))
+                    note(result.title + ".")
+                }
+            } else if (tunnel["network_error"] as? String ?? "").isEmpty {
                 show(.connecting, "Closing the previous session before signing in.")
                 if phase == "stopping" { schedule(2) }
                 else { stopSessionBeforeSignIn() }
                 return
             }
-            clearingSession = false
-            if let renewal {
-                recordRenewalMilestone(.previousSessionStopped)
-                let result = LogoutResult(helperStatus: tunnel) ?? LogoutResult(.unconfirmed)
-                recordActivity?(.logout(renewal.id, result))
-                note(result.title + ".")
-            }
         }
         if let networkError = tunnel["network_error"] as? String, !networkError.isEmpty {
             stopProbes()
-            blocked = true
             recordRenewalIssue(.networkConfiguration)
-            show(.actionRequired, networkError, Finding(link: .tunnel, sentence: networkError))
-            return
+            let failure = (tunnel["network_failure"] as? String).flatMap(NetworkFailure.init(rawValue:))
+            if let failure, var attempt = renewal, !(attempt.evidence.networkFailures ?? []).contains(failure) {
+                attempt.evidence.networkFailures = (attempt.evidence.networkFailures ?? []) + [failure]
+                renewal = attempt
+                recordActivity?(.renewalEvidence(attempt.id, attempt.evidence))
+            }
+            guard failure?.retryable == true else {
+                blocked = true
+                show(.actionRequired, networkError, Finding(link: .tunnel, sentence: networkError,
+                    fix: failure == .runtimeUnavailable ? .reinstall : nil))
+                return
+            }
+            blocked = false
+            show(.waiting, networkError, Finding(link: .tunnel, sentence: networkError, waiting: true, notifyAfter: 60))
+            // The helper owns cleanup retries, including after explicit Disconnect.
+            if tunnel["cleanup_pending"] as? Bool == true { return }
+            if nextAttempt == nil { schedule(policy.delayAfterFailure()); return }
+            if let nextAttempt, nextAttempt > now() { return }
         }
         if online == false {
             stopProbes()
@@ -660,7 +684,10 @@ final class Controller {
         if stopNeedsSaving {
             show(.actionRequired, "Disconnect could not be saved. " + (settings.loadFailure ?? saveFailure ?? "Free disk space and choose Disconnect again."))
         } else if let error = tunnel["network_error"] as? String, !error.isEmpty {
-            show(.actionRequired, error, Finding(link: .tunnel, sentence: error))
+            let failure = (tunnel["network_failure"] as? String).flatMap(NetworkFailure.init(rawValue:))
+            let automatic = failure?.retryable == true && tunnel["cleanup_pending"] as? Bool == true
+            show(automatic ? .waiting : .actionRequired, error,
+                 Finding(link: .tunnel, sentence: error, waiting: automatic))
         } else if tunnel["error"] != nil || tunnel["running"] as? Bool == nil {
             let incompatible = tunnel["incompatible"] as? Bool == true
             let sentence = incompatible
@@ -911,6 +938,7 @@ final class Controller {
 
     func networkChanged(_ available: Bool) {
         online = available
+        invalidatePathCheck()
         invalidateWork(pauseRequestedSMS: true)
         guard settings.desired, !sleeping else { changed?(); return }
         retry?.invalidate()
@@ -1007,9 +1035,9 @@ final class Controller {
     private func schedule(_ seconds: TimeInterval) {
         retry?.invalidate()
         nextAttempt = now().addingTimeInterval(seconds)
-        guard observesSystem else { changed?(); return }
-        retry = Self.scheduleTimer(interval: seconds, repeats: false) { [weak self] _ in
-            self?.nextAttempt = nil
+        retry = scheduleRetry?(seconds) { [weak self] in
+            // Keep the elapsed deadline until reconciliation consumes it. Clearing it here
+            // would make a persistent transient failure schedule its first retry again forever.
             self?.refresh()
         }
         changed?()
@@ -1094,8 +1122,12 @@ final class Controller {
 
     /// Add a fixed diagnostic message. Never include credentials or raw system output.
     func note(_ text: String) {
-        activity.append("\(Self.timestamp.string(from: now())) \(text)")
-        if activity.count > 200 { activity.removeFirst(activity.count - 200) }
+        // Bound both count and encoded size. Escapes and non-ASCII text count on the wire too.
+        let line = "\(Self.timestamp.string(from: now())) \(String(decoding: text.utf8.prefix(2048), as: UTF8.self))"
+        activity.append(line)
+        while activity.count > 200 || ((try? JSONSerialization.data(withJSONObject: ["activity": activity]).count + 1) ?? (maximumMessage + 1)) > maximumMessage {
+            activity.removeFirst()
+        }
     }
 
     static let clock: DateFormatter = {

@@ -29,7 +29,7 @@ The app retains the KAIST password in memory while a connection is requested, in
 | Exclamation mark | Action required | The menu explains what needs attention and offers the relevant action. |
 | Outline | Off | No connection is requested. During shutdown, read the message until it says Disconnected. |
 
-The path lists the links that work and the first known failure: **Network › Internet › KVPN server › Sign-in › Tunnel › KAIST**. Pending replacement confirmation is not marked as a rejected sign-in.
+The path lists the observed links and the failure preventing progress. The separate Apple connectivity check is supporting evidence, not proof that every internet service works: **Network › Internet › KVPN server › Sign-in › Tunnel › KAIST**. Pending replacement confirmation is not marked as a rejected sign-in.
 
 | What the panel says | What to do | What happens next |
 | --- | --- | --- |
@@ -83,11 +83,11 @@ A problem records the first observed cause. Retries for the same problem update 
 
 Choose **Renewals** to see scheduled and requested attempts, including interrupted attempts. The row shows the logout result, whether action was needed and the elapsed time if the replacement tunnel reached KAIST. Open **Renewal Details** for the originating app build, first observed times for credential preflight, the previous session stopping, sign-in, the SMS request and tunnel setup, and the first and latest distinct issues.
 
-When captured, the transport stop includes its duration, process exit status or signal, and whether the helper sent SIGKILL after its grace period. The later HTTPS logout result can include an HTTP status or a URL error number. A failed credential read can include its Keychain error number. Earlier entries keep the observations available when they were saved. A restart marks an unfinished attempt **Outcome unknown** and preserves any observed need for action. A successful KAIST check verifies the replacement tunnel through DNS.
+When captured, the transport stop includes its duration, process exit status or signal, and whether the helper sent SIGKILL after its grace period. Renewal Details also retains fixed network failure codes and whether a failed network hook belonged to setup or disconnection. The later HTTPS logout result can include an HTTP status or a URL error number. A failed credential read can include its Keychain error number. Earlier entries keep the observations available when they were saved. A restart marks an unfinished attempt **Outcome unknown** and preserves any observed need for action. A successful KAIST check verifies the replacement tunnel through DNS.
 
 Activity keeps up to 30 days and 1,000 entries on this Mac. At the entry limit, it keeps unresolved entries before retaining the newest completed entries. The oldest saved date is displayed beneath the list. Entries contain timestamps, event categories, fixed outcomes and durations. They store no account IDs, network names, IP addresses, cookies, passwords, SMS codes or probe samples. **Clear Activity…** removes the saved entries without changing the connection or account. Cleared entries stay removed when their outcome arrives.
 
-**Recent Diagnostic Messages** shows up to 200 messages from the current app run. It is the same diagnostic stream reported by `auto-kvpn activity`. Review those messages before sharing them.
+**Recent Diagnostic Messages** keeps the newest messages from the current app run, up to 200 entries within a 16 KiB encoded response. Individual messages are truncated at 2 KiB. It is the same diagnostic stream reported by `auto-kvpn activity`. Review those messages before sharing them.
 
 ### Performance
 
@@ -168,6 +168,7 @@ These operations never return passwords, cookies or SMS codes. They do not grant
 - **Office Ethernet has no DNS after moving the dock:** macOS can create a different network service for a dock on another port. The menu may identify a sibling service with saved settings. Compare the services in Network Settings. For the KAIST office connection, the required DNS addresses may be `143.248.1.177` and `143.248.2.177`. Enter the values your network requires for the actual active service, or return to the original port. This is a diagnosis to check, not proof of the cause in every dock failure.
 - **Saved password is inaccessible:** choose **Settings → Account → Allow Keychain Access…**, then **Always Allow** in the macOS dialog. This reads the existing password. It does not replace it. If no item exists, save the KAIST password in Account. Background reads never open a Keychain dialog. An access error does not mean your KAIST password is wrong, and never deletes it.
 - **Saved settings cannot be read:** the app preserves the file and explains its path. Restore it from backup, or move it aside and reopen the app to set up again. For an unsupported newer format, reinstall the newer application first.
+- **Temporary route or DNS cleanup failure:** the helper retries automatically, even after Disconnect. It does not start a new tunnel or send logout through unconfirmed old routes. A corrupt ownership journal is preserved and requires a Mac restart. Reinstalling is not the normal response to a transient network-hook failure.
 - **Helper unavailable:** use **Repair Installation…**. A protocol mismatch requires the [upgrade procedure](installation.md#upgrade) so both components match.
 - **Removal or update failed:** follow [installation recovery](installation.md#failed-upgrades-and-downgrades). Keep any reported backup until recovery is complete.
 
@@ -179,8 +180,8 @@ When reporting a problem, include the app/helper/runtime versions, macOS version
 - A lost path may take roughly a minute to be noticed, plus probe and recovery time. The shield is a periodically checked indication, not continuous proof of reachability.
 - Only IPv4 is supported. Excluded routes and IPv6 tunnel addresses are refused. There is no kill switch. If the tunnel fails, traffic follows whatever routes remain on the Mac and its network.
 - The gateway supplies routes. Split routing sends only the supplied networks through KVPN and uses KAIST DNS for KAIST names. Full routing sends IPv4 traffic and DNS through KAIST. The menu reports which is active. Unrelated browsing speed is not guaranteed.
-- Captive portals need a browser. Availability of Apple's captive check and the KVPN server affects automatic sign-in readiness.
+- Captive portals need a browser. The KVPN server must be reachable before sign-in. Failure of Apple's separate connectivity check does not block a reachable KVPN server.
 - The app starts after login. It cannot renew while the Mac is asleep or logged out, without internet, or when authentication requires user action.
 - Automatic SMS depends on iPhone forwarding, macOS permissions and recognizing the sender. KAIST can change its sign-in pages and break this unofficial client.
 - The copied OpenConnect `nc` protocol is experimental. The transport uses deprecated macOS `sandbox-exec`. Future OS compatibility is not guaranteed.
-- Version 0.3.15 is an installation candidate. Live requested renewal, unattended renewal and physical network transitions require installed checks.
+- Version 0.3.16 is an installation candidate. Live requested renewal, unattended renewal and physical network transitions require installed checks.

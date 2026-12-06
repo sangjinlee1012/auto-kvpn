@@ -195,6 +195,10 @@ struct ActivityView: View {
                 let termination = stop.termination == .signal ? "signal \(stop.status)" : "exit status \(stop.status)"
                 let grace = stop.graceSignalSent ? " · SIGKILL sent after grace period" : ""
                 Text("Transport stopped in \(ReadingFormat.duration(stop.seconds)) · \(termination)\(grace)")
+                if let failure = stop.hookFailure { Text(failure.title) }
+            }
+            ForEach(evidence.networkFailures ?? [], id: \.rawValue) { failure in
+                Text("Network outcome: \(failure.rawValue)")
             }
             if let first = evidence.firstIssue {
                 Text("First issue · \(first.issue.title) · \(ReadingFormat.time(first.time, relativeTo: now, seconds: true))")
@@ -211,7 +215,7 @@ struct ActivityView: View {
 
     private var diagnostics: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Up to 200 recent messages from this app run. Review them before sharing.")
+            Text("Newest messages from this run · up to 200 entries or 16 KiB. Long messages are shortened. Review before sharing.")
                 .font(.caption).foregroundStyle(.secondary)
             ScrollView {
                 Text(model.activity.isEmpty ? "Nothing yet." : model.activity.joined(separator: "\n"))

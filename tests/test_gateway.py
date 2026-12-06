@@ -1,5 +1,7 @@
 """Gateway sign-in decisions, with every HTTP request replaced by a canned page."""
+import io
 import unittest
+import urllib.error
 from unittest.mock import patch
 
 import support  # noqa: F401  (sets the import path)
@@ -109,8 +111,44 @@ class SessionLimitTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertIsNone(self.limit(value))
 
+    def test_optional_session_metadata_failure_does_not_discard_a_valid_sign_in(self):
+        with patch.object(gateway, "_request", side_effect=GatewayError("Unexpectedly large metadata page")):
+            self.assertIsNone(gateway._Gateway().max_session_seconds())
+
+    def test_optional_metadata_does_not_suppress_a_security_failure(self):
+        with patch.object(gateway, "_request", side_effect=gateway.GatewaySecurityError("Unsafe redirect")):
+            with self.assertRaises(gateway.GatewaySecurityError):
+                gateway._Gateway().max_session_seconds()
+
 
 class RequestDestinationTests(unittest.TestCase):
+    def test_manual_redirect_requests_preserve_http_service_failures(self):
+        from unittest.mock import Mock
+        for status in (403, 429, 503):
+            with self.subTest(status=status):
+                response = io.BytesIO(b"Service unavailable")
+                response.geturl = lambda: gateway.PORTAL
+                response.getcode = lambda: status
+                response.headers = {}
+                opener = Mock()
+                opener.open.return_value = response
+                with self.assertRaises(urllib.error.HTTPError) as caught:
+                    gateway._request(opener, gateway.PORTAL)
+                self.assertEqual(caught.exception.code, status)
+                self.assertTrue(caught.exception.closed)
+                self.assertTrue(response.closed)
+
+    def test_oversized_authentication_page_is_rejected_with_bounded_read(self):
+        from unittest.mock import Mock
+        response = io.BytesIO(b"a" * (gateway.MAXIMUM_PAGE_BYTES + 500))
+        response.geturl = lambda: gateway.GATEWAY
+        response.getcode = lambda: 200
+        response.headers = {}
+        opener = Mock()
+        opener.open.return_value = response
+        with self.assertRaisesRegex(GatewayError, "large page"):
+            gateway._request(opener, gateway.GATEWAY)
+
     def test_untrusted_destination_is_rejected_before_the_request(self):
         from unittest.mock import Mock
         for url in ("http://kvpn.kaist.ac.kr/login", "https://other.test/login",

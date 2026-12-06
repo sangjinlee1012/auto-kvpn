@@ -8,11 +8,35 @@ from unittest.mock import Mock, patch
 
 import support  # noqa: F401
 import auth_worker
-from kvpn_gateway import ExistingSessionError, GatewayError
+from kvpn_gateway import AccountRejected, ExistingSessionError, GatewayError, GatewaySecurityError, VerificationRejected
 from kvpn_sms import SMSError
 
 
 class CodeWaitTests(unittest.TestCase):
+    def test_failure_kind_preserves_the_required_recovery(self):
+        import ssl
+        import urllib.error
+        for error, expected in [(AccountRejected("Rejected"), "account"),
+                                (VerificationRejected("Expired"), "verification"),
+                                (GatewaySecurityError("Unsafe redirect"), "security"),
+                                (urllib.error.URLError(ssl.SSLCertVerificationError()), "security"),
+                                (OSError("private exception content"), "network")]:
+            with self.subTest(expected=expected):
+                request = {"username": "u", "password": "p", "realm": "KAIST Members", "expires_at": time.time() + 300}
+                with patch.object(auth_worker.sys, "stdin", io.StringIO(json.dumps(request) + "\n")), \
+                     patch.object(auth_worker, "emit") as emit, patch.object(auth_worker, "sign_in", side_effect=error):
+                    auth_worker.main()
+                self.assertEqual(emit.call_args.args[0]["kind"], expected)
+                self.assertNotIn("private exception content", str(emit.call_args.args[0]))
+
+    def test_changed_page_is_not_reported_as_bad_credentials(self):
+        request = {"username": "u", "password": "p", "realm": "KAIST Members", "expires_at": time.time() + 300}
+        incoming = io.StringIO(json.dumps(request) + "\n")
+        with patch.object(auth_worker.sys, "stdin", incoming), patch.object(auth_worker, "emit") as emit, \
+             patch.object(auth_worker, "sign_in", side_effect=GatewayError("No login form. No code was requested.")):
+            auth_worker.main()
+        self.assertEqual(emit.call_args.args[0]["kind"], "protocol")
+
     def test_automatic_code_uses_the_mark_before_requesting_sms(self):
         reader = Mock()
         reader.find_sender.return_value = "KAIST-SENDER"

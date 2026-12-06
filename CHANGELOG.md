@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.16 — 2026-12-06 (installation candidate)
+
+- Renewal no longer treats an old disconnect-hook error as a new setup failure. Cleanup and logout remain ordered, and transient cleanup retries without user intervention.
+- Route ownership is recorded before mutation and retained when lookup, deletion, DNS removal or journal persistence is unconfirmed. Actual route state, including destination and mask, is checked instead of trusting the route command's exit status. Corrupt ownership is preserved.
+- Retry uses a new sign-in after logout instead of trying to resume a missing session. The retry timer retains its elapsed deadline so a persistent failure cannot postpone recovery indefinitely. Renewal records retain fixed network failure codes and hook stage, launch error and exit evidence without raw transport output or secrets.
+- A reachable KVPN server is no longer blocked by the separate Apple connectivity check. New checks do not reuse stale in-flight results. Changed sign-in pages, rejected codes and HTTP service failures have distinct diagnoses. Missing optional expiry metadata no longer discards a valid session.
+- Busy Messages databases cannot hide codes behind a 200-message cutoff. Queries, sign-in pages, cancelled workers and diagnostic replies have explicit resource bounds. Startup lock errors are reported and command startup retries have a time budget. Removal preserves spaces in a user's home path.
+- The failure model distinguishes offline verification from live qualification. This candidate still requires installed renewal and physical-network tests before a stable release.
+
 ## 0.3.15 — 2026-12-06 (installation candidate)
 
 - **Renew Session…** in the connected status panel starts an early renewal after confirmation. Scheduled renewal continues automatically using the new session's expiry.
