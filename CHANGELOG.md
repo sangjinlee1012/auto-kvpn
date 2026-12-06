@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.17 — 2026-12-07 (installation candidate)
+
+- The VPN server's own route stays on the physical network. Earlier versions skipped it when macOS held a cached copy of the default route for the server, and KAIST's 143.248.0.0/16 route then carried the transport's own packets into the tunnel. Before each reconnection attempt the route now follows the current network, as vpnc-script does.
+- Route decisions and their verification read the kernel routing table once before and once after the changes, instead of launching route(8) three times per route. Setting up KAIST's 46 routes takes about a third of the commands.
+- The helper answers status while a network hook installs routes. A busy helper no longer shows "does not answer. Repair the installation." The app reports an unanswered helper only after three missed status checks in a row.
+- A single lost KAIST DNS reply no longer shows Waiting or records a recovery. Each question is sent up to three times, and an unanswered check is repeated after ten seconds. Two in a row still rebuild the transport.
+- The helper keeps a redacted transport log in `/Library/Logs/auto-kvpn/transport.log`, readable by administrators and limited to two 1 MiB files. It holds OpenConnect's messages and the helper's network steps, without cookies, codes, passwords, user names or phone numbers.
+- The server route and its repair are verified against a simulated routing table only. A Mac moving between networks still needs the installed check.
+
 ## 0.3.16 — 2026-12-06 (installation candidate)
 
 - Renewal no longer treats an old disconnect-hook error as a new setup failure. Cleanup and logout remain ordered, and transient cleanup retries without user intervention.

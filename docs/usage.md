@@ -191,4 +191,5 @@ When reporting a problem, include the app/helper/runtime versions, macOS version
 - The app starts after login. It cannot renew while the Mac is asleep or logged out, without internet, or when authentication requires user action.
 - Automatic SMS depends on iPhone forwarding, macOS permissions and recognizing the sender. KAIST can change its sign-in pages and break this unofficial client.
 - The copied OpenConnect `nc` protocol is experimental. The transport uses deprecated macOS `sandbox-exec`. Future OS compatibility is not guaranteed.
-- Version 0.3.16 is an installation candidate. Live requested renewal, unattended renewal and physical network transitions require installed checks.
+- The VPN server's own route, and its repair before each reconnection, are tested against a simulated routing table that reproduces what a Mac was seen to do. They have not yet been observed on a Mac moving between networks.
+- Version 0.3.17 is an installation candidate. Live requested renewal, unattended renewal and physical network transitions require installed checks.
