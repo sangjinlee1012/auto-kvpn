@@ -30,7 +30,7 @@ struct HelperMain {
         do {
             let value = try String(contentsOfFile: helperRoot + "/allowed-uid", encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
             guard let owner = uid_t(value), owner >= 501 else { throw KVPNError.message("Invalid installed owner.") }
-            let helper = Helper()
+            let helper = Helper(log: TransportLog())
             let server = LocalServer()
             try server.start(path: helperSocket, owner: owner, handler: helper.handle)
             signal(SIGTERM, SIG_IGN)

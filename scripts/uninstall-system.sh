@@ -29,7 +29,7 @@ if [[ -f /var/run/auto-kvpn-helper/routes.json ]] &&
     echo 'VPN route cleanup is incomplete. Nothing was removed. Choose Disconnect and retry removal.' >&2
     exit 1
 fi
-/bin/rm -rf /Applications/AutoKVPN.app /Library/PrivilegedHelperTools/local.auto-kvpn /var/run/auto-kvpn-helper
+/bin/rm -rf /Applications/AutoKVPN.app /Library/PrivilegedHelperTools/local.auto-kvpn /var/run/auto-kvpn-helper /Library/Logs/auto-kvpn
 /bin/rm -f /Library/LaunchDaemons/local.auto-kvpn.helper.plist "$user_home/Library/LaunchAgents/local.auto-kvpn.app.plist"
 if [[ $(/usr/bin/readlink "$user_home/.local/bin/auto-kvpn" || true) == /Applications/AutoKVPN.app/Contents/MacOS/auto-kvpn ]]; then
     /bin/rm -f "$user_home/.local/bin/auto-kvpn"

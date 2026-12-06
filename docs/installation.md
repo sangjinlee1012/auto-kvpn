@@ -85,7 +85,7 @@ Choose **Settings → Setup → Remove Auto KVPN…**, or run this in the source
 ./scripts/uninstall.sh
 ```
 
-Removal stops the helper and removes the app, helper payload, launchd definitions and command link. It refuses to erase installation files while the helper is still unloading or its route journal shows incomplete cleanup. Follow the reported recovery step and retry. Do not simply drag the app to Trash, because that leaves the privileged helper installed.
+Removal stops the helper and removes the app, helper payload, transport log, launchd definitions and command link. It refuses to erase installation files while the helper is still unloading or its route journal shows incomplete cleanup. Follow the reported recovery step and retry. Do not simply drag the app to Trash, because that leaves the privileged helper installed.
 
 Removal retains the account preferences, display refresh preference and the Keychain item. It also retains saved Activity and the local signing identity so a later installation can use it. To remove the account and saved Activity completely after removal:
 
@@ -108,6 +108,7 @@ The signing identity is not the KAIST password. Keep it if you may reinstall. Le
 | `/Applications/AutoKVPN.app` | Menu app, command, authentication worker, generated offline guides and license |
 | `/Library/PrivilegedHelperTools/local.auto-kvpn` | Root-owned helper, OpenConnect, libraries, certificates, removal script and version metadata |
 | `/Library/LaunchDaemons/local.auto-kvpn.helper.plist` | Supervises the helper |
+| `/Library/Logs/auto-kvpn/transport.log` | The helper's redacted record of OpenConnect messages and its network steps. Readable by administrators. At most two 1 MiB files. No cookie, code, password, user name or phone number. Removed with the app. |
 | `~/Library/LaunchAgents/local.auto-kvpn.app.plist` | Starts the app after login and unexpected exits |
 | `~/.local/bin/auto-kvpn` | Link to the installed command |
 | `~/Library/Application Support/auto-kvpn/activity.sqlite3` | On-device connection activity. Up to 30 days and 1,000 entries. Clear it from Settings → Activity. |

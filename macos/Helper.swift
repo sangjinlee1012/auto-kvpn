@@ -10,6 +10,7 @@ final class Helper {
 
     private let lock = NSRecursiveLock()
     private let network: NetworkConfiguration
+    private let log: TransportLog?
     private let launchTransport: (Process) throws -> Void
     private let stopGrace: TimeInterval
     private let logOut: (String, @escaping (LogoutResult) -> Void) -> Void
@@ -40,11 +41,12 @@ final class Helper {
     private var published: [String: Any] = [:]
     private let publishing = NSLock()
 
-    /// Tests substitute process launch and elapsed grace time. Neither is controllable through IPC.
-    init(network: NetworkConfiguration = NetworkConfiguration(), stopGrace: TimeInterval = 8,
+    /// Tests substitute process launch, elapsed grace time and the log file. None is controllable through IPC.
+    init(network: NetworkConfiguration = NetworkConfiguration(), stopGrace: TimeInterval = 8, log: TransportLog? = nil,
          logOut: @escaping (String, @escaping (LogoutResult) -> Void) -> Void = SessionLogout.start,
          launchTransport: @escaping (Process) throws -> Void = { try $0.run() }) {
         self.network = network
+        self.log = log
         self.stopGrace = stopGrace
         self.logOut = logOut
         self.launchTransport = launchTransport
@@ -80,12 +82,14 @@ final class Helper {
                 try start()
             case "resume":
                 guard body.count == 1 else { throw KVPNError.message("Unexpected request fields.") }
+                record("Rebuild requested.")
                 if let process, process.isRunning {
                     stopTransport(process)
                     message = "Closing the previous transport before rebuilding routes."
                 } else { try start() }
             case "stop":
                 guard body.count == 1 else { throw KVPNError.message("Unexpected request fields.") }
+                record("Stop requested.")
                 if logoutCookie == nil && !loggingOut {
                     if let process, process.isRunning {
                         recordingLogoutTransportStop = true
@@ -108,14 +112,20 @@ final class Helper {
                     throw KVPNError.message("Network hooks require the managed root process.")
                 }
                 managedHook = true
-                switch values["reason"] {
+                let reason = values["reason"] ?? ""
+                record("Network hook \(reason).")
+                switch reason {
                 case "pre-init": break
                 case "connect":
                     guard !stoppingTransport else { return status() }
                     let configuration = try TunnelConfiguration(values)
                     message = "Configuring the VPN interface, routes and DNS."
                     _ = status()
+                    let began = ProcessInfo.processInfo.systemUptime
                     try network.apply(configuration)
+                    record(String(format: "Configured %@ with %d %@-tunnel routes and DNS in %.2f s.", configuration.device,
+                                  configuration.networks.count, configuration.full ? "full" : "split",
+                                  ProcessInfo.processInfo.systemUptime - began))
                     phase = "connected"
                     message = "VPN interface and routes are configured."
                 case "reconnect":
@@ -129,9 +139,16 @@ final class Helper {
                     phase = "recovering"
                     message = "VPN transport interrupted."
                     // OpenConnect asks again before each attempt, so a missing physical route is not fatal here.
-                    do { try network.repairServerRoute() }
-                    catch { message = "VPN transport interrupted. Waiting for a network route to the VPN server." }
-                case "disconnect": network.cleanup()
+                    do {
+                        try network.repairServerRoute()
+                        record("The VPN server route follows the current network.")
+                    } catch {
+                        message = "VPN transport interrupted. Waiting for a network route to the VPN server."
+                        record("The VPN server route could not be repaired: \(Self.name(of: error)).")
+                    }
+                case "disconnect":
+                    network.cleanup()
+                    record(network.cleanupFailure.map { "Cleanup is pending: \($0.rawValue)." } ?? "Routes and DNS removed.")
                 default: throw KVPNError.message("Unsupported network hook.")
                 }
             default: throw KVPNError.message("Unsupported operation.")
@@ -139,6 +156,7 @@ final class Helper {
             return status()
         } catch {
             if managedHook {
+                record("Network hook \(((body["values"] as? [String: String])?["reason"]) ?? "") failed: \(Self.name(of: error)). Closing the transport.")
                 hookRejected = true
                 if case KVPNError.networkUnavailable = error { networkFailure = nil }
                 else { networkFailure = error as? NetworkFailure ?? .unclassified }
@@ -150,6 +168,18 @@ final class Helper {
             }
             return ["error": error.localizedDescription]
         }
+    }
+
+    /// Append to the transport log without this helper's session cookies.
+    private func record(_ line: String) {
+        log?.record(line, secrets: [cookie, logoutCookie].compactMap { $0 })
+    }
+
+    /// A fixed name for a network outcome. Free text from other errors is not logged.
+    private static func name(of error: Error) -> String {
+        if let failure = error as? NetworkFailure { return failure.rawValue }
+        if case KVPNError.networkUnavailable = error { return "networkUnavailable" }
+        return "unclassified"
     }
 
     /// Best effort within launchd's ten-second exit limit. Ordinary renewal uses the full logout timeout.
@@ -197,6 +227,7 @@ final class Helper {
         if stoppingTransport { return }
         pendingTransportStop = PendingTransportStop()
         phase = "stopping"
+        record("Closing OpenConnect.")
         kill(child.processIdentifier, SIGHUP)
         DispatchQueue.global().asyncAfter(deadline: .now() + stopGrace) { [weak self] in
             guard let self else { return }
@@ -204,6 +235,7 @@ final class Helper {
             defer { self.lock.unlock() }
             if self.process === child, child.isRunning {
                 self.pendingTransportStop?.graceSignalSent = kill(child.processIdentifier, SIGKILL) == 0
+                self.record("OpenConnect did not close within \(Int(self.stopGrace)) s and was force-stopped.")
             }
         }
     }
@@ -223,6 +255,7 @@ final class Helper {
             self.lock.lock()
             defer { self.lock.unlock() }
             self.logoutResult = result
+            self.record("Logout: \(result.title).")
             self.loggingOut = false
             self.phase = "stopped"
             self.message = result.outcome.title + "."
@@ -233,6 +266,7 @@ final class Helper {
     /// Only retry known transient failures. No sign-in, SMS or new transport is started here.
     private func cleanupAndFinish() {
         network.cleanup()
+        record(network.cleanupFailure.map { "Cleanup is pending: \($0.rawValue)." } ?? "Routes and DNS removed.")
         guard let failure = network.cleanupFailure else {
             cleanupPolicy.networkChanged()
             finishLogout()
@@ -294,6 +328,7 @@ final class Helper {
                     graceSignalSent: stop.graceSignalSent, termination: ended.terminationReason == .uncaughtSignal ? .signal : .exit,
                     status: ended.terminationStatus, hookFailure: self.hookFailure)
             }
+            self.record("OpenConnect ended: \(ended.terminationReason == .uncaughtSignal ? "signal" : "exit status") \(ended.terminationStatus).")
             self.pendingTransportStop = nil
             self.recordingLogoutTransportStop = false
             self.message = ended.terminationStatus == 0 ? "VPN transport stopped." : "VPN transport exited. Recovery is pending."
@@ -309,6 +344,7 @@ final class Helper {
         message = "Starting VPN transport."
         do {
             try launchTransport(child)
+            record("OpenConnect started.")
             defer { try? input.fileHandleForWriting.close() }
             try input.fileHandleForWriting.write(contentsOf: Data("DSID=\(cookie)\n".utf8))
             try input.fileHandleForWriting.close()
@@ -339,9 +375,11 @@ final class Helper {
         outputBuffer.append(data)
         if outputBuffer.count > 8192 { outputBuffer = outputBuffer.suffix(8192) }
         while let newline = outputBuffer.firstIndex(of: 10) {
-            let line = String(decoding: outputBuffer.prefix(upTo: newline), as: UTF8.self).lowercased()
+            let raw = String(decoding: outputBuffer.prefix(upTo: newline), as: UTF8.self)
+            let line = raw.lowercased()
             outputBuffer.removeSubrange(...newline)
-            // Raw transport output is never persisted or returned, even on errors.
+            // Raw transport output is never returned. Only its redacted copy is kept, in the transport log.
+            record("openconnect: " + raw)
             if line == "logout successful." { logoutResult = LogoutResult(.succeeded) }
             if line == "logout failed." { logoutResult = LogoutResult(.failed) }
             if line.contains("cookie was rejected") || line.contains("session expired") || line.contains("cookie is no longer valid") {

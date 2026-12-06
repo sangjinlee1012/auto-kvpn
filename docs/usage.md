@@ -169,6 +169,13 @@ These operations never return passwords, cookies or SMS codes. They do not grant
 - **Saved password is inaccessible:** choose **Settings → Account → Allow Keychain Access…**, then **Always Allow** in the macOS dialog. This reads the existing password. It does not replace it. If no item exists, save the KAIST password in Account. Background reads never open a Keychain dialog. An access error does not mean your KAIST password is wrong, and never deletes it.
 - **Saved settings cannot be read:** the app preserves the file and explains its path. Restore it from backup, or move it aside and reopen the app to set up again. For an unsupported newer format, reinstall the newer application first.
 - **Temporary route or DNS cleanup failure:** the helper retries automatically, even after Disconnect. It does not start a new tunnel or send logout through unconfirmed old routes. A corrupt ownership journal is preserved and requires a Mac restart. Reinstalling is not the normal response to a transient network-hook failure.
+- **The tunnel failed or would not set up:** the helper keeps a redacted record of OpenConnect's messages and its own network steps. An administrator account can read it without `sudo`:
+
+  ```bash
+  tail -n 50 /Library/Logs/auto-kvpn/transport.log
+  ```
+
+  It holds no cookies, codes, passwords, user names or phone numbers. It does hold IP addresses and times. It keeps at most two files of 1 MiB each.
 - **Helper unavailable:** use **Repair Installation…**. A protocol mismatch requires the [upgrade procedure](installation.md#upgrade) so both components match.
 - **Removal or update failed:** follow [installation recovery](installation.md#failed-upgrades-and-downgrades). Keep any reported backup until recovery is complete.
 
