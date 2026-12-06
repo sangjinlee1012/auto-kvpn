@@ -20,7 +20,8 @@ struct HelperMain {
                     key.hasPrefix("INTERNAL_IP") || key.hasPrefix("CISCO_SPLIT")
             }
             do {
-                let result = try request(helperSocket, ["operation": "network", "values": allowed])
+                // OpenConnect waits for this hook. Installing many routes on a loaded Mac can take seconds.
+                let result = try request(helperSocket, ["operation": "network", "values": allowed], timeout: 60)
                 if result["error"] != nil { fputs("KVPN network configuration failed.\n", stderr); exit(1) }
             } catch { fputs("KVPN network helper unavailable.\n", stderr); exit(1) }
             return

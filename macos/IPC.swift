@@ -230,8 +230,9 @@ func sendJSON(_ object: [String: Any], to fd: Int32) throws {
     }
 }
 
-func receiveJSON(from fd: Int32) throws -> [String: Any] {
-    let deadline = DispatchTime.now().uptimeNanoseconds + 10_000_000_000
+/// Wait at most `timeout` seconds for one newline-terminated JSON object.
+func receiveJSON(from fd: Int32, timeout: TimeInterval = 10) throws -> [String: Any] {
+    let deadline = DispatchTime.now().uptimeNanoseconds + UInt64(timeout * 1e9)
     var data = Data()
     var buffer = [UInt8](repeating: 0, count: 1024)
     while data.count <= maximumMessage {
@@ -254,7 +255,8 @@ func receiveJSON(from fd: Int32) throws -> [String: Any] {
     throw KVPNError.message("Request is too large.")
 }
 
-func request(_ path: String, _ body: [String: Any]) throws -> [String: Any] {
+/// Send one request and wait at most `timeout` seconds for its reply.
+func request(_ path: String, _ body: [String: Any], timeout: TimeInterval = 10) throws -> [String: Any] {
     let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
     guard fd >= 0 else { throw KVPNError.message("Cannot create local socket.") }
     defer { Darwin.close(fd) }
@@ -270,12 +272,18 @@ func request(_ path: String, _ body: [String: Any]) throws -> [String: Any] {
         throw KVPNError.message("Local service has an unexpected owner.")
     }
     try sendJSON(body, to: fd)
-    return try receiveJSON(from: fd)
+    return try receiveJSON(from: fd, timeout: timeout)
 }
 
+/// Serves a few clients at once, so a status request never waits behind a slow request such as a
+/// network hook that is installing routes. Handlers must be safe to call from several threads.
 final class LocalServer {
+    static let concurrentClients = 4
+
     private var descriptor: Int32 = -1
-    private let queue = DispatchQueue(label: "local.auto-kvpn.socket")
+    private let acceptor = DispatchQueue(label: "local.auto-kvpn.socket")
+    private let workers = DispatchQueue(label: "local.auto-kvpn.requests", attributes: .concurrent)
+    private let slots = DispatchSemaphore(value: LocalServer.concurrentClients)
 
     func start(path: String, owner: uid_t, handler: @escaping ([String: Any], uid_t) -> [String: Any]) throws {
         let directory = (path as NSString).deletingLastPathComponent
@@ -298,23 +306,32 @@ final class LocalServer {
               listen(descriptor, 8) == 0 else {
             throw KVPNError.message("Cannot bind local service.")
         }
-        queue.async { [self] in
+        acceptor.async { [self] in
             while true {
+                slots.wait()
                 let client = accept(descriptor, nil, nil)
-                if client < 0 { continue }
-                guard (try? configureSocket(client)) != nil else { Darwin.close(client); continue }
-                var user: uid_t = 0
-                var group: gid_t = 0
-                if getpeereid(client, &user, &group) == 0 && (user == owner || (geteuid() == 0 && user == 0)) {
-                    do {
-                        let incoming = try receiveJSON(from: client)
-                        try sendJSON(handler(incoming, user), to: client)
-                    } catch {
-                        try? sendJSON(["error": "Invalid or incomplete request."], to: client)
+                if client < 0 { slots.signal(); continue }
+                workers.async { [self] in
+                    defer {
+                        Darwin.close(client)
+                        slots.signal()
                     }
+                    serve(client, owner: owner, handler: handler)
                 }
-                Darwin.close(client)
             }
+        }
+    }
+
+    private func serve(_ client: Int32, owner: uid_t, handler: ([String: Any], uid_t) -> [String: Any]) {
+        guard (try? configureSocket(client)) != nil else { return }
+        var user: uid_t = 0
+        var group: gid_t = 0
+        guard getpeereid(client, &user, &group) == 0 && (user == owner || (geteuid() == 0 && user == 0)) else { return }
+        do {
+            let incoming = try receiveJSON(from: client)
+            try sendJSON(handler(incoming, user), to: client)
+        } catch {
+            try? sendJSON(["error": "Invalid or incomplete request."], to: client)
         }
     }
 }

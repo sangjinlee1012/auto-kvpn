@@ -115,4 +115,34 @@ struct RoutingTests {
         #expect(kernel.tunnelRoutes.isEmpty)
         #expect(kernel.journal.isEmpty)
     }
+
+    @Test func aStatusRequestIsAnsweredWhileAHookConfiguresManyRoutes() throws {
+        let kernel = SimulatedKernel()
+        kernel.commandDelay = 0.07
+        let (helper, pid) = try runningHelper(kernel)
+        defer { _ = helper.handle(["operation": "stop"], peer: 501) }
+        let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("k" + UUID().uuidString.prefix(6))
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let socket = folder.appendingPathComponent("s").path
+        let server = LocalServer()
+        // The real helper accepts hooks only from root. Here the test's own user stands in for root.
+        try server.start(path: socket, owner: getuid()) { body, peer in
+            helper.handle(body, peer: body["operation"] as? String == "network" ? 0 : peer)
+        }
+        let hookDone = DispatchSemaphore(value: 0)
+        var hookReply: [String: Any] = [:]
+        DispatchQueue.global().async {
+            hookReply = (try? request(socket, ["operation": "network", "values": kaistSplitTunnel(pid: pid)])) ?? ["error": "no reply"]
+            hookDone.signal()
+        }
+        Thread.sleep(forTimeInterval: 0.3)
+        let asked = Date()
+        let status = try request(socket, ["operation": "status"])
+        #expect(Date().timeIntervalSince(asked) < 1)
+        #expect(isHelperStatus(status))
+        try #require(hookDone.wait(timeout: .now() + 30) == .success)
+        #expect(hookReply["error"] == nil)
+        #expect(hookReply["phase"] as? String == "connected")
+        #expect(kernel.tunnelRoutes.count == 46)
+    }
 }

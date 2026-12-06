@@ -25,7 +25,7 @@ flowchart LR
 - `macos/Credentials.swift` owns serialized file-based Keychain access. `macos/Authentication.swift` owns account preferences and private pipes to `auth_worker.py`. The Python worker reuses `kvpn_gateway.py` and `kvpn_sms.py`.
 - `macos/Helper.swift` owns exactly one OpenConnect child. It signals its own child, never a caller-supplied process ID. `macos/SessionLogout.swift` owns the fixed, bounded HTTPS logout after transport cleanup.
 - `macos/NetworkConfiguration.swift` validates gateway network values and performs a route transaction through `macos/SystemNetwork.swift`. It decides and verifies against one read of the kernel routing table, which `macos/RoutingTable.swift` decodes.
-- `macos/IPC.swift` owns bounded local JSON messages and Unix socket peer checks.
+- `macos/IPC.swift` owns bounded local JSON messages and Unix socket peer checks. Its server answers up to four clients at once. While a network hook or cleanup holds the helper, a status request gets the helper's latest status instead of waiting. The network hook waits up to 60 seconds for its reply. Other requests wait 10 seconds.
 - `scripts/` owns building, installation, removal and testing. `docs/usage.md` and `docs/installation.md` are the user guides. Pandoc generates their bundled HTML through `scripts/build-help.sh`. The generated HTML is not committed.
 
 ## Privilege boundary

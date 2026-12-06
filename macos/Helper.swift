@@ -36,6 +36,9 @@ final class Helper {
     private var hookRejected = false
     private var outputBuffer = Data()
     private var started = Date.distantPast
+    /// The latest status, for status requests that arrive while another request holds the lock.
+    private var published: [String: Any] = [:]
+    private let publishing = NSLock()
 
     /// Tests substitute process launch and elapsed grace time. Neither is controllable through IPC.
     init(network: NetworkConfiguration = NetworkConfiguration(), stopGrace: TimeInterval = 8,
@@ -46,10 +49,18 @@ final class Helper {
         self.logOut = logOut
         self.launchTransport = launchTransport
         if network.cleanupFailure != nil { cleanupAndFinish() }
+        _ = status()
     }
 
     func handle(_ body: [String: Any], peer: uid_t) -> [String: Any] {
-        lock.lock()
+        // A status request never waits for a network hook or cleanup in progress. It gets the latest status.
+        if body.count == 1 && body["operation"] as? String == "status" {
+            guard lock.try() else {
+                publishing.lock()
+                defer { publishing.unlock() }
+                return published
+            }
+        } else { lock.lock() }
         defer { lock.unlock() }
         var managedHook = false
         do {
@@ -101,7 +112,10 @@ final class Helper {
                 case "pre-init": break
                 case "connect":
                     guard !stoppingTransport else { return status() }
-                    try network.apply(TunnelConfiguration(values))
+                    let configuration = try TunnelConfiguration(values)
+                    message = "Configuring the VPN interface, routes and DNS."
+                    _ = status()
+                    try network.apply(configuration)
                     phase = "connected"
                     message = "VPN interface and routes are configured."
                 case "reconnect":
@@ -158,6 +172,7 @@ final class Helper {
         }
     }
 
+    /// Current status. Every call also becomes the status answered while the lock is busy.
     private func status() -> [String: Any] {
         var fields: [String: Any] = ["protocol": helperProtocolVersion, "version": applicationVersion, "runtime": installedRuntimeVersion,
          "phase": phase, "message": message, "network_error": (network.cleanupFailure ?? networkFailure)?.localizedDescription ?? "",
@@ -171,6 +186,9 @@ final class Helper {
         fields.merge(logoutResult?.helperFields ?? ["logout": ""]) { _, current in current }
         if let logoutTransportStop { fields["transport_stop"] = logoutTransportStop.helperFields }
         if let hookFailure { fields["network_hook"] = hookFailure.helperFields }
+        publishing.lock()
+        published = fields
+        publishing.unlock()
         return fields
     }
 
