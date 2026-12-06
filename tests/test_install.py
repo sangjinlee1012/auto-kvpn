@@ -38,7 +38,9 @@ mode=$2
 # Functions have their own positional parameters, so retain the fixture values explicitly.
 existing=$4
 helper_loaded() { [[ $existing == yes ]]; }
-unload_helper() { [[ $mode != unload-fails ]]; }
+order=$3/order
+hand_over_session() { echo "hand over $1" >> "$order"; [[ $mode != hand-over-fails ]]; }
+unload_helper() { echo unload >> "$order"; [[ $mode != unload-fails ]]; }
 replace_installation "$3/stage" "$3/helper" "$3/app" "$3/service.plist"
 '''
         result = subprocess.run(["/bin/bash", "-c", code, "installation-test", str(SCRIPT), mode,
@@ -52,6 +54,16 @@ replace_installation "$3/stage" "$3/helper" "$3/app" "$3/service.plist"
         self.assertEqual((root / "app/identity").read_text(), "new")
         self.assertEqual((root / "service.plist").read_text(), "new")
         self.assertFalse((root / "stage").exists())
+
+    def test_the_old_helper_hands_its_session_over_before_it_is_stopped(self):
+        root, result = self.transaction("success")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((root / "order").read_text().splitlines(), [f"hand over {root / 'helper'}", "unload"])
+
+    def test_an_old_helper_without_hand_over_does_not_stop_the_upgrade(self):
+        root, result = self.transaction("hand-over-fails")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((root / "helper/identity").read_text(), "new")
 
     def test_bootstrap_failure_restores_previous_installation(self):
         root, result = self.transaction("bootstrap-fails")

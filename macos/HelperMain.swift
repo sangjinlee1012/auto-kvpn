@@ -13,6 +13,11 @@ struct HelperMain {
                   result["network_error"] as? String == "" else { exit(1) }
             return
         }
+        // Installer step before this helper is replaced: keep the working session for the next helper.
+        if CommandLine.arguments == [CommandLine.arguments[0], "--hand-over"] {
+            guard let result = try? request(helperSocket, ["operation": "handover"], timeout: 15), result["error"] == nil else { exit(1) }
+            return
+        }
         if CommandLine.arguments == [CommandLine.arguments[0], "--network-hook"] {
             let environment = ProcessInfo.processInfo.environment
             let allowed = environment.filter { key, _ in
@@ -30,7 +35,7 @@ struct HelperMain {
         do {
             let value = try String(contentsOfFile: helperRoot + "/allowed-uid", encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
             guard let owner = uid_t(value), owner >= 501 else { throw KVPNError.message("Invalid installed owner.") }
-            let helper = Helper(log: TransportLog())
+            let helper = Helper(log: TransportLog(), handoff: SessionHandoff())
             let server = LocalServer()
             try server.start(path: helperSocket, owner: owner, handler: helper.handle)
             signal(SIGTERM, SIG_IGN)

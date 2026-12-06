@@ -14,6 +14,7 @@ final class Helper {
     private let launchTransport: (Process) throws -> Void
     private let stopGrace: TimeInterval
     private let logOut: (String, @escaping (LogoutResult) -> Void) -> Void
+    private let handoff: SessionHandoff?
     private var process: Process?
     private var pendingTransportStop: PendingTransportStop?
     private var stoppingTransport: Bool { pendingTransportStop != nil }
@@ -26,6 +27,9 @@ final class Helper {
     private var cookie: String?
     private var expires = Date.distantPast
     private var sessionStarted = Date.distantPast
+    /// The installer asked to keep the session for the next helper. Shutdown then closes the transport
+    /// without a logout. An explicit Stop or a new session ends this.
+    private var keptForSuccessor = false
     private var phase = "stopped"
     private var message = "Disconnected."
     private var networkFailure: NetworkFailure?
@@ -41,15 +45,26 @@ final class Helper {
     private var published: [String: Any] = [:]
     private let publishing = NSLock()
 
-    /// Tests substitute process launch, elapsed grace time and the log file. None is controllable through IPC.
+    /// Tests substitute process launch, elapsed grace time, the log file and the hand-over file. None is
+    /// controllable through IPC.
     init(network: NetworkConfiguration = NetworkConfiguration(), stopGrace: TimeInterval = 8, log: TransportLog? = nil,
+         handoff: SessionHandoff? = nil,
          logOut: @escaping (String, @escaping (LogoutResult) -> Void) -> Void = SessionLogout.start,
          launchTransport: @escaping (Process) throws -> Void = { try $0.run() }) {
         self.network = network
         self.log = log
         self.stopGrace = stopGrace
+        self.handoff = handoff
         self.logOut = logOut
         self.launchTransport = launchTransport
+        // A session the previous helper kept during an upgrade. The app resumes it without a new sign-in.
+        if let kept = handoff?.take() {
+            cookie = kept.cookie
+            sessionStarted = kept.startedAt
+            expires = kept.expires
+            message = "The VPN session was kept through the helper upgrade."
+            record("Session kept from the previous helper.")
+        }
         if network.cleanupFailure != nil { cleanupAndFinish() }
         _ = status()
     }
@@ -76,6 +91,8 @@ final class Helper {
                       let lifetime = body["lifetime"] as? Double, lifetime.isFinite,
                       (1...36_000).contains(lifetime) else { throw KVPNError.message("Invalid session.") }
                 guard process == nil, !loggingOut, logoutCookie == nil else { return status() }
+                keptForSuccessor = false
+                handoff?.discard()
                 cookie = supplied
                 sessionStarted = Date()
                 expires = sessionStarted.addingTimeInterval(lifetime)
@@ -90,6 +107,9 @@ final class Helper {
             case "stop":
                 guard body.count == 1 else { throw KVPNError.message("Unexpected request fields.") }
                 record("Stop requested.")
+                // An explicit Stop ends the session, including one kept for the next helper.
+                keptForSuccessor = false
+                handoff?.discard()
                 if logoutCookie == nil && !loggingOut {
                     if let process, process.isRunning {
                         recordingLogoutTransportStop = true
@@ -106,6 +126,20 @@ final class Helper {
                     stopTransport(process)
                 } else { cleanupAndFinish() }
                 message = "Disconnecting."
+            case "handover":
+                // The installer is about to replace this helper. Keep the session for the next one instead of
+                // logging it out, and close the transport, which ends with this process.
+                guard peer == 0, body.count == 1, let handoff else { throw KVPNError.message("Only the installer can hand over the session.") }
+                record("Hand-over requested.")
+                if let cookie, expires > Date(), logoutCookie == nil, !loggingOut {
+                    try handoff.save(HandedOverSession(cookie: cookie, startedAt: sessionStarted, expires: expires))
+                    keptForSuccessor = true
+                    record("Session kept for the next helper.")
+                }
+                if let process, process.isRunning {
+                    stopTransport(process)
+                    message = "Closing the tunnel for the helper upgrade."
+                }
             case "network":
                 guard peer == 0, let values = body["values"] as? [String: String],
                       let process, values["VPNPID"] == String(process.processIdentifier) else {
@@ -183,8 +217,17 @@ final class Helper {
     }
 
     /// Best effort within launchd's ten-second exit limit. Ordinary renewal uses the full logout timeout.
-    func shutdown() {
-        _ = handle(["operation": "stop"], peer: 0)
+    /// After a hand-over the transport closes without a logout, because the next helper owns the session.
+    func shutdown(then finish: @escaping () -> Void = { exit(0) }) {
+        lock.lock()
+        if keptForSuccessor {
+            record("Shutting down. The session stays with the next helper.")
+            if let process, process.isRunning { stopTransport(process) } else { cleanupAndFinish() }
+            lock.unlock()
+        } else {
+            lock.unlock()
+            _ = handle(["operation": "stop"], peer: 0)
+        }
         DispatchQueue.global().async { [self] in
             let deadline = Date().addingTimeInterval(8)
             while Date() < deadline {
@@ -198,7 +241,7 @@ final class Helper {
             if let process, process.isRunning { kill(process.processIdentifier, SIGKILL) }
             network.cleanup()
             lock.unlock()
-            exit(0)
+            finish()
         }
     }
 

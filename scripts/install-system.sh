@@ -14,6 +14,10 @@ unload_helper() {
 
 load_helper() { /bin/launchctl bootstrap system "$1"; }
 
+# Ask the installed helper to keep its working session for the helper being installed, so replacing it
+# does not log out. A helper older than 0.3.17 cannot, and logs the session out when it stops.
+hand_over_session() { [[ -x $1/AutoKVPNHelper ]] && "$1/AutoKVPNHelper" --hand-over >/dev/null 2>&1; }
+
 check_new_helper() {
     for _ in {1..20}; do
         /Library/PrivilegedHelperTools/local.auto-kvpn/AutoKVPNHelper --check && return 0
@@ -79,6 +83,7 @@ replace_installation() (
     trap finish EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
+    hand_over_session "$root" || true
     unload_helper
     unloaded=1
     if [[ -e $root ]]; then /bin/mv "$root" "$stage/previous-helper"; old_helper=1; fi

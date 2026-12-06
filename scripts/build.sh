@@ -62,7 +62,7 @@ compile_command() {
 }
 
 compile_helper() {
-    xcrun swiftc -O -o build/helper/AutoKVPNHelper macos/Version.swift macos/IPC.swift macos/Recovery.swift macos/Validation.swift macos/SystemNetwork.swift macos/RoutingTable.swift macos/NetworkConfiguration.swift macos/TransportLog.swift macos/Helper.swift macos/SessionLogout.swift macos/HelperMain.swift
+    xcrun swiftc -O -o build/helper/AutoKVPNHelper macos/Version.swift macos/IPC.swift macos/Recovery.swift macos/Validation.swift macos/SystemNetwork.swift macos/RoutingTable.swift macos/NetworkConfiguration.swift macos/TransportLog.swift macos/SessionHandoff.swift macos/Helper.swift macos/SessionLogout.swift macos/HelperMain.swift
 }
 
 package_app() {
