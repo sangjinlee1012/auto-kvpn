@@ -114,6 +114,10 @@ final class Controller {
     /// Two in a row mean KAIST is silent through the tunnel.
     private var kaistSilent: Bool { kaistFailures >= 2 }
     private static let kaistRecheckDelay: TimeInterval = 10
+    /// Consecutive status requests the helper did not answer in time. A heavily loaded Mac can delay one
+    /// reply, so the earlier status stands until this many in a row go unanswered.
+    private var unansweredStatus = 0
+    private static let unansweredStatusLimit = 3
     private var kaistRecheck: Timer?
     private var heartbeat: Timer?
     private var probeTimer: Timer?
@@ -495,6 +499,14 @@ final class Controller {
             guard let self else { return }
             self.helperRequests -= 1
             guard self.generation == token else { return }
+            if result["unanswered"] as? Bool == true, body["operation"] as? String == "status" {
+                self.unansweredStatus += 1
+                if self.unansweredStatus < Self.unansweredStatusLimit, isHelperStatus(self.tunnel) {
+                    self.note("The system helper did not answer a status request in time. Auto KVPN asks again.")
+                    completion(self.tunnel)
+                    return
+                }
+            } else { self.unansweredStatus = 0 }
             if result["error"] != nil || isHelperStatus(result) { completion(result) }
             else { completion(["error": "The app and system helper are incompatible. Run the installer to update both together.",
                                "incompatible": true]) }
@@ -503,7 +515,10 @@ final class Controller {
         worker.async {
             let result: [String: Any]
             do { result = try request(helperSocket, body) }
-            catch { result = ["error": "The Auto KVPN system helper does not answer. Repair the installation."] }
+            catch {
+                result = ["error": "The Auto KVPN system helper did not answer. If it keeps not answering, repair the installation.",
+                          "unanswered": true]
+            }
             DispatchQueue.main.async { receive(result) }
         }
     }
@@ -607,7 +622,7 @@ final class Controller {
                 }
                 show(.connected, sentence)
             } else if kaistSilent {
-                let sentence = "The tunnel is configured, but KAIST's DNS did not answer through it. Auto KVPN keeps checking."
+                let sentence = "The tunnel is configured, but KAIST's DNS did not answer through it twice in a row. Auto KVPN keeps checking."
                 show(.waiting, sentence, Finding(link: .kaist, sentence: sentence, waiting: true, notifyAfter: 60))
             } else { show(.connecting, "Tunnel configured. Checking KAIST through it.") }
             startProbes()

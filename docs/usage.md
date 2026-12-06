@@ -176,7 +176,7 @@ These operations never return passwords, cookies or SMS codes. They do not grant
   ```
 
   It holds no cookies, codes, passwords, user names or phone numbers. It does hold IP addresses and times. It keeps at most two files of 1 MiB each.
-- **Helper unavailable:** use **Repair Installation…**. A protocol mismatch requires the [upgrade procedure](installation.md#upgrade) so both components match.
+- **Helper unavailable:** a busy Mac can delay the helper's reply. Auto KVPN reports it only after three status checks in a row go unanswered, about 30 seconds. If it stays unavailable, use **Repair Installation…**. A protocol mismatch requires the [upgrade procedure](installation.md#upgrade) so both components match.
 - **Removal or update failed:** follow [installation recovery](installation.md#failed-upgrades-and-downgrades). Keep any reported backup until recovery is complete.
 
 When reporting a problem, include the app/helper/runtime versions, macOS version, network type, expected result, observed state and reproducible steps. For a renewal problem, include the saved outcome and **Renewal Details**. Recent Diagnostic Messages and status may include network names, addresses or account-related details. Review and redact them before sharing. Do not share passwords, SMS codes, cookies, raw sign-in responses or Messages files.

@@ -961,6 +961,35 @@ struct ControllerTests {
         #expect(fixture.operations.filter { $0 == "resume" }.count == 1)
     }
 
+    @Test func aHelperThatMissesStatusDeadlinesIsReportedOnlyAfterThirtySeconds() {
+        let fixture = ControllerFixture()
+        fixture.kaistAnswers = [10, 11]
+        fixture.controller.connect()
+        fixture.deliverSession()
+        fixture.advance(2)
+        #expect(fixture.controller.connection == .connected)
+        var unanswered = 0
+        fixture.helperBackend = { body in
+            guard body["operation"] as? String == "status", unanswered > 0 else { return fixture.helper }
+            unanswered -= 1
+            return ["error": "The Auto KVPN system helper did not answer.", "unanswered": true]
+        }
+        unanswered = 2
+        fixture.advance(10)
+        fixture.advance(10)
+        #expect(fixture.controller.connection == .connected)
+        fixture.advance(10)
+        unanswered = 3
+        fixture.advance(10)
+        fixture.advance(10)
+        #expect(fixture.controller.connection == .connected)
+        fixture.advance(10)
+        #expect(fixture.controller.connection == .actionRequired)
+        #expect(fixture.controller.finding?.fix == .repairHelper)
+        fixture.advance(10)
+        #expect(fixture.controller.connection == .connected)
+    }
+
     @Test func losingNetworkCannotBeOverriddenByAHeartbeatOrLateProbe() {
         let fixture = ControllerFixture()
         fixture.deferredProbes = true

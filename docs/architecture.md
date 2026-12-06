@@ -66,7 +66,7 @@ Before a fresh sign-in or resuming a stopped session, the controller checks the 
 | Internet | A DNS lookup and Apple's captive check (`captive.apple.com`), bound to the physical interface | A network sign-in page: open it. No DNS server or no answer: open Network Settings. |
 | KVPN server | A TCP connection to `kvpn.kaist.ac.kr:443`, bound to the physical interface | Blocked or down: wait. |
 | Sign-in | The authentication worker | Account, code or Messages access: the matching button. |
-| Tunnel | The helper's report | The helper does not answer: Repair Installation. |
+| Tunnel | The helper's report | Three status checks in a row unanswered: Repair Installation. |
 | KAIST | A DNS question bound to the actual tunnel interface, once a minute while configured | One unanswered check: check again after ten seconds, with no visible change. Two in a row: rebuild the transport. |
 
 A confirmed reachable KVPN server permits sign-in even if the separate Apple check fails. An unobserved gateway is not treated as ready. New network checks do not reuse an already-running probe from the previous request. The probes are bounded by timeouts of a few seconds and run off the main thread. Each finding is one sentence and at most one fix. The status panel and `auto-kvpn status --json` (`fix`) expose the action. Notifications open the current panel for review. The sign-in worker passes the reason Messages could not be read (`permission`, `no-messages`, `no-sender`, `ambiguous`, `database`) with its explanation, and `kvpn_sms.py --check` gives the Setup checklist the same answer without signing in.
