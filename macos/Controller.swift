@@ -65,7 +65,12 @@ final class Controller {
     private static let authenticationTimeout: TimeInterval = 300
     private var smsRequested = false
     /// Retains the required action across sleep and network changes until an explicit retry.
-    private var authenticationFailure: Finding?
+    private var authenticationFailure: Finding? {
+        didSet { if authenticationFailure == nil { renewalCredentialWarning = false } }
+    }
+    /// The failure is a warning that the saved password cannot be read for the coming renewal, raised while
+    /// the session still works. Like a renewal waiting for credentials, it is not an outage.
+    private var renewalCredentialWarning = false
     private(set) var activity: [String] = []
     private var activityTracker = ActivityTracker()
     private let recordActivity: ((ActivityChange) -> Void)?
@@ -132,15 +137,15 @@ final class Controller {
     /// A menu action tied to an old account, network or connection request must not act on its replacement.
     var actionGeneration: Int { generation }
 
-    /// Leave time to log out before expiry, without consuming a large fraction of a short session.
+    /// The session's expiry, from the lifetime KAIST reported at sign-in. A working session is never ended
+    /// early: renewal begins once this time has passed and the transport has closed.
     var renewsAt: Date? {
         guard let expiry = tunnel["expires_at"] as? Double, expiry > 0 else { return nil }
-        let start = tunnel["session_started_at"] as? Double ?? 0
-        let lead = min(60, max(0, expiry - start) / 10)
-        return Date(timeIntervalSince1970: expiry - lead)
+        return Date(timeIntervalSince1970: expiry)
     }
 
-    /// A working, current session can be renewed early. Reconciliation still owns scheduled renewal.
+    /// A working, current session can be renewed when the person asks. Reconciliation renews a session that
+    /// KAIST ended at expiry.
     var renewalContext: RenewalContext? {
         guard settings.desired, !sleeping, !blocked, !authenticating, !clearingSession, renewal == nil,
               connection == .connected, tunnel["session_available"] as? Bool == true, renewsAt != nil else { return nil }
@@ -362,6 +367,13 @@ final class Controller {
             endRenewal()
             statistics.accountChanged()
         } else {
+            // A Keychain warning for a working session clears without disturbing the tunnel or its checks.
+            if renewalCredentialWarning {
+                blocked = false
+                authenticationFailure = nil
+                refresh()
+                return
+            }
             // Repairing credentials continues the same request, including any incomplete renewal.
             if connection != .connected || renewal != nil { statistics.noteIntervention() }
             if connection == .connected && renewal == nil { changed?(); return }
@@ -590,10 +602,18 @@ final class Controller {
             let identity = "\(tunnel["interface"] ?? ""): \(tunnel["started_at"] ?? "")"
             if measuredTunnel != identity { stopProbes(); measuredTunnel = identity }
         }
+        // Past its expiry, a session whose transport has closed was ended by KAIST. Signing in again is its
+        // renewal, without a logout. A credential warning raised for it becomes the renewal's own record.
+        if renewal == nil, helperRequests == 0, !authenticating, !running, !sessionAvailable,
+           !blocked || renewalCredentialWarning, let renewsAt, renewsAt <= now() {
+            authenticationFailure = nil
+            blocked = false
+            beginRenewal(.scheduled)
+        }
         if let failure = authenticationFailure {
             show(.actionRequired, failure.sentence, failure)
             // A credential warning does not suspend health checks of the retained transport.
-            if renewal?.replacementStarted == false, running, phase == "connected" { startProbes() }
+            if renewal?.replacementStarted == false || renewalCredentialWarning, running, phase == "connected" { startProbes() }
             return
         }
         if phase == "stopping" {
@@ -603,22 +623,22 @@ final class Controller {
         }
         if renewal?.replacementStarted == false, !blocked {
             continueRenewal()
-            return
-        }
-        // The helper can log out a detached session without rebuilding its transport.
-        let canRenew = !running || phase == "connected" || phase == "recovering"
-        if renewal == nil, helperRequests == 0, !authenticating, !blocked, canRenew || !sessionAvailable,
-           let renewsAt, renewsAt <= now() {
-            beginRenewal(.scheduled)
-            return
+            // A requested renewal now closes the working session. One that KAIST ended signs in below.
+            if clearingSession || renewal?.replacementStarted != true { return }
         }
         if running && phase == "connected" {
             recordRenewalMilestone(.tunnelConfigured)
+            if renewal == nil, connectionPassword == nil, !credentialsReadyForRenewal() {
+                startProbes()
+                return
+            }
             if kaistAnswered && !kaistSilent {
                 policy.networkChanged()
                 var sentence = "Connected."
-                if let renewsAt {
+                if let renewsAt, renewsAt > now() {
                     sentence += " Renews at \(Self.clock.string(from: renewsAt))."
+                } else if renewsAt != nil {
+                    sentence += " Session expiry reached. Auto KVPN signs in again when KAIST closes it."
                 }
                 show(.connected, sentence)
             } else if kaistSilent {
@@ -677,8 +697,8 @@ final class Controller {
         }
         catch {
             recordRenewalIssue(.credentialsUnavailable(keychainStatus: (error as? CredentialAccessError)?.keychainStatus))
-            let retained = tunnel["running"] as? Bool == true
-                ? " The current tunnel has been kept open." : " The previous session has not been replaced."
+            let retained = tunnel["running"] as? Bool == true ? " The current tunnel has been kept open."
+                : tunnel["session_available"] as? Bool == true ? " The previous session has not been replaced." : ""
             let sentence = error.localizedDescription + retained
             pauseAuthentication(Finding(link: .signIn, sentence: sentence, fix: .account))
             return
@@ -686,10 +706,28 @@ final class Controller {
         recordRenewalMilestone(.credentialsReady)
         renewal?.replacementStarted = true
         if renewal?.neededAction == true { statistics.noteIntervention() }
-        clearingSession = true
         stopProbes()
         show(.connecting, "Renewing the KVPN session.")
+        // Only a requested renewal replaces a working session, which is logged out first. A session KAIST
+        // ended needs neither a stop nor a logout.
+        guard tunnel["running"] as? Bool == true || tunnel["session_available"] as? Bool == true else { return }
+        clearingSession = true
         stopSessionBeforeSignIn()
+    }
+
+    /// A session adopted from an earlier run of the app, such as after an upgrade, is renewed with the saved
+    /// password, which this run has not read yet. Reading it now, without a dialog, raises a Keychain grant
+    /// lost with a rebuild while the person is likely present, not at expiry. The working tunnel stays up.
+    private func credentialsReadyForRenewal() -> Bool {
+        do {
+            guard !settings.username.isEmpty else { throw KVPNError.message("No KAIST account is saved. Save it in Settings.") }
+            _ = try unattendedPassword()
+            return true
+        } catch {
+            let sentence = error.localizedDescription + " The current tunnel has been kept open."
+            pauseAuthentication(Finding(link: .signIn, sentence: sentence, fix: .account), renewalWarning: true)
+            return false
+        }
     }
 
     private func endRenewal() {
@@ -897,9 +935,10 @@ final class Controller {
         }
     }
 
-    private func pauseAuthentication(_ failure: Finding) {
+    private func pauseAuthentication(_ failure: Finding, renewalWarning: Bool = false) {
         blocked = true
         authenticationFailure = failure
+        renewalCredentialWarning = renewalWarning
         retry?.invalidate()
         nextAttempt = nil
         show(.actionRequired, failure.sentence, failure)
@@ -1042,11 +1081,9 @@ final class Controller {
                 }
                 if self.kaistSilent {
                     self.recordRenewalIssue(.kaistUnanswered)
-                    if self.renewal == nil, let renewsAt = self.renewsAt, renewsAt <= self.now() {
-                        self.reconcile()
-                        return
-                    }
-                    // The finding records the silence as the cause of this recovery before the probe state resets.
+                    // Past expiry the helper cannot restart the transport, so the rebuild only closes it and
+                    // the renewal follows. The finding records the silence as the cause of this recovery
+                    // before the probe state resets.
                     let sentence = "KAIST did not answer through the tunnel twice in a row. Rebuilding it."
                     self.show(.connecting, sentence, Finding(link: .kaist, sentence: sentence, waiting: true, notifyAfter: 60))
                     self.stopProbes()
@@ -1088,7 +1125,7 @@ final class Controller {
         let at = now()
         // Credential readiness and tunnel health are independent until replacement starts.
         // Both history owners must receive the same observed connectivity and recovery cause.
-        let checkingCredentials = renewal?.replacementStarted == false
+        let checkingCredentials = renewal?.replacementStarted == false || renewalCredentialWarning
         let credentialWarning = checkingCredentials && finding?.link == .signIn && finding?.fix == .account
         let retainedTunnel = checkingCredentials && online != false && !sleeping
             && tunnel["running"] as? Bool == true && tunnel["phase"] as? String == "connected"

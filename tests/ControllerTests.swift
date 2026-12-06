@@ -107,6 +107,25 @@ final class ControllerFixture {
     func deliverSession(authenticatedAt: Date? = nil) {
         authentication.event?(sessionEvent(authenticatedAt: authenticatedAt))
     }
+
+    /// A tunnel adopted from an earlier run of the app, such as after an upgrade. It expires at 46 000 s.
+    func adoptConnectedSession() {
+        initial.desired = true
+        helper = ["protocol": 1, "running": true, "phase": "connected", "session_available": true,
+                  "dns": ["192.0.2.53"], "interface": "utun7", "started_at": 10_000.0,
+                  "session_started_at": 10_000.0, "expires_at": 46_000.0]
+        controller.refresh()
+    }
+
+    /// KAIST ends the session at its reported expiry and OpenConnect closes on its own. The helper keeps
+    /// reporting the expiry of the session that ended.
+    func endSessionAtExpiry() {
+        now = Date(timeIntervalSince1970: helper["expires_at"] as! Double)
+        helper["running"] = false
+        helper["phase"] = "stopped"
+        helper["session_available"] = false
+        controller.refresh()
+    }
 }
 
 struct ControllerTests {
@@ -198,46 +217,6 @@ struct ControllerTests {
         ])
     }
 
-    @Test func requestedRenewalKeepsTheVerifiedTunnelWhenPreflightFails() throws {
-        let fixture = ControllerFixture()
-        fixture.initial.desired = true
-        fixture.helper = ["protocol": 1, "running": true, "phase": "connected", "session_available": true,
-                          "dns": ["192.0.2.53"], "interface": "utun7", "started_at": 10_000.0,
-                          "session_started_at": 10_000.0, "expires_at": 46_000.0]
-        fixture.passwordError = CredentialAccessError.passwordUnavailable(-25308)
-        fixture.controller.refresh()
-        let consent = try #require(fixture.controller.renewalContext)
-        fixture.controller.renewSession(consent)
-        fixture.controller.renewSession(consent)
-        #expect(fixture.passwordReads == 1)
-        #expect(!fixture.operations.contains("stop"))
-        #expect(fixture.authentication.starts == 0)
-        #expect(fixture.controller.connection == .actionRequired)
-        #expect(fixture.controller.statistics.interruptionsToday == 0)
-
-        let database = try ActivityDatabase(path: ":memory:", now: fixture.now)
-        for change in fixture.activityChanges { try database.record(change, at: fixture.now) }
-        let page = try database.page(since: fixture.now.addingTimeInterval(-1), through: fixture.now, filter: .renewals, index: 0)
-        let entry = try #require(page.entries.first)
-        #expect(page.entries.count == 1)
-        #expect(entry.outcome == .renewalNeedsAction)
-        #expect(entry.renewalEvidence?.milestones.isEmpty == true)
-        #expect(entry.renewalEvidence?.firstIssue?.issue == .credentialsUnavailable(keychainStatus: -25308))
-    }
-
-    @Test func renewalLogsOutADetachedSessionWithoutRebuildingItsTransport() {
-        let fixture = ControllerFixture()
-        fixture.initial.desired = true
-        fixture.helper = ["protocol": 1, "running": false, "phase": "stopped", "session_available": true,
-            "session_started_at": 10_000.0, "expires_at": 46_000.0]
-        fixture.now.addTimeInterval(35_940)
-        fixture.controller.refresh()
-        #expect(fixture.operations.contains("stop"))
-        #expect(!fixture.operations.contains("resume"))
-        fixture.advance(2)
-        #expect(fixture.authentication.starts == 1)
-    }
-
     @Test func renewalReusesTheCredentialUntilDisconnectOrAnAccountRejection() {
         let fixture = ControllerFixture()
         fixture.controller.connect()
@@ -245,8 +224,7 @@ struct ControllerTests {
         fixture.advance(2)
         #expect(fixture.passwordReads == 1)
         fixture.passwordError = KVPNError.message("Keychain is unavailable now.")
-        fixture.advance(35_938)
-        fixture.advance(2)
+        fixture.endSessionAtExpiry()
         #expect(fixture.authentication.starts == 2)
         #expect(fixture.passwordReads == 1)
         fixture.authentication.event?(["event": "error", "kind": "account", "message": "Password rejected."])
@@ -264,8 +242,7 @@ struct ControllerTests {
         fixture.controller.connect()
         fixture.deliverSession()
         fixture.advance(2)
-        fixture.advance(35_938)
-        fixture.advance(2)
+        fixture.endSessionAtExpiry()
         fixture.authentication.event?(["event": "error", "kind": "account", "message": "Credential repair required."])
         try fixture.controller.updateAccount(username: "synthetic", realm: "KAIST Members", savedPassword: "repaired")
         fixture.authentication.event?(["event": "replacement", "expires_at": fixture.now.timeIntervalSince1970 + 300])
@@ -292,29 +269,63 @@ struct ControllerTests {
         })
     }
 
-    @Test func renewalPreflightKeepsAnAdoptedWorkingTunnelWhenKeychainIsUnavailable() throws {
+    /// After an upgrade the app adopts the helper's session without having read the password. It reads it
+    /// at once, without a dialog, so a Keychain grant lost with the rebuild is fixed while the person is
+    /// likely present. The working tunnel and its checks continue.
+    @Test func anAdoptedSessionChecksTheSavedPasswordAtOnceAndKeepsItsTunnel() throws {
         let fixture = ControllerFixture()
-        fixture.initial.desired = true
-        fixture.helper = ["protocol": 1, "running": true, "phase": "connected", "session_available": true,
-            "dns": ["192.0.2.53"], "interface": "utun7", "started_at": 10_000.0,
-            "session_started_at": 10_000.0, "expires_at": 46_000.0]
-        fixture.passwordError = KVPNError.message("Allow Keychain access.")
-        fixture.controller.refresh()
-        #expect(fixture.controller.connection == .connected)
-        fixture.advance(35_940)
+        fixture.passwordError = CredentialAccessError.passwordUnavailable(-25293)
+        fixture.kaistAnswers = [10, 12]
+        fixture.adoptConnectedSession()
+        #expect(fixture.passwordReads == 1)
         #expect(fixture.controller.connection == .actionRequired)
-        #expect(!fixture.operations.contains("stop"))
-        #expect(fixture.helper["running"] as? Bool == true)
-        #expect(fixture.controller.statistics.automaticRecoveries == 0)
+        #expect(fixture.controller.finding?.fix == .account)
+        #expect(fixture.controller.message.contains("-25293"))
+        #expect(fixture.controller.renewalContext == nil)
+        fixture.controller.measure()
+        #expect(fixture.controller.statistics.kaist.last?.milliseconds == 12)
         #expect(fixture.controller.statistics.interruptionsToday == 0)
-        fixture.kaistAnswers = [12]
+        fixture.passwordError = nil
         try fixture.controller.updateAccount(username: "synthetic", realm: "KAIST Members", savedPassword: "authorized")
         fixture.advance(2)
-        fixture.deliverSession()
-        fixture.advance(2)
-        #expect(fixture.controller.statistics.scheduledRenewals == 1)
-        #expect(fixture.controller.statistics.recoveriesNeedingAttention == 1)
-        #expect(fixture.controller.statistics.automaticRecoveries == 0)
+        #expect(fixture.controller.connection == .connected)
+        #expect(fixture.authentication.starts == 0)
+        #expect(!fixture.operations.contains("stop"))
+        #expect(fixture.controller.statistics.recoveriesNeedingAttention == 0)
+        #expect(fixture.controller.statistics.interruptionsToday == 0)
+    }
+
+    @Test func anAdoptedSessionReadsTheSavedPasswordOnce() {
+        let fixture = ControllerFixture()
+        fixture.adoptConnectedSession()
+        fixture.advance(10)
+        fixture.advance(10)
+        #expect(fixture.passwordReads == 1)
+        #expect(fixture.controller.connection == .connected)
+    }
+
+    /// A Keychain warning still open when KAIST ends the session becomes the renewal's own record. Once
+    /// access is allowed, the renewal signs in without stopping or logging out anything.
+    @Test func aKeychainWarningOpenAtExpiryHoldsTheRenewalUntilAccessIsAllowed() throws {
+        let fixture = ControllerFixture()
+        fixture.passwordError = CredentialAccessError.passwordUnavailable(-25293)
+        fixture.adoptConnectedSession()
+        fixture.endSessionAtExpiry()
+        #expect(fixture.authentication.starts == 0)
+        #expect(fixture.controller.connection == .actionRequired)
+        #expect(fixture.controller.finding?.fix == .account)
+        let database = try ActivityDatabase(path: ":memory:", now: fixture.now)
+        for change in fixture.activityChanges { try database.record(change, at: fixture.now) }
+        let page = try database.page(since: fixture.now.addingTimeInterval(-1), through: fixture.now, filter: .renewals, index: 0)
+        let entry = try #require(page.entries.first)
+        #expect(page.entries.count == 1)
+        #expect(entry.outcome == .renewalNeedsAction)
+        #expect(entry.renewalEvidence?.trigger == .scheduled)
+        #expect(entry.renewalEvidence?.firstIssue?.issue == .credentialsUnavailable(keychainStatus: -25293))
+        fixture.passwordError = nil
+        try fixture.controller.updateAccount(username: "synthetic", realm: "KAIST Members", savedPassword: "authorized")
+        #expect(fixture.authentication.starts == 1)
+        #expect(!fixture.operations.contains("stop"))
     }
 
     @Test func savingTheCurrentAccountsPasswordPreservesItsWorkingTunnel() throws {
@@ -329,22 +340,13 @@ struct ControllerTests {
         #expect(fixture.controller.statistics.recoveriesNeedingAttention == 0)
     }
 
-    @Test func aRetainedTunnelRecoveryDuringCredentialRepairMatchesSavedActivity() throws {
+    @Test func aRetainedTunnelRecoveryDuringAKeychainWarningMatchesSavedActivity() throws {
         let fixture = ControllerFixture()
-        fixture.initial.desired = true
-        fixture.helper = ["protocol": 1, "running": true, "phase": "connected", "session_available": true,
-            "dns": ["192.0.2.53"], "interface": "utun7", "started_at": 10_000.0,
-            "session_started_at": 10_000.0, "expires_at": 46_000.0]
         fixture.passwordError = KVPNError.message("Allow Keychain access.")
-        fixture.kaistAnswers = [10, nil, nil, 12, 15]
-        fixture.controller.refresh()
-        fixture.advance(35_939)
-        // A four-second failed probe crosses the renewal deadline. Its recheck ten seconds later also
-        // fails, so the transport is rebuilt. The rebuilt tunnel answers while the original session
-        // still has about forty seconds before estimated expiry.
-        fixture.pathCheckDuration = 4
+        fixture.kaistAnswers = [10, nil, nil, 12]
+        fixture.adoptConnectedSession()
+        // Two silent checks rebuild the retained transport while the Keychain warning stays open.
         fixture.controller.measure()
-        fixture.pathCheckDuration = 0
         fixture.now.addTimeInterval(10)
         fixture.controller.measure()
         #expect(fixture.operations.filter { $0 == "resume" }.count == 1)
@@ -360,29 +362,24 @@ struct ControllerTests {
         #expect(first.connectionCounts == ConnectionCounts(automaticRecoveries: 1, recoveriesAfterAction: 0, completedRenewals: 0))
         #expect(first.entries.contains { $0.cause == .kaist && $0.outcome == .automaticRecovery })
         fixture.activityChanges.removeAll()
+        fixture.passwordError = nil
         try fixture.controller.updateAccount(username: "synthetic", realm: "KAIST Members", savedPassword: "authorized")
         fixture.advance(2)
-        fixture.deliverSession()
-        fixture.advance(2)
+        #expect(fixture.controller.connection == .connected)
+        #expect(fixture.authentication.starts == 0)
         for change in fixture.activityChanges { try database.record(change, at: fixture.now) }
         let final = try database.page(since: fixture.now.addingTimeInterval(-3600), through: fixture.now, filter: .all, index: 0)
         #expect(fixture.controller.statistics.automaticRecoveries == 1)
-        #expect(fixture.controller.statistics.recoveriesNeedingAttention == 1)
-        #expect(fixture.controller.statistics.scheduledRenewals == 1)
-        #expect(final.connectionCounts == ConnectionCounts(automaticRecoveries: 1, recoveriesAfterAction: 1, completedRenewals: 1))
+        #expect(fixture.controller.statistics.recoveriesNeedingAttention == 0)
+        #expect(final.connectionCounts == ConnectionCounts(automaticRecoveries: 1, recoveriesAfterAction: 0, completedRenewals: 0))
     }
 
     @Test(arguments: ["network", "transport"])
     func credentialWarningDoesNotStopCheckingARetainedTransportAfterRecovery(change: String) {
         let fixture = ControllerFixture()
-        fixture.initial.desired = true
-        fixture.helper = ["protocol": 1, "running": true, "phase": "connected", "session_available": true,
-            "dns": ["192.0.2.53"], "interface": "utun7", "started_at": 10_000.0,
-            "session_started_at": 10_000.0, "expires_at": 46_000.0]
         fixture.passwordError = KVPNError.message("Allow Keychain access.")
         fixture.kaistAnswers = change == "transport" ? [10, nil, nil, 14] : [10, 14]
-        fixture.controller.refresh()
-        fixture.advance(35_940)
+        fixture.adoptConnectedSession()
         if change == "transport" {
             fixture.controller.measure()
             fixture.controller.measure()
@@ -393,7 +390,9 @@ struct ControllerTests {
         fixture.advance(2)
         #expect(fixture.controller.connection == .actionRequired)
         #expect(fixture.controller.statistics.kaist.last?.milliseconds == 14)
-        #expect(fixture.controller.statistics.automaticRecoveries == (change == "transport" ? 1 : 0))
+        // Like any rebuild of a working tunnel, the recovery is automatic. The warning is not its cause.
+        #expect(fixture.controller.statistics.automaticRecoveries == 1)
+        #expect(fixture.controller.statistics.recoveriesNeedingAttention == 0)
         #expect(fixture.authentication.starts == 0)
     }
 
@@ -495,63 +494,60 @@ struct ControllerTests {
         #expect(fixture.controller.comparisonMessage != nil)
     }
 
-    @Test func aRenewalIsCountedOnlyAfterTheNewTunnelAnswers() throws {
+    /// The old command-line tool's policy: a working session is never logged out early. Renewal begins when
+    /// KAIST has ended the session and its transport has closed, and it is counted once the new tunnel answers.
+    @Test func aSessionIsRenewedAfterKAISTEndsItAtExpiryWithoutALogout() throws {
         let fixture = ControllerFixture()
         let signedInAt = fixture.now
         fixture.controller.connect()
         fixture.now.addTimeInterval(20)
         fixture.deliverSession(authenticatedAt: signedInAt)
         fixture.advance(2)
-        let scheduled = signedInAt.addingTimeInterval(35_940)
-        #expect(fixture.controller.renewsAt == scheduled)
+        let expiry = signedInAt.addingTimeInterval(36_000)
+        #expect(fixture.controller.renewsAt == expiry)
         #expect(fixture.controller.connection == .connected)
-        fixture.advance(scheduled.timeIntervalSince(fixture.now) - 1)
-        #expect(fixture.operations.filter { $0 == "stop" }.isEmpty)
-        fixture.delayedLogout = true
-        fixture.advance(1)
-        fixture.advance(2)
-        fixture.advance(2)
-        #expect(fixture.operations.filter { $0 == "stop" }.count == 1)
+        fixture.advance(expiry.timeIntervalSince(fixture.now) - 1)
+        fixture.helper["session_available"] = false
+        fixture.advance(31)
+        #expect(fixture.controller.connection == .connected)
         #expect(fixture.authentication.starts == 1)
-        guard case .add(let entry) = try #require(fixture.activityChanges.first) else {
-            Issue.record("Expected a saved renewal attempt")
-            return
+        let ended = fixture.now
+        fixture.helper["running"] = false
+        fixture.helper["phase"] = "stopped"
+        fixture.controller.refresh()
+        #expect(fixture.authentication.starts == 2)
+        #expect(!fixture.operations.contains("stop"))
+        let added = fixture.activityChanges.compactMap { change -> ActivityEntry? in
+            if case .add(let entry) = change { return entry }
+            return nil
         }
-        #expect(entry.startedAt == scheduled)
+        let entry = try #require(added.first)
+        #expect(added.count == 1)
+        #expect(entry.startedAt == ended)
         #expect(entry.outcome == .waiting)
         #expect(entry.cause == nil)
         #expect(entry.renewalEvidence?.trigger == .scheduled)
-        fixture.helper["running"] = false
-        fixture.advance(2)
-        #expect(fixture.authentication.starts == 1)
-        fixture.helper["phase"] = "stopped"
-        fixture.helper["logout"] = "succeeded"
-        fixture.advance(2)
-        #expect(fixture.authentication.starts == 2)
-        #expect(fixture.activityChanges.contains {
-            if case .logout(let id, let result) = $0 { return id == entry.id && result.outcome == .succeeded }
-            return false
-        })
+        fixture.now.addTimeInterval(4)
         fixture.deferredProbes = true
         fixture.deliverSession()
         fixture.advance(2)
         #expect(fixture.controller.statistics.scheduledRenewals == 0)
-        #expect(!fixture.activityChanges.contains {
-            if case .finish(_, .renewed, _, _) = $0 { return true }
-            return false
-        })
         fixture.probeReplies.removeFirst()(12)
         #expect(fixture.controller.statistics.scheduledRenewals == 1)
         #expect(fixture.controller.statistics.automaticRecoveries == 0)
         #expect(fixture.controller.statistics.interruptionsToday == 0)
-        fixture.advance(1)
         guard case .finish(let finishedID, .renewed, let seconds, let completedAt) = try #require(fixture.activityChanges.last) else {
             Issue.record("Expected a verified renewal")
             return
         }
         #expect(finishedID == entry.id)
-        #expect(seconds == 10)
-        #expect(completedAt == scheduled.addingTimeInterval(10))
+        #expect(seconds == 6)
+        #expect(completedAt == ended.addingTimeInterval(6))
+        #expect(!fixture.operations.contains("stop"))
+        #expect(!fixture.activityChanges.contains {
+            if case .logout = $0 { return true }
+            return false
+        })
     }
 
     @Test func aRenewalConflictRecordsTheActualRecoveryAfterAction() {
@@ -560,8 +556,7 @@ struct ControllerTests {
         fixture.controller.connect()
         fixture.deliverSession()
         fixture.advance(2)
-        fixture.advance(35_938)
-        fixture.advance(2)
+        fixture.endSessionAtExpiry()
         fixture.authentication.event?(["event": "replacement", "expires_at": fixture.now.timeIntervalSince1970 + 60])
         #expect(fixture.authentication.confirmations == 0)
         #expect(fixture.controller.statistics.scheduledRenewals == 0)
@@ -823,7 +818,7 @@ struct ControllerTests {
         #expect(fixture.authentication.starts == 0)
     }
 
-    @Test func wakingAfterExpiryStartsOneRenewalWithoutResumingTheOldSession() {
+    @Test func wakingAfterExpiryWaitsForTheTransportToCloseThenSignsInWithoutALogout() {
         let fixture = ControllerFixture()
         fixture.helper = ["protocol": 1, "running": true, "session_available": false, "phase": "connected", "expires_at": 9999.0]
         fixture.initial.desired = true
@@ -831,18 +826,37 @@ struct ControllerTests {
         fixture.controller.networkChanged(true)
         fixture.controller.setSleeping(false)
         fixture.advance(2)
-        #expect(fixture.operations.contains("stop"))
+        #expect(!fixture.operations.contains("stop"))
         #expect(!fixture.operations.contains("resume"))
-        #expect(fixture.controller.settings.desired)
+        #expect(fixture.authentication.starts == 0)
+        fixture.helper["running"] = false
+        fixture.helper["phase"] = "stopped"
         fixture.advance(2)
         #expect(fixture.authentication.starts == 1)
+        #expect(!fixture.operations.contains("stop"))
+        #expect(fixture.controller.settings.desired)
     }
 
-    @Test func cleanupFailureBlocksSignInButStillRecordsTheLogout() {
+    /// Past expiry, a silent tunnel is closed like any silent tunnel. Its ended session is not logged out.
+    @Test func kaistSilenceAfterExpiryClosesTheTransportWithoutALogout() {
         let fixture = ControllerFixture()
-        fixture.initial.desired = true
-        fixture.helper = ["protocol": 1, "running": true, "session_available": true, "phase": "connected", "expires_at": 10_030.0]
-        fixture.controller.refresh()
+        fixture.kaistAnswers = [14, nil, nil]
+        fixture.controller.connect()
+        fixture.deliverSession()
+        fixture.advance(2)
+        fixture.helper["session_available"] = false
+        fixture.advance(36_010)
+        fixture.controller.measure()
+        fixture.controller.measure()
+        #expect(fixture.operations.filter { $0 == "resume" }.count == 1)
+        #expect(!fixture.operations.contains("stop"))
+    }
+
+    @Test func cleanupFailureBlocksSignInButStillRecordsTheLogout() throws {
+        let fixture = ControllerFixture()
+        fixture.adoptConnectedSession()
+        fixture.controller.renewSession(try #require(fixture.controller.renewalContext))
+        #expect(fixture.operations.contains("stop"))
         fixture.helper["logout"] = "succeeded"
         fixture.helper["network_error"] = "Route cleanup failed."
         fixture.advance(2)

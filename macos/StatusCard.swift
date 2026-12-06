@@ -194,7 +194,7 @@ struct StatusCard: View {
         HStack(spacing: 8) {
             Text(expiry > snapshot.capturedAt
                  ? "Renews at \(time(expiry)) · \(ReadingFormat.duration(expiry.timeIntervalSince(snapshot.capturedAt))) left"
-                 : "Renewal is due. The next controller check will handle it.")
+                 : "Session expiry reached. Auto KVPN signs in again when KAIST closes it.")
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             if let context = snapshot.renewalContext {
