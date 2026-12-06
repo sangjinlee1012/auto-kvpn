@@ -4,6 +4,8 @@ import SystemConfiguration
 
 protocol NetworkSystem {
     func run(_ path: String, _ arguments: [String]) throws -> (Int32, String)
+    /// One snapshot of the IPv4 routing table.
+    func routes() throws -> [RouteEntry]
     /// Use `servers` for names in `domains`, or for every name when `domains` is empty.
     func setDNS(_ servers: [String], domains: [String]) throws
     func removeDNS() throws
@@ -19,6 +21,8 @@ final class MacNetworkSystem: NetworkSystem {
     init(journal: String = "/var/run/auto-kvpn-helper/routes.json") { self.journal = journal }
 
     func run(_ path: String, _ arguments: [String]) throws -> (Int32, String) { try execute(path, arguments) }
+
+    func routes() throws -> [RouteEntry] { try RoutingTable.read() }
 
     func setDNS(_ servers: [String], domains: [String]) throws {
         // A supplemental resolver: the empty domain matches every name.

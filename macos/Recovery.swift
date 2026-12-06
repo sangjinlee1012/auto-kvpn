@@ -46,7 +46,7 @@ enum NetworkFailure: String, Error, LocalizedError, Codable {
         case .cleanupPending:
             return "Previous VPN routes or DNS could not be removed yet. Auto KVPN retries cleanup before continuing."
         case .routeObservationFailed:
-            return "macOS did not return a usable route lookup. Auto KVPN retries without discarding route ownership."
+            return "macOS did not return a readable routing table. Auto KVPN retries without discarding route ownership."
         case .routeConflict:
             return "A required VPN route already exists. Disconnect other VPN clients, then choose Retry Now."
         case .routeInstallFailed:

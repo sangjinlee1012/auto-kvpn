@@ -1,75 +1,7 @@
-// Native policy and network transaction checks. No VPN, route or DNS mutation occurs.
+// Native policy and network transaction checks against a simulated kernel. No VPN, route or DNS mutation occurs.
 import Foundation
 import Testing
 @testable import KVPNCore
-
-final class FakeNetwork: NetworkSystem {
-    var commands: [[String]] = []
-    var dns: [String] = []
-    var dnsDomains: [String] = []
-    var journal: [[String: String]] = []
-    var failNetwork: String?
-    var moved = false
-    var failDeletion = false
-    var failLookup = false
-    var failJournalWrite = false
-    var failDNSRemoval = false
-    var lookupOverride: String?
-    var routeReplies: [String: [String]] = [:]
-    var installed = Set<String>()
-
-    private var hostInstalled = false
-
-    func run(_ path: String, _ arguments: [String]) throws -> (Int32, String) {
-        commands.append([path] + arguments)
-        if arguments.contains("get") {
-            if failLookup { throw KVPNError.message("Synthetic route lookup timeout.") }
-            if let lookupOverride { return (0, lookupOverride) }
-            let target = arguments.last ?? ""
-            if var replies = routeReplies[target], !replies.isEmpty {
-                let reply = replies.removeFirst()
-                routeReplies[target] = replies
-                return (0, reply)
-            }
-            if target == "203.0.113.9", hostInstalled {
-                return (0, "destination: 203.0.113.9\n gateway: 192.168.1.1\n interface: en0\n flags: <UP,GATEWAY,HOST>\n")
-            }
-            if installed.contains(target) {
-                let parts = target.split(separator: "/")
-                let length = Int(parts[1])!
-                let mask = length == 0 ? UInt32(0) : UInt32.max << (32 - length)
-                let text = [24, 16, 8, 0].map { String((mask >> $0) & 255) }.joined(separator: ".")
-                return (0, "destination: \(parts[0])\n mask: \(text)\n interface: \(moved ? "en9" : "utun7")\n flags: <UP,STATIC>\n")
-            }
-            return (0, "destination: default\n mask: default\n gateway: 192.168.1.1\n interface: en0\n flags: <UP,GATEWAY>\n")
-        }
-        if arguments.contains("add") {
-            if arguments.contains("-net") {
-                let target = arguments[3]
-                // Apple's route command can exit zero even when it reports an OS error.
-                if target == failNetwork { return (0, "route: writing to routing socket: File exists\n") }
-                installed.insert(target)
-            } else { hostInstalled = true }
-        }
-        if arguments.contains("delete") {
-            if arguments.contains("-net") {
-                if failDeletion { return (0, "route: writing to routing socket: entry in use\n") }
-                installed.remove(arguments[3])
-            } else { hostInstalled = false }
-        }
-        return (0, "")
-    }
-    func setDNS(_ servers: [String], domains: [String]) throws { dns = servers; dnsDomains = domains }
-    func removeDNS() throws {
-        if failDNSRemoval { throw NetworkFailure.cleanupPending }
-        dns = []
-    }
-    func loadRoutes() -> [[String: String]] { journal }
-    func saveRoutes(_ routes: [[String: String]]) throws {
-        if failJournalWrite { throw KVPNError.message("Synthetic journal write failure.") }
-        journal = routes
-    }
-}
 
 struct NativeTests {
     @Test(arguments: [
@@ -82,11 +14,11 @@ struct NativeTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let ready = folder.appendingPathComponent("ready")
-        let system = FakeNetwork()
+        let system = SimulatedKernel()
         var childPID: Int32 = 0
         let helper = Helper(network: NetworkConfiguration(system: system), stopGrace: 1, logOut: { _, complete in
             #expect(system.dns.isEmpty)
-            #expect(system.installed.isEmpty)
+            #expect(system.tunnelRoutes.isEmpty)
             complete(LogoutResult(.succeeded, code: .http(302)))
         }) { child in
             child.executableURL = URL(fileURLWithPath: "/bin/sh")
@@ -128,20 +60,20 @@ struct NativeTests {
     }
 
     @Test func failedRouteObservationRetainsOwnershipUntilCleanupCanBeVerified() throws {
-        let system = FakeNetwork()
+        let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
         try network.apply(configuration())
         let owned = system.journal
-        system.failLookup = true
+        system.failTableRead = true
         network.cleanup()
         #expect(network.cleanupIssue != nil)
         #expect(system.journal == owned)
-        #expect(!system.installed.isEmpty)
-        system.failLookup = false
+        #expect(!system.tunnelRoutes.isEmpty)
+        system.failTableRead = false
         network.cleanup()
         #expect(network.cleanupIssue == nil)
         #expect(system.journal.isEmpty)
-        #expect(system.installed.isEmpty)
+        #expect(system.tunnelRoutes.isEmpty)
     }
 
     @Test(arguments: [
@@ -150,7 +82,7 @@ struct NativeTests {
         "Script 'network-hook' exited abnormally (9)"
     ])
     @MainActor func failedSetupRebuildsTransportWithTheSameSession(diagnostic: String) async throws {
-        let system = FakeNetwork()
+        let system = SimulatedKernel()
         var launches = 0
         var pid: Int32 = 0
         let helper = Helper(network: NetworkConfiguration(system: system), stopGrace: 0.1,
@@ -197,7 +129,7 @@ struct NativeTests {
     }
 
     @Test func failedJournalCommitNeverConfirmsCleanup() throws {
-        let system = FakeNetwork()
+        let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
         try network.apply(configuration())
         system.failJournalWrite = true
@@ -210,7 +142,7 @@ struct NativeTests {
     }
 
     @Test func malformedOwnershipIsPreservedWithoutDeletingOrInstallingRoutes() throws {
-        let system = FakeNetwork()
+        let system = SimulatedKernel()
         system.journal = [["target": "143.248.0.0/16", "kind": "net"]]
         let original = system.journal
         let network = NetworkConfiguration(system: system)
@@ -218,25 +150,32 @@ struct NativeTests {
         #expect(system.journal == original)
         #expect(throws: (any Error).self) { try network.apply(configuration()) }
         #expect(system.journal == original)
-        #expect(system.installed.isEmpty)
+        #expect(system.tunnelRoutes.isEmpty)
     }
 
-    @Test func aMoreSpecificRouteDoesNotEraseUnconfirmedOwnership() throws {
-        let system = FakeNetwork()
+    @Test func anotherClientsMoreSpecificRouteIsKeptWhileOwnedRoutesAreRemoved() throws {
+        let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
         try network.apply(configuration())
-        system.lookupOverride = "destination: 0.0.0.0\n mask: 255.0.0.0\n interface: utun7\n flags: <UP,STATIC>\n"
+        _ = try system.run("/sbin/route", ["-n", "add", "-net", "0.0.0.0/8", "-interface", "utun9"])
         network.cleanup()
-        #expect(network.cleanupFailure == .routeObservationFailed)
-        #expect(!system.journal.isEmpty)
-        system.lookupOverride = nil
-        network.cleanup()
-        #expect(system.installed.isEmpty)
+        #expect(network.cleanupFailure == nil)
+        #expect(system.tunnelRoutes == ["0.0.0.0/8"])
+        #expect(system.journal.isEmpty)
+    }
+
+    @Test func anExistingRouteToAPushedNetworkIsAConflictAndNothingIsInstalled() throws {
+        let system = SimulatedKernel()
+        _ = try system.run("/sbin/route", ["-n", "add", "-net", "128.0.0.0/1", "-interface", "utun9"])
+        let network = NetworkConfiguration(system: system)
+        #expect(throws: NetworkFailure.routeConflict) { try network.apply(configuration()) }
+        #expect(system.tunnelRoutes == ["128.0.0.0/1"])
+        #expect(system.hostRoutes(to: "203.0.113.9").isEmpty)
         #expect(system.journal.isEmpty)
     }
 
     @Test func dnsRemovalFailurePreventsAFalseCleanupConfirmation() throws {
-        let system = FakeNetwork()
+        let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
         try network.apply(configuration())
         system.failDNSRemoval = true
@@ -247,32 +186,6 @@ struct NativeTests {
         network.cleanup()
         #expect(network.cleanupIssue == nil)
         #expect(system.dns.isEmpty)
-    }
-
-    @Test func anObscuredRouteIsNeitherInstalledNorClaimed() throws {
-        let system = FakeNetwork()
-        let network = NetworkConfiguration(system: system)
-        system.routeReplies["0.0.0.0/1"] = ["destination: 0.0.0.0\n mask: 255.0.0.0\n interface: en9\n flags: <UP,STATIC>\n"]
-        #expect(throws: NetworkFailure.routeObservationFailed) { try network.apply(configuration()) }
-        #expect(!system.commands.contains { $0.contains("add") && $0.contains("0.0.0.0/1") })
-        #expect(system.journal.isEmpty)
-    }
-
-    @Test func anObscuredPostDeletionObservationRetainsOwnership() throws {
-        let system = FakeNetwork()
-        let network = NetworkConfiguration(system: system)
-        try network.apply(configuration())
-        system.routeReplies["0.0.0.0/1"] = [
-            "destination: 0.0.0.0\n mask: 128.0.0.0\n interface: utun7\n flags: <UP,STATIC>\n",
-            "destination: 0.0.0.0\n mask: 255.0.0.0\n interface: en9\n flags: <UP,STATIC>\n"
-        ]
-        network.cleanup()
-        #expect(network.cleanupFailure == .routeObservationFailed)
-        #expect(system.journal.contains { $0["target"] == "0.0.0.0/1" })
-        network.cleanup()
-        #expect(network.cleanupFailure == nil)
-        #expect(system.journal.isEmpty)
-        #expect(system.installed.isEmpty)
     }
 
     @Test func corruptJournalIsNotTreatedAsAnEmptyJournal() throws {
@@ -289,12 +202,12 @@ struct NativeTests {
     }
 
     @Test func cleanupRetriesWithoutAUserRequestAndLogoutWaitsForSuccess() throws {
-        let system = FakeNetwork()
+        let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
         var pid: Int32 = 0
         var logouts = 0
         let helper = Helper(network: network, stopGrace: 0.1, logOut: { _, complete in
-            #expect(system.installed.isEmpty)
+            #expect(system.tunnelRoutes.isEmpty)
             #expect(system.dns.isEmpty)
             logouts += 1
             complete(LogoutResult(.succeeded))
@@ -340,7 +253,7 @@ struct NativeTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let ready = folder.appendingPathComponent("ready")
-        let system = FakeNetwork()
+        let system = SimulatedKernel()
         var childPID: Int32 = 0
         var launches = 0
         let helper = Helper(network: NetworkConfiguration(system: system), stopGrace: 0.05, logOut: { _, complete in
@@ -393,11 +306,11 @@ struct NativeTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let ready = folder.appendingPathComponent("ready").path
-        let system = FakeNetwork()
+        let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
         try network.apply(configuration())
         #expect(!system.dns.isEmpty)
-        #expect(!system.installed.isEmpty)
+        #expect(!system.tunnelRoutes.isEmpty)
         let completionLock = NSLock()
         var finish: ((LogoutResult) -> Void)?
         var logoutRequests = 0
@@ -406,7 +319,7 @@ struct NativeTests {
             defer { completionLock.unlock() }
             #expect(cookie == "synthetic-cookie")
             #expect(system.dns.isEmpty)
-            #expect(system.installed.isEmpty)
+            #expect(system.tunnelRoutes.isEmpty)
             logoutRequests += 1
             finish = complete
         }) { child in
@@ -464,51 +377,51 @@ struct NativeTests {
     }
 
     @Test func testDefaultTunnelKeepsPhysicalDefaultAndCleansOnlyItsRoutes() throws {
-        let system = FakeNetwork()
+        let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
         try network.apply(configuration())
         #expect(system.dns == ["143.248.1.177", "143.248.2.177"])
-        #expect(system.installed == ["0.0.0.0/1", "128.0.0.0/1"])
+        #expect(system.tunnelRoutes == ["0.0.0.0/1", "128.0.0.0/1"])
         #expect(!system.commands.contains { $0.contains("default") })
         network.cleanup()
-        #expect(system.installed == [])
+        #expect(system.tunnelRoutes == [])
         #expect(system.dns == [])
         #expect(system.journal == [])
     }
 
     @Test func splitTunnelSendsOnlyKAISTNamesToTheTunnelDNS() throws {
-        let system = FakeNetwork()
+        let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
         try network.apply(configuration(["CISCO_SPLIT_INC": "1", "CISCO_SPLIT_INC_0_ADDR": "143.248.0.0",
                                          "CISCO_SPLIT_INC_0_MASKLEN": "16", "CISCO_DEF_DOMAIN": "Example.KAIST.ac.kr"]))
-        #expect(system.installed == ["143.248.0.0/16"])
+        #expect(system.tunnelRoutes == ["143.248.0.0/16"])
         #expect(system.dnsDomains == ["kaist.ac.kr", "248.143.in-addr.arpa", "example.kaist.ac.kr"])
         #expect(network.applied?.full == false)
     }
 
     @Test func fullTunnelSendsEveryNameToTheTunnelDNS() throws {
-        let system = FakeNetwork()
+        let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
         try network.apply(configuration())
         #expect(system.dnsDomains == [])
         #expect(throws: (any Error).self) { try configuration(["CISCO_SPLIT_DNS": "kaist.ac.kr,bad_name.kaist.ac.kr"]) }
     }
 
-    @Test func testRouteConflictRollsBackEarlierAdditions() throws {
-        let system = FakeNetwork()
+    @Test func aRouteThatFailsToInstallRollsBackEarlierAdditions() throws {
+        let system = SimulatedKernel()
         system.failNetwork = "128.0.0.0/1"
         let network = NetworkConfiguration(system: system)
         #expect(throws: (any Error).self) { try network.apply(configuration()) }
-        #expect(system.installed == [])
+        #expect(system.tunnelRoutes == [])
         #expect(system.dns == [])
         #expect(!system.commands.contains { $0.contains("delete") && $0.contains("128.0.0.0/1") })
     }
 
     @Test func testLocationChangeDoesNotDeleteReplacementRoutes() throws {
-        let system = FakeNetwork()
+        let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
         try network.apply(configuration())
-        system.moved = true
+        system.moveTunnelRoutes(to: "en9")
         system.commands = []
         network.cleanup()
         #expect(!system.commands.contains { $0.contains("delete") && $0.contains("-net") })
@@ -516,7 +429,7 @@ struct NativeTests {
     }
 
     @Test func failedCleanupRemainsRecordedAndCanBeRetried() throws {
-        let system = FakeNetwork()
+        let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
         try network.apply(configuration())
         system.failDeletion = true
@@ -527,7 +440,7 @@ struct NativeTests {
         network.cleanup()
         #expect(network.cleanupIssue == nil)
         #expect(system.journal.isEmpty)
-        #expect(system.installed.isEmpty)
+        #expect(system.tunnelRoutes.isEmpty)
     }
 
     @Test func systemCommandTimeoutIsBounded() {

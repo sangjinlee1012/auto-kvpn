@@ -56,35 +56,8 @@ struct TunnelConfiguration {
     }
 }
 
-/// Canonical destination and mask, so a more-specific route cannot impersonate a recorded route.
-private struct IPv4Network: Equatable {
-    let address: UInt32
-    let mask: UInt32
-
-    init(address: String, length: Int) {
-        mask = length == 0 ? 0 : UInt32.max << (32 - length)
-        self.address = Self.number(address)! & mask
-    }
-
-    init?(destination: String, mask: String) {
-        guard let address = Self.number(destination), let bits = Self.number(mask),
-              (~bits & (~bits &+ 1)) == 0 else { return nil }
-        self.address = address & bits
-        self.mask = bits
-    }
-
-    static func number(_ text: String) -> UInt32? {
-        if text == "default" { return 0 }
-        guard validIPv4(text) else { return nil }
-        return text.split(separator: ".").reduce(UInt32(0)) { ($0 << 8) | UInt32($1)! }
-    }
-
-    var description: String {
-        let octets = [24, 16, 8, 0].map { String((address >> $0) & 255) }.joined(separator: ".")
-        return "\(octets)/\(mask.nonzeroBitCount)"
-    }
-}
-
+/// A route this helper installs. It is written to the journal before it is installed and leaves the
+/// journal only when a routing table read shows it gone.
 private struct OwnedRoute {
     let fields: [String: String]
     let target: String
@@ -116,35 +89,24 @@ private struct OwnedRoute {
         gateway = fields["gateway"]
     }
 
-    func owns(_ observation: RouteObservation?) -> Bool {
-        guard let observation, observation.network == network, observation.interface == interface else { return false }
-        return gateway == nil || observation.gateway == gateway
+    /// route(8) arguments after "add" or "delete".
+    var arguments: [String] {
+        if let gateway { return ["-host", target, gateway] }
+        return ["-net", target, "-interface", interface]
     }
-}
 
-private struct RouteObservation {
-    let network: IPv4Network
-    let interface: String
-    let gateway: String?
-
-    /// route(8) can exit zero on failure. Require its actual destination/mask/interface evidence.
-    static func parse(_ output: String) throws -> RouteObservation? {
-        if output.trimmingCharacters(in: .whitespacesAndNewlines) == "route: writing to routing socket: not in table" { return nil }
-        let fields = output.split(separator: "\n").reduce(into: [String: String]()) { result, line in
-            let pair = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-            if pair.count == 2 { result[pair[0]] = pair[1] }
-        }
-        guard let destination = fields["destination"], let interface = fields["interface"], !interface.isEmpty,
-              let flags = fields["flags"] else { throw NetworkFailure.routeObservationFailed }
-        let host = flags.trimmingCharacters(in: CharacterSet(charactersIn: "<>")).split(separator: ",").contains("HOST")
-        guard let network = IPv4Network(destination: destination, mask: host ? "255.255.255.255" : (fields["mask"] ?? "")) else {
-            throw NetworkFailure.routeObservationFailed
-        }
-        return RouteObservation(network: network, interface: interface, gateway: fields["gateway"])
+    /// Only an installed route with the same destination, mask, interface and router is this route.
+    /// A route with the same destination elsewhere belongs to someone else, such as a client on another network.
+    func isPresent(in table: [RouteEntry]) -> Bool {
+        table.contains { $0.installed && $0.network == network && $0.interface == interface && (gateway == nil || $0.gateway == gateway) }
     }
 }
 
 final class NetworkConfiguration {
+    /// Cleanup stops starting deletions after this long, so the helper's lock and launchd's exit limit
+    /// are not held up. Routes it did not reach stay in the journal for the next pass.
+    static let cleanupBudget: TimeInterval = 8
+
     private let system: NetworkSystem
     private var routes: [OwnedRoute] = []
     private var loaded = false
@@ -166,53 +128,59 @@ final class NetworkConfiguration {
         routes = next
     }
 
-    private func lookup(_ target: String, kind: String? = nil) throws -> RouteObservation? {
-        let arguments = ["-n", "get"] + (kind.map { ["-" + $0] } ?? []) + [target]
-        do {
-            let observed = try RouteObservation.parse(system.run("/sbin/route", arguments).1)
-            if let observed {
-                guard let address = IPv4Network.number(String(target.split(separator: "/")[0])),
-                      address & observed.network.mask == observed.network.address else { throw NetworkFailure.routeObservationFailed }
-            }
-            return observed
-        }
+    private func readTable() throws -> [RouteEntry] {
+        do { return try system.routes() }
         catch { throw NetworkFailure.routeObservationFailed }
     }
 
-    private func add(_ arguments: [String], record: OwnedRoute) throws {
-        guard try lookup(record)?.network != record.network else { throw NetworkFailure.routeConflict }
-        // Write intent first. A crash or uncertain command result must not orphan an installed route.
-        try persist(routes + [record])
-        do { _ = try system.run("/sbin/route", ["-n", "add"] + arguments) }
-        catch { throw NetworkFailure.routeInstallFailed }
-        guard record.owns(try lookup(record)) else {
-            try persist(Array(routes.dropLast()))
-            throw NetworkFailure.routeInstallFailed
-        }
+    /// Record the routes, then install them. A crash or an uncertain command result must not orphan a route,
+    /// so the journal names a route before it can exist.
+    private func install(_ records: [OwnedRoute], in table: [RouteEntry]) throws {
+        try persist(routes + records)
+        for record in records { try add(record, in: table) }
     }
 
-    /// A more-specific route can hide the recorded prefix. It proves neither presence nor absence.
-    private func lookup(_ record: OwnedRoute) throws -> RouteObservation? {
-        let observed = try lookup(record.target, kind: record.kind)
-        if let observed, observed.network.mask.nonzeroBitCount > record.network.mask.nonzeroBitCount {
-            throw NetworkFailure.routeObservationFailed
+    /// route(8) can exit zero on failure, so success is decided by a later table read, not by its exit status.
+    private func add(_ record: OwnedRoute, in table: [RouteEntry]) throws {
+        // A kernel copy of a broader route for the same host holds that host's key. It is only a cache.
+        if table.contains(where: { $0.cloned && !$0.scoped && $0.network == record.network }) {
+            _ = try? system.run("/sbin/route", ["-n", "delete", "-host", record.target])
         }
-        return observed
+        do { _ = try system.run("/sbin/route", ["-n", "add"] + record.arguments) }
+        catch { throw NetworkFailure.routeInstallFailed }
+    }
+
+    /// The route that keeps the VPN server outside the tunnel, as vpnc-script installs it. Without it, a
+    /// pushed route that covers the server, such as 143.248.0.0/16, sends OpenConnect's own packets into the tunnel.
+    /// Returns nil when an installed host route to the server already exists. That route is someone else's and is kept.
+    /// `excluding` names this helper's own earlier server route, which may point at a router that is gone.
+    private func serverRoute(to server: String, in table: [RouteEntry], excluding stale: [OwnedRoute] = []) throws -> OwnedRoute? {
+        let physical = table.filter { route in !route.interface.hasPrefix("utun") && !stale.contains { $0.isPresent(in: [route]) } }
+        guard let current = RoutingTable.route(to: IPv4Network.number(server)!, in: physical) else { throw KVPNError.networkUnavailable }
+        if current.network.length == 32 { return nil }
+        guard let router = current.gateway,
+              let record = OwnedRoute(["kind": "host", "target": server, "gateway": router, "interface": current.interface]) else {
+            throw KVPNError.networkUnavailable
+        }
+        return record
     }
 
     func apply(_ configuration: TunnelConfiguration) throws {
         cleanup()
         if let cleanupFailure { throw cleanupFailure }
         do {
-            guard let route = try lookup(configuration.gateway), let router = route.gateway, validIPv4(router),
-                  !route.interface.hasPrefix("utun") else { throw KVPNError.networkUnavailable }
-            // Existing host routes are preserved. Only an exception created here belongs to this tunnel.
-            if route.network != IPv4Network(address: configuration.gateway, length: 32) {
-                guard let record = OwnedRoute(["kind": "host", "target": configuration.gateway, "gateway": router, "interface": route.interface]) else {
-                    throw NetworkFailure.routeObservationFailed
+            let table = try readTable()
+            var tunnel: [OwnedRoute] = []
+            for network in configuration.networks {
+                guard let record = OwnedRoute(["kind": "net", "target": network, "interface": configuration.device]) else {
+                    throw NetworkFailure.unsupportedConfiguration
                 }
-                try add(["-host", configuration.gateway, router], record: record)
+                // An existing route to the same network belongs to someone else, such as another VPN client.
+                guard !table.contains(where: { $0.installed && $0.network == record.network }) else { throw NetworkFailure.routeConflict }
+                tunnel.append(record)
             }
+            // The server route goes first, as in vpnc-script, so no covering route can capture the server meanwhile.
+            if let server = try serverRoute(to: configuration.gateway, in: table) { try install([server], in: table) }
             do {
                 let configured = try system.run("/sbin/ifconfig", [configuration.device, "inet", configuration.address,
                     configuration.address, "netmask", "255.255.255.255", "mtu", String(configuration.mtu), "up"])
@@ -220,12 +188,11 @@ final class NetworkConfiguration {
             } catch { throw NetworkFailure.interfaceUnavailable }
             device = configuration.device
             address = configuration.address
-            for network in configuration.networks {
-                guard let record = OwnedRoute(["kind": "net", "target": network, "interface": configuration.device]) else {
-                    throw NetworkFailure.unsupportedConfiguration
-                }
-                try add(["-net", network, "-interface", configuration.device], record: record)
-            }
+            try install(tunnel, in: table)
+            let result = try readTable()
+            guard routes.allSatisfy({ $0.isPresent(in: result) }),
+                  let path = RoutingTable.route(to: IPv4Network.number(configuration.gateway)!, in: result),
+                  !path.interface.hasPrefix("utun") else { throw NetworkFailure.routeInstallFailed }
             try system.setDNS(configuration.dns, domains: configuration.full ? [] : configuration.domains)
             applied = configuration
         } catch {
@@ -234,8 +201,28 @@ final class NetworkConfiguration {
         }
     }
 
+    /// Before OpenConnect reconnects, point the server route at the current physical network, as vpnc-script
+    /// does for attempt-reconnect. A network change removes the old route or leaves it at a router that is gone,
+    /// and then the covering tunnel route would carry the reconnection attempt into the dead tunnel.
+    func repairServerRoute() throws {
+        guard let applied else { return }
+        let table = try readTable()
+        let stale = routes.filter { $0.kind == "host" }
+        let server = try serverRoute(to: applied.gateway, in: table, excluding: stale)
+        if let server, server.isPresent(in: table), stale.contains(where: { $0.fields == server.fields }) { return }
+        // Record the new route before it exists. Old records stay until a table read shows them gone.
+        try persist(routes.filter { $0.fields != server?.fields } + (server.map { [$0] } ?? []))
+        for old in stale where old.fields != server?.fields && old.isPresent(in: table) {
+            _ = try? system.run("/sbin/route", ["-n", "delete"] + old.arguments)
+        }
+        if let server { try add(server, in: table) }
+        let result = try readTable()
+        try persist(routes.filter { $0.kind == "net" || $0.isPresent(in: result) })
+        guard server?.isPresent(in: result) ?? true else { throw NetworkFailure.routeInstallFailed }
+    }
+
     /// Retain ownership until both the OS state and the journal commit confirm cleanup.
-    /// A failing command stops this pass. A later pass continues without repeating successful deletions.
+    /// A pass that cannot remove everything keeps the rest recorded. A later pass continues from there.
     func cleanup() {
         cleanupFailure = nil
         device = nil
@@ -251,24 +238,21 @@ final class NetworkConfiguration {
                 routes = valid
                 loaded = true
             }
-            let deadline = ProcessInfo.processInfo.systemUptime + 3
-            // Remove more-specific owned routes first so they cannot hide a broader owned route.
-            for record in routes.sorted(by: { $0.network.mask.nonzeroBitCount > $1.network.mask.nonzeroBitCount }) {
-                guard ProcessInfo.processInfo.systemUptime < deadline else { throw NetworkFailure.cleanupPending }
-                let observed = try lookup(record)
-                if record.owns(observed) {
-                    var arguments = ["-n", "delete", "-\(record.kind)", record.target]
-                    if let gateway = record.gateway { arguments.append(gateway) }
-                    else { arguments += ["-interface", record.interface] }
-                    guard ProcessInfo.processInfo.systemUptime < deadline else { throw NetworkFailure.cleanupPending }
-                    _ = try system.run("/sbin/route", arguments)
-                    guard ProcessInfo.processInfo.systemUptime < deadline else { throw NetworkFailure.cleanupPending }
-                    guard !record.owns(try lookup(record)) else { throw NetworkFailure.cleanupPending }
+            var remaining = routes
+            if !remaining.isEmpty {
+                let table = try readTable()
+                let deadline = ProcessInfo.processInfo.systemUptime + Self.cleanupBudget
+                for record in remaining where record.isPresent(in: table) {
+                    guard ProcessInfo.processInfo.systemUptime < deadline else { break }
+                    // The table read below decides the outcome. A command error leaves the route recorded.
+                    _ = try? system.run("/sbin/route", ["-n", "delete"] + record.arguments)
                 }
-                try persist(routes.filter { $0.fields != record.fields })
+                let result = try readTable()
+                remaining = remaining.filter { $0.isPresent(in: result) }
             }
-            // Also test persistence when no route is left in memory after a previous failed write.
-            try persist(routes)
+            // Commit even when nothing is left in memory: a previous failed write may have left stale entries.
+            try persist(remaining)
+            guard remaining.isEmpty else { throw NetworkFailure.cleanupPending }
         } catch {
             cleanupFailure = error as? NetworkFailure ?? .cleanupPending
         }

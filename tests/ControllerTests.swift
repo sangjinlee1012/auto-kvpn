@@ -1037,7 +1037,7 @@ struct ControllerTests {
     }
 
     @Test func helperRejectsCommandsAndUnprivilegedNetworkHooksWithoutEffects() {
-        let system = FakeNetwork()
+        let system = SimulatedKernel()
         let helper = Helper(network: NetworkConfiguration(system: system), logOut: { _, complete in
             complete(LogoutResult(.succeeded))
         })

@@ -111,7 +111,12 @@ final class Helper {
                     phase = "connected"
                     message = "VPN transport recovered."
                 case "attempt-reconnect":
-                    if !stoppingTransport { phase = "recovering"; message = "VPN transport interrupted." }
+                    guard !stoppingTransport else { return status() }
+                    phase = "recovering"
+                    message = "VPN transport interrupted."
+                    // OpenConnect asks again before each attempt, so a missing physical route is not fatal here.
+                    do { try network.repairServerRoute() }
+                    catch { message = "VPN transport interrupted. Waiting for a network route to the VPN server." }
                 case "disconnect": network.cleanup()
                 default: throw KVPNError.message("Unsupported network hook.")
                 }
