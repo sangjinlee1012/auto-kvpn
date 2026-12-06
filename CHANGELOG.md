@@ -7,7 +7,10 @@
 - The helper answers status while a network hook installs routes. A busy helper no longer shows "does not answer. Repair the installation." The app reports an unanswered helper only after three missed status checks in a row.
 - A single lost KAIST DNS reply no longer shows Waiting or records a recovery. Each question is sent up to three times, and an unanswered check is repeated after ten seconds. Two in a row still rebuild the transport.
 - The helper keeps a redacted transport log in `/Library/Logs/auto-kvpn/transport.log`, readable by administrators and limited to two 1 MiB files. It holds OpenConnect's messages and the helper's network steps, without cookies, codes, passwords, user names or phone numbers.
-- The server route and its repair are verified against a simulated routing table only. A Mac moving between networks still needs the installed check.
+- A working session is no longer logged out a minute before its expiry. As with the old command-line tool, Auto KVPN waits until KAIST ends the session, then signs in again without a logout. **Renew Session…** still replaces a working session at once.
+- An upgrade or reinstall keeps the VPN session. The installed helper hands it to the new helper through a root-only file instead of logging it out, so the VPN reconnects without an SMS code. Upgrading from 0.3.16 or earlier still signs in once. A restart of the Mac, removal and Disconnect log out as before.
+- After an upgrade or an app restart, the app reads the saved password as soon as it finds the existing session. If Keychain access needs permission, the panel asks then, while the tunnel keeps working, instead of at expiry.
+- The server route and its repair are verified against a simulated routing table only. Renewal at expiry and the session hand-over are verified against a simulated helper and controller. A Mac moving between networks, a renewal at real expiry and a real reinstall still need installed checks.
 
 ## 0.3.16 — 2026-12-06 (installation candidate)
 

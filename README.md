@@ -22,7 +22,7 @@ Installation builds and signs the app locally. It needs Apple's Swift Command Li
 ## What to expect
 
 - A shield icon shows **Off**, **Connecting**, **Waiting**, **Action required** or **Connected**. The menu explains failures and offers the relevant action.
-- Renewals sign out of this Mac's session and sign in again. They run automatically shortly before expiry, or when you confirm **Renew Session…** in the status panel. Saved Activity records the logout and renewal outcomes. Recovery reuses a valid session before requesting a fresh SMS code. A failed or interrupted sign-in after an SMS request pauses with an immediate Retry Now action.
+- A working session is never ended early. When KAIST ends it at expiry, Auto KVPN signs in again without a logout. **Renew Session…** in the status panel replaces a working session at once, with a logout first. An upgrade or reinstall keeps the session, so no new SMS code is needed. Saved Activity records renewal and logout outcomes. Recovery reuses a valid session before requesting a fresh SMS code. A failed or interrupted sign-in after an SMS request pauses with an immediate Retry Now action.
 - The KAIST password lives in your login Keychain. Auto KVPN never receives or stores your Mac administrator password. Automatic SMS requires Text Message Forwarding and Full Disk Access.
 - The helper changes connection-owned routes and temporary DNS. It never rewrites saved Wi-Fi or Ethernet DNS. The gateway decides split versus full routing.
 - The live status panel updates connection changes immediately. Statistics refresh every five seconds while open, configurable in Settings.

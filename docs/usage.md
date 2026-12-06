@@ -17,7 +17,7 @@ After installation, Auto KVPN opens **Setup** when the account or system helper 
 
 If a saved account needs permission, choose **Settings → Account → Allow Keychain Access…**. In the macOS dialog, choose **Always Allow** to permit later launches. You do not need to re-enter the KAIST password. Setup verifies that the secret can actually be read without a prompt.
 
-The app retains the KAIST password in memory while a connection is requested, including through sleep and renewal. Disconnect, changing accounts, a rejected password or app exit clears that copy. It is never written outside Keychain. Saving a password for the same account preserves a working tunnel. Changing the KAIST ID or realm restarts the connection.
+The app retains the KAIST password in memory while a connection is requested, including through sleep and renewal. After an upgrade or an app restart it reads the password once, without a dialog, as soon as it finds the existing session. Disconnect, changing accounts, a rejected password or app exit clears that copy. It is never written outside Keychain. Saving a password for the same account preserves a working tunnel. Changing the KAIST ID or realm restarts the connection.
 
 ## Reading the status panel
 
@@ -66,12 +66,12 @@ Choose **15 min**, **1 h**, **6 h** or **24 h**. The timeline, recovery counts, 
 | Blank span | No observation is available. It is not counted as healthy time. |
 | Recovered automatically | The app restored a lost connection without requiring action or a manual retry. |
 | Recovered after action | The connection returned after the app required action or received a manual retry or code. |
-| Completed renewals | A scheduled or requested replacement finished and the new tunnel answered. |
+| Completed renewals | A renewal after KAIST ended the session, or a requested replacement, finished and the new tunnel answered. |
 | Last recovery | Duration of the most recent completed recovery in the selected period, excluding known sleep. |
 
 All three counts use the time the connection returned or the renewal completed. A renewal that runs without a problem counts only under **Completed renewals**. If it hits a problem, History and saved Activity also record its recovery when the connection returns. Credential repair for the same account stays part of the same recovery. A renewal that needed action counts once under **Recovered after action** and once under **Completed renewals**. Explicit Disconnect followed by Connect starts a new request. First connection and last renewal in **Connection Details** always include the local date. Elsewhere, times include the date when they refer to a different local day and the year when it differs from the current year. A selected point includes seconds even across midnight.
 
-Before teardown, a renewal may need Keychain access while the current tunnel still works. That warning stays in the renewal record. The retained tunnel is still checked, and an independent network recovery is counted separately.
+After an upgrade or an app restart, Keychain access may need permission while the existing tunnel still works. The panel asks for it at once, and the tunnel keeps running and being checked. The warning is not counted as a problem, and an independent network recovery is counted separately. If the warning is still open when KAIST ends the session, the renewal records that it needed action.
 
 History summaries cover at most 24 hours. Their bounded observations are held in memory and reset with the app. No earlier history is invented when selecting a longer period. Long gaps in controller observations remain blank. This is observed app state, not continuous SSH availability, so the app does not present a precise uptime percentage.
 
@@ -81,7 +81,7 @@ Choose **Recent Problems** beside History for up to three problem entries. Choos
 
 A problem records the first observed cause. Retries for the same problem update one entry when the connection returns or the request ends. Recovery durations exclude known sleep. A failed first connection is a problem even if it never recovers.
 
-Choose **Renewals** to see scheduled and requested attempts, including interrupted attempts. The row shows the logout result, whether action was needed and the elapsed time if the replacement tunnel reached KAIST. Open **Renewal Details** for the originating app build, first observed times for credential preflight, the previous session stopping, sign-in, the SMS request and tunnel setup, and the first and latest distinct issues.
+Choose **Renewals** to see renewals at expiry and requested renewals, including interrupted attempts. The row shows the logout result of a requested renewal, whether action was needed and the elapsed time if the replacement tunnel reached KAIST. Open **Renewal Details** for the originating app build, first observed times for credential preflight, the previous session stopping, sign-in, the SMS request and tunnel setup, and the first and latest distinct issues.
 
 When captured, the transport stop includes its duration, process exit status or signal, and whether the helper sent SIGKILL after its grace period. Renewal Details also retains fixed network failure codes and whether a failed network hook belonged to setup or disconnection. The later HTTPS logout result can include an HTTP status or a URL error number. A failed credential read can include its Keychain error number. Earlier entries keep the observations available when they were saved. A restart marks an unfinished attempt **Outcome unknown** and preserves any observed need for action. A successful KAIST check verifies the replacement tunnel through DNS.
 
@@ -116,9 +116,9 @@ Display units scale automatically: byte totals use bytes, KB, MB or GB as approp
 
 ## Sleep, moving and renewal
 
-The app does not keep the Mac awake. On wake or a network change, it rebuilds the transport using the existing session when possible. Scheduled renewal normally starts one minute before estimated expiry, with a shorter lead time for unusually short sessions. A missed renewal runs after wake when the network is available. **Renew Session…** uses the same procedure and schedules the next renewal from the new session's estimated expiry.
+The app does not keep the Mac awake. On wake or a network change, it rebuilds the transport using the existing session when possible. A working session is never ended early. The status panel shows the session's estimated expiry as its renewal time. After that time, the app waits until KAIST ends the session and the tunnel closes, then signs in again. It does not stop the tunnel or log out first, because the session has already ended. A tunnel that stops answering past its expiry is closed and renewed. A renewal missed during sleep runs after wake when the network is available.
 
-Before closing a working tunnel, the app verifies that credentials are available without a prompt. If access needs attention, it keeps the current tunnel open while you resolve it. When credentials are ready, the app closes its transport, removes its routes and sends a separate logout request before signing in again. Logout has a 15-second timeout. A failed logout is recorded and may still lead to a session-confirmation prompt. Replacing another session requires separate consent. Renewal can interrupt SSH or transfers and can require a fresh verification code.
+**Renew Session…** replaces a working session at once. Before closing the tunnel, the app verifies that credentials are available without a prompt. If access needs attention, it keeps the current tunnel open while you resolve it. When credentials are ready, the app closes its transport, removes its routes and sends a separate logout request before signing in again. Logout has a 15-second timeout. A failed logout is recorded and may still lead to a session-confirmation prompt. Replacing another session requires separate consent. Every renewal can interrupt SSH or transfers and can require a fresh verification code.
 
 Automatic retries wait 2, 5, 10, 20 and then at most 30 seconds. No-network waiting uses macOS events and a slower fallback check where the path check detected the outage. Wrong credentials, conflicting sessions and unexpected sign-in pages pause automatic authentication until corrected.
 
@@ -155,7 +155,7 @@ While connecting or connected, repeated Connect requests keep the same attempt o
 | `tunnel` | When connected: interface, address, split/full routing, `connected_at`, `session_started_at` and `renews_at` timestamps when available. |
 | `statistics` | Today's recovered interruptions and longest observed gap in seconds, latest delays in milliseconds, and available tunnel byte counts. |
 | `statistics.monitoring_since` | Start of this app's observations. Recovery and renewal totals are since this time. |
-| `statistics.automatic_recoveries`, `recoveries_needing_attention`, `expiry_renewals`, `requested_renewals` | App-lifetime totals. `expiry_renewals` counts verified scheduled renewals. `requested_renewals` counts verified renewals started with **Renew Session…**. The status panel sums both kinds for its selected period. |
+| `statistics.automatic_recoveries`, `recoveries_needing_attention`, `expiry_renewals`, `requested_renewals` | App-lifetime totals. `expiry_renewals` counts verified renewals after KAIST ended a session at expiry. `requested_renewals` counts verified renewals started with **Renew Session…**. The status panel sums both kinds for its selected period. |
 | `statistics.first_connected_at`, `last_renewal_at`, `last_recovery` | Available observed milestones. Last recovery includes `completed_at`, `seconds` and `needed_attention`. |
 | `statistics.vpn_check`, `network_check` | `checked_at` when available, `fresh`, `interpretation`, last-hour sample/answer counts and `median_ms_last_hour` when available. Independent of the menu's selected period. |
 
@@ -192,4 +192,5 @@ When reporting a problem, include the app/helper/runtime versions, macOS version
 - Automatic SMS depends on iPhone forwarding, macOS permissions and recognizing the sender. KAIST can change its sign-in pages and break this unofficial client.
 - The copied OpenConnect `nc` protocol is experimental. The transport uses deprecated macOS `sandbox-exec`. Future OS compatibility is not guaranteed.
 - The VPN server's own route, and its repair before each reconnection, are tested against a simulated routing table that reproduces what a Mac was seen to do. They have not yet been observed on a Mac moving between networks.
+- Renewal after KAIST ends a session, and an upgrade that keeps the session, are tested against a simulated helper and controller. Whether KAIST then asks to replace the ended session, and whether macOS keeps Keychain access for a rebuilt app, have not yet been observed.
 - Version 0.3.17 is an installation candidate. Live requested renewal, unattended renewal and physical network transitions require installed checks.
