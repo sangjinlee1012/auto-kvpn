@@ -114,11 +114,11 @@ final class Controller {
     /// Two in a row mean KAIST is silent through the tunnel.
     private var kaistSilent: Bool { kaistFailures >= 2 }
     private static let kaistRecheckDelay: TimeInterval = 10
+    private var kaistRecheck: Timer?
     /// Consecutive status requests the helper did not answer in time. A heavily loaded Mac can delay one
     /// reply, so the earlier status stands until this many in a row go unanswered.
     private var unansweredStatus = 0
     private static let unansweredStatusLimit = 3
-    private var kaistRecheck: Timer?
     private var heartbeat: Timer?
     private var probeTimer: Timer?
     private var probing = false

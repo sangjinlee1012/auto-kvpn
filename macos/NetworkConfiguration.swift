@@ -142,9 +142,9 @@ final class NetworkConfiguration {
 
     /// route(8) can exit zero on failure, so success is decided by a later table read, not by its exit status.
     private func add(_ record: OwnedRoute, in table: [RouteEntry]) throws {
-        // A kernel copy of a broader route for the same host holds that host's key. It is only a cache.
+        // A kernel copy of a broader route for the same single address holds that address's key. It is only a cache.
         if table.contains(where: { $0.cloned && !$0.scoped && $0.network == record.network }) {
-            _ = try? system.run("/sbin/route", ["-n", "delete", "-host", record.target])
+            _ = try? system.run("/sbin/route", ["-n", "delete", "-host", IPv4Network.text(record.network.address)])
         }
         do { _ = try system.run("/sbin/route", ["-n", "add"] + record.arguments) }
         catch { throw NetworkFailure.routeInstallFailed }
