@@ -336,16 +336,21 @@ struct ControllerTests {
             "dns": ["192.0.2.53"], "interface": "utun7", "started_at": 10_000.0,
             "session_started_at": 10_000.0, "expires_at": 46_000.0]
         fixture.passwordError = KVPNError.message("Allow Keychain access.")
-        fixture.kaistAnswers = [10, nil, 12, 15]
+        fixture.kaistAnswers = [10, nil, nil, 12, 15]
         fixture.controller.refresh()
         fixture.advance(35_939)
-        // A four-second failed probe crosses the renewal deadline. The next minute's check
-        // succeeds while the original session still has one second before estimated expiry.
+        // A four-second failed probe crosses the renewal deadline. Its recheck ten seconds later also
+        // fails, so the transport is rebuilt. The rebuilt tunnel answers while the original session
+        // still has about forty seconds before estimated expiry.
         fixture.pathCheckDuration = 4
         fixture.controller.measure()
         fixture.pathCheckDuration = 0
-        fixture.now.addTimeInterval(56)
+        fixture.now.addTimeInterval(10)
         fixture.controller.measure()
+        #expect(fixture.operations.filter { $0 == "resume" }.count == 1)
+        fixture.helper["phase"] = "connected"
+        fixture.helper["started_at"] = fixture.now.timeIntervalSince1970
+        fixture.advance(2)
         #expect(fixture.controller.connection == .actionRequired)
         #expect(fixture.controller.statistics.automaticRecoveries == 1)
         #expect(fixture.controller.statistics.recoveriesNeedingAttention == 0)
@@ -924,14 +929,34 @@ struct ControllerTests {
         #expect(fixture.operations.filter { $0 == "resume" }.count == 1)
     }
 
-    @Test func aTunnelThatNeverAnsweredIsWaitingAndThenRebuilt() {
+    @Test func oneLostKAISTReplyChangesNothingAndTwoInARowRebuildTheTunnel() {
+        let fixture = ControllerFixture()
+        fixture.kaistAnswers = [14, nil, 12, nil, nil]
+        fixture.controller.connect()
+        fixture.deliverSession()
+        fixture.advance(2)
+        #expect(fixture.controller.connection == .connected)
+        let recorded = fixture.activityChanges.count
+        fixture.controller.measure()
+        #expect(fixture.controller.connection == .connected)
+        #expect(fixture.controller.links[.kaist] != false)
+        #expect(fixture.activityChanges.count == recorded)
+        fixture.controller.measure()
+        #expect(fixture.controller.connection == .connected)
+        fixture.controller.measure()
+        #expect(!fixture.operations.contains("resume"))
+        fixture.controller.measure()
+        #expect(fixture.operations.filter { $0 == "resume" }.count == 1)
+    }
+
+    @Test func aTunnelThatHasNotAnsweredYetKeepsCheckingAndIsRebuiltAfterTheSecondSilence() {
         let fixture = ControllerFixture()
         fixture.kaistAnswers = [nil, nil]
         fixture.controller.connect()
         fixture.deliverSession()
         fixture.advance(2)
-        #expect(fixture.controller.connection == .waiting)
-        #expect(fixture.controller.links[.kaist] == false)
+        #expect(fixture.controller.connection == .connecting)
+        #expect(fixture.controller.links[.kaist] == nil)
         fixture.controller.measure()
         #expect(fixture.operations.filter { $0 == "resume" }.count == 1)
     }

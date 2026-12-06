@@ -37,6 +37,49 @@ struct PathTests {
         #expect(!Probe.isDNSAnswer(Array(response.prefix(12)), to: query))
     }
 
+    @Test func aLostDNSQueryIsSentAgainWithinTheBudget() throws {
+        // A resolver on loopback whose first query is lost on the way. It answers the next one.
+        let responder = Darwin.socket(AF_INET, SOCK_DGRAM, 0)
+        try #require(responder >= 0)
+        defer { close(responder) }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let bound = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(responder, $0, length) == 0 && getsockname(responder, $0, &length) == 0
+            }
+        }
+        try #require(bound)
+        var wait = timeval(tv_sec: 5, tv_usec: 0)
+        setsockopt(responder, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
+        DispatchQueue.global().async {
+            var buffer = [UInt8](repeating: 0, count: 512)
+            var peer = sockaddr_storage()
+            var peerLength = socklen_t(MemoryLayout<sockaddr_storage>.size)
+            for attempt in 0..<2 {
+                let count = withUnsafeMutablePointer(to: &peer) {
+                    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { recvfrom(responder, &buffer, buffer.count, 0, $0, &peerLength) }
+                }
+                guard count > 12 else { return }
+                if attempt == 0 { continue }
+                // The same question with one IPv4 answer, as in dnsHealthRequiresAnAnswerToTheActualQuestion.
+                var reply = Array(buffer.prefix(count))
+                reply[2] = 0x81
+                reply[3] = 0x80
+                reply[7] = 1
+                reply += [0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 1]
+                _ = withUnsafePointer(to: &peer) {
+                    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { sendto(responder, reply, reply.count, 0, $0, peerLength) }
+                }
+            }
+        }
+        let port = UInt16(bigEndian: address.sin_port)
+        #expect(Probe.dnsRoundTrip(server: "127.0.0.1", interface: "lo0", timeout: 3, port: port) != nil)
+    }
+
     let time = Date(timeIntervalSince1970: 10_000)
     let wifi = NetworkObservation(service: "Wi-Fi", interface: "en0", address: "192.0.2.10", dnsServers: ["192.0.2.1"])
 

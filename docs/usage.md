@@ -122,7 +122,7 @@ Before closing a working tunnel, the app verifies that credentials are available
 
 Automatic retries wait 2, 5, 10, 20 and then at most 30 seconds. No-network waiting uses macOS events and a slower fallback check where the path check detected the outage. Wrong credentials, conflicting sessions and unexpected sign-in pages pause automatic authentication until corrected.
 
-While the tunnel is configured, the app checks KAIST about once per minute. It tries the supplied DNS servers through the tunnel within one five-second budget. An unsuccessful check changes the state to Waiting. Two consecutive failures rebuild the transport, even if it never answered. This does not request another SMS while the existing session is usable. A network event can trigger recovery sooner.
+While the tunnel is configured, the app checks KAIST about once per minute. It tries the supplied DNS servers through the tunnel within one five-second budget, and sends each question up to three times. One unanswered check is repeated after ten seconds and changes nothing on its own, because a single reply can be lost. Two unanswered checks in a row rebuild the transport, even if it never answered. This does not request another SMS while the existing session is usable. A network event can trigger recovery sooner.
 
 The helper is checked every ten seconds while awake. Routine probe rounds do not overlap. Traffic counters are read when displaying status. There is no traffic capture or telemetry. With alerts enabled, Auto KVPN asks macOS to notify you when action is required or an online outage persists. Click a notification to review current status. The shield and status panel also show the action. **Recent Diagnostic Messages** records whether macOS accepted scheduling an alert. Time known to be offline or asleep is excluded from outage alerts.
 
@@ -163,7 +163,7 @@ These operations never return passwords, cookies or SMS codes. They do not grant
 
 ## Troubleshooting
 
-- **Connected, but SSH fails:** Connected checks a KAIST DNS service, not your PC. Confirm the hostname, port and the remote machine's availability through an authorized route. Read the path and Activity first. A later silent tunnel becomes Waiting on its next probe.
+- **Connected, but SSH fails:** Connected checks a KAIST DNS service, not your PC. Confirm the hostname, port and the remote machine's availability through an authorized route. Read the path and Activity first. A tunnel that stops answering is rebuilt after two unanswered checks in a row.
 - **No automatic SMS:** follow the first-connection steps above and **Check Again**. A pending attempt can pick up restored Messages access. If macOS restarts the app, the cancelled attempt is not reused. A new attempt requests a fresh code.
 - **Office Ethernet has no DNS after moving the dock:** macOS can create a different network service for a dock on another port. The menu may identify a sibling service with saved settings. Compare the services in Network Settings. For the KAIST office connection, the required DNS addresses may be `143.248.1.177` and `143.248.2.177`. Enter the values your network requires for the actual active service, or return to the original port. This is a diagnosis to check, not proof of the cause in every dock failure.
 - **Saved password is inaccessible:** choose **Settings → Account → Allow Keychain Access…**, then **Always Allow** in the macOS dialog. This reads the existing password. It does not replace it. If no item exists, save the KAIST password in Account. Background reads never open a Keychain dialog. An access error does not mean your KAIST password is wrong, and never deletes it.
@@ -184,7 +184,7 @@ When reporting a problem, include the app/helper/runtime versions, macOS version
 ## Limits
 
 - Existing SSH sessions, transfers and downloads may break across sleep, network moves or upgrades. Restoring the tunnel cannot restore every application connection.
-- A lost path may take roughly a minute to be noticed, plus probe and recovery time. The shield is a periodically checked indication, not continuous proof of reachability.
+- A lost path may take about seventy seconds to be noticed: two checks ten seconds apart, after up to a minute. Probe and recovery time come on top. The shield is a periodically checked indication, not continuous proof of reachability.
 - Only IPv4 is supported. Excluded routes and IPv6 tunnel addresses are refused. There is no kill switch. If the tunnel fails, traffic follows whatever routes remain on the Mac and its network.
 - The gateway supplies routes. Split routing sends only the supplied networks through KVPN and uses KAIST DNS for KAIST names. Full routing sends IPv4 traffic and DNS through KAIST. The menu reports which is active. Unrelated browsing speed is not guaranteed.
 - Captive portals need a browser. The KVPN server must be reachable before sign-in. Failure of Apple's separate connectivity check does not block a reachable KVPN server.

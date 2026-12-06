@@ -373,11 +373,15 @@ enum Probe {
         return readings.pair
     }
 
-    private static func dnsRoundTrip(server: String, interface: String, timeout: TimeInterval) -> Double? {
+    /// Ask one resolver about kaist.ac.kr through `interface`. UDP can lose one datagram, so the question is
+    /// sent up to `attempts` times, evenly spread over `timeout`. Each copy has its own ID, and the time is
+    /// measured from the copy that was answered.
+    static func dnsRoundTrip(server: String, interface: String, timeout: TimeInterval, port: UInt16 = 53,
+                             attempts: Int = 3) -> Double? {
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         address.sin_family = sa_family_t(AF_INET)
-        address.sin_port = in_port_t(53).bigEndian
+        address.sin_port = port.bigEndian
         guard inet_pton(AF_INET, server, &address.sin_addr) == 1,
               let socket = openSocket(SOCK_DGRAM, interface: interface) else { return nil }
         defer { close(socket) }
@@ -388,25 +392,36 @@ enum Probe {
             }
         }
         guard connected == 0 else { return nil }
-        let id = UInt16.random(in: 0...UInt16.max)
-        var query: [UInt8] = [UInt8(id >> 8), UInt8(id & 0xff), 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0]
-        for label in ["kaist", "ac", "kr"] { query.append(UInt8(label.utf8.count)); query += Array(label.utf8) }
-        query += [0, 0, 1, 0, 1]
         let start = DispatchTime.now().uptimeNanoseconds
-        guard send(socket, query, query.count, 0) == query.count else { return nil }
-        let deadline = start + UInt64(timeout * 1e9)
+        let interval = UInt64(timeout * 1e9) / UInt64(max(1, attempts))
+        var sent: [(query: [UInt8], at: UInt64)] = []
         var reply = [UInt8](repeating: 0, count: 512)
-        while true {
-            let now = DispatchTime.now().uptimeNanoseconds
-            guard now < deadline else { return nil }
-            var descriptor = pollfd(fd: socket, events: Int16(POLLIN), revents: 0)
-            guard poll(&descriptor, 1, max(1, Int32((deadline - now) / 1_000_000))) == 1 else { return nil }
-            let count = recv(socket, &reply, reply.count, 0)
-            guard count > 0 else { return nil }
-            if isDNSAnswer(Array(reply.prefix(count)), to: query) {
-                return Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
+        for attempt in 1...max(1, attempts) {
+            let id = UInt16.random(in: 0...UInt16.max)
+            var query: [UInt8] = [UInt8(id >> 8), UInt8(id & 0xff), 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0]
+            for label in ["kaist", "ac", "kr"] { query.append(UInt8(label.utf8.count)); query += Array(label.utf8) }
+            query += [0, 0, 1, 0, 1]
+            let sentAt = DispatchTime.now().uptimeNanoseconds
+            guard send(socket, query, query.count, 0) == query.count else { return nil }
+            sent.append((query, sentAt))
+            let resend = start + interval * UInt64(attempt)
+            while true {
+                let now = DispatchTime.now().uptimeNanoseconds
+                guard now < resend else { break }
+                var descriptor = pollfd(fd: socket, events: Int16(POLLIN), revents: 0)
+                let ready = poll(&descriptor, 1, max(1, Int32((resend - now) / 1_000_000)))
+                guard ready >= 0 else { return nil }
+                guard ready == 1 else { break }
+                // An ICMP error on the connected socket ends this copy, not the whole check.
+                let count = recv(socket, &reply, reply.count, 0)
+                guard count > 0 else { break }
+                let answer = Array(reply.prefix(count))
+                if let asked = sent.first(where: { isDNSAnswer(answer, to: $0.query) }) {
+                    return Double(DispatchTime.now().uptimeNanoseconds - asked.at) / 1e6
+                }
             }
         }
+        return nil
     }
 
     /// A matching, successful DNS response with an answer. SERVFAIL, truncation, wrong questions and

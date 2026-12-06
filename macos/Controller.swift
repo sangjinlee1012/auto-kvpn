@@ -110,6 +110,11 @@ final class Controller {
     /// At least one successful probe belongs to this tunnel. Consecutive failures separately revoke health.
     private var kaistAnswered = false
     private var kaistFailures = 0
+    /// One unanswered check can be a single lost reply. It is repeated soon and changes nothing on its own.
+    /// Two in a row mean KAIST is silent through the tunnel.
+    private var kaistSilent: Bool { kaistFailures >= 2 }
+    private static let kaistRecheckDelay: TimeInterval = 10
+    private var kaistRecheck: Timer?
     private var heartbeat: Timer?
     private var probeTimer: Timer?
     private var probing = false
@@ -225,7 +230,7 @@ final class Controller {
         if tunnel["running"] as? Bool == true, tunnel["phase"] as? String == "connected", online != false, !sleeping {
             result[.signIn] = true
             result[.tunnel] = true
-            if kaistFailures > 0 { result[.kaist] = false } else if kaistAnswered { result[.kaist] = true }
+            if kaistSilent { result[.kaist] = false } else if kaistAnswered { result[.kaist] = true }
         }
         if let finding, confirmationExpiresAt == nil { result[finding.link] = false }
         return result
@@ -594,14 +599,14 @@ final class Controller {
         }
         if running && phase == "connected" {
             recordRenewalMilestone(.tunnelConfigured)
-            if kaistAnswered && kaistFailures == 0 {
+            if kaistAnswered && !kaistSilent {
                 policy.networkChanged()
                 var sentence = "Connected."
                 if let renewsAt {
                     sentence += " Renews at \(Self.clock.string(from: renewsAt))."
                 }
                 show(.connected, sentence)
-            } else if kaistFailures > 0 {
+            } else if kaistSilent {
                 let sentence = "The tunnel is configured, but KAIST's DNS did not answer through it. Auto KVPN keeps checking."
                 show(.waiting, sentence, Finding(link: .kaist, sentence: sentence, waiting: true, notifyAfter: 60))
             } else { show(.connecting, "Tunnel configured. Checking KAIST through it.") }
@@ -978,10 +983,13 @@ final class Controller {
         measuredTunnel = ""
         probeTimer?.invalidate()
         probeTimer = nil
+        kaistRecheck?.invalidate()
+        kaistRecheck = nil
     }
 
-    /// One bounded sample each to KAIST and to the physical network. Two consecutive KAIST failures
-    /// rebuild the transport, including a tunnel that never answered. Probes never overlap.
+    /// One bounded sample each to KAIST and to the physical network. One KAIST failure is checked again
+    /// after ten seconds. Two consecutive failures rebuild the transport, including a tunnel that never
+    /// answered. Probes never overlap.
     func measure() {
         guard probing, !measuring, online != false, !sleeping else { return }
         measuring = true
@@ -1011,14 +1019,22 @@ final class Controller {
                 self.kaistFailures = 0
             } else {
                 self.kaistFailures += 1
-                self.recordRenewalIssue(.kaistUnanswered)
-                if self.kaistFailures >= 2 {
+                if !self.kaistSilent, self.observesSystem {
+                    self.kaistRecheck?.invalidate()
+                    self.kaistRecheck = Self.scheduleTimer(interval: Self.kaistRecheckDelay, repeats: false) { [weak self] _ in
+                        self?.measure()
+                    }
+                }
+                if self.kaistSilent {
+                    self.recordRenewalIssue(.kaistUnanswered)
                     if self.renewal == nil, let renewsAt = self.renewsAt, renewsAt <= self.now() {
                         self.reconcile()
                         return
                     }
+                    // The finding records the silence as the cause of this recovery before the probe state resets.
+                    let sentence = "KAIST did not answer through the tunnel twice in a row. Rebuilding it."
+                    self.show(.connecting, sentence, Finding(link: .kaist, sentence: sentence, waiting: true, notifyAfter: 60))
                     self.stopProbes()
-                    self.show(.connecting, "KAIST did not answer through the tunnel. Rebuilding it.")
                     self.callHelper(["operation": "resume"]) { [weak self] result in
                         self?.tunnel = result
                         self?.schedule(2)
@@ -1061,7 +1077,7 @@ final class Controller {
         let credentialWarning = checkingCredentials && finding?.link == .signIn && finding?.fix == .account
         let retainedTunnel = checkingCredentials && online != false && !sleeping
             && tunnel["running"] as? Bool == true && tunnel["phase"] as? String == "connected"
-            && kaistAnswered && kaistFailures == 0
+            && kaistAnswered && !kaistSilent
         let connected = connection == .connected || retainedTunnel
         let recoveries = statistics.automaticRecoveries + statistics.recoveriesNeedingAttention
         // A routine manual SMS prompt and sleep are not problems on their own.
@@ -1070,7 +1086,7 @@ final class Controller {
             // The renewal row records the credential warning. A concurrent connectivity failure
             // belongs to the transport, and may recover before account access is repaired.
             if online == false { cause = .network }
-            else if kaistFailures > 0 { cause = .kaist }
+            else if kaistSilent { cause = .kaist }
             else if tunnel["running"] as? Bool != true || tunnel["phase"] as? String != "connected" { cause = .tunnel }
             else { cause = nil }
         }
