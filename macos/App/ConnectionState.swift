@@ -435,7 +435,7 @@ struct HelperLink: Equatable {
 enum Compatibility: Equatable {
     case unknown, compatible
     /// Another major version, or a reply without one (nil).
-    case incompatible(found: ProtocolVersion?)
+    case incompatible(found: FormatVersion?)
 }
 
 struct Environment: Equatable {

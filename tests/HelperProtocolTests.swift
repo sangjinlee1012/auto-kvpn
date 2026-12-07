@@ -6,7 +6,7 @@ import Testing
 
 extension HelperStatus {
     /// A helper with no transport, no session and clean network settings.
-    static let stopped = HelperStatus(protocol: .helper, build: HelperBuild(version: "test", openConnect: "test"),
+    static let stopped = HelperStatus(protocol: FormatVersions.helperProtocol, build: HelperBuild(version: "test", openConnect: "test"),
                                       transport: .stopped, tunnel: nil, session: .none, network: .clean,
                                       lastStop: nil, hook: nil)
 
@@ -132,9 +132,9 @@ struct HelperProtocolTests {
     /// Checks INS-2.
     @Test func anotherMajorVersionIsRefusedByName() {
         let old = #"{"protocol": 1, "phase": "stopped", "running": false, "session_available": false, "version": "0.3.17"}"#
-        #expect(HelperWire.decodeReply(Data(old.utf8)) == .incompatible(found: ProtocolVersion(major: 1, minor: 0)))
+        #expect(HelperWire.decodeReply(Data(old.utf8)) == .incompatible(found: FormatVersion(major: 1, minor: 0)))
         let future = #"{"protocol": "3.0", "anything": true}"#
-        #expect(HelperWire.decodeReply(Data(future.utf8)) == .incompatible(found: ProtocolVersion(major: 3, minor: 0)))
+        #expect(HelperWire.decodeReply(Data(future.utf8)) == .incompatible(found: FormatVersion(major: 3, minor: 0)))
         #expect(HelperWire.decodeReply(Data(#"{"error": "Invalid or incomplete request."}"#.utf8)) == .incompatible(found: nil))
         #expect(HelperWire.decodeReply(Data("not json".utf8)) == .incompatible(found: nil))
     }
@@ -146,7 +146,7 @@ struct HelperProtocolTests {
         object["added_in_a_minor_version"] = ["value": 1]
         let reply = HelperWire.decodeReply(try JSONSerialization.data(withJSONObject: object))
         var expected = HelperStatus.stopped
-        expected.protocol = ProtocolVersion(major: 2, minor: 7)
+        expected.protocol = FormatVersion(major: 2, minor: 7)
         #expect(reply == .status(expected))
     }
 
@@ -155,7 +155,7 @@ struct HelperProtocolTests {
         #expect(try json(data) as? [String: String] == ["protocol": "2.0", "refused": "session-required"])
         #expect(HelperWire.decodeReply(data) == .refused(.sessionRequired))
         #expect(HelperWire.decodeReply(Data(#"{"protocol": "2.0", "refused": "something-new"}"#.utf8))
-            == .incompatible(found: .helper))
+            == .incompatible(found: FormatVersions.helperProtocol))
     }
 
     /// Checks PRG-6.
@@ -196,7 +196,7 @@ struct HelperProtocolTests {
             Issue.record("Expected a status")
             return
         }
-        #expect(status.protocol == .helper)
+        #expect(status.protocol == FormatVersions.helperProtocol)
         #expect(status.transport == .stopped)
         #expect(status.session == SessionStatus.none)
         #expect(helper.overTheWire(.resume) == .refused(.sessionRequired))

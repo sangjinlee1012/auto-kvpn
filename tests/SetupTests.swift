@@ -52,7 +52,7 @@ struct SetupTests {
     /// Checks RDY-1.
     @Test func aFailedOrIncompatibleHelperCheckNeverLooksHealthy() {
         for response: HelperReply in [.unanswered, .incompatible(found: nil), .refused(.operationFailed),
-                                      .incompatible(found: ProtocolVersion(major: 999, minor: 0))] {
+                                      .incompatible(found: FormatVersion(major: 999, minor: 0))] {
             let controller = Controller(settings: AccountSettings(username: "example"), observesSystem: false)
             let checks = SetupChecks(account: { _ in true }, helper: { $0(response) },
                                      codes: { $0(["ready": true]) }, notifications: { $0(.off) })

@@ -137,7 +137,9 @@ final class ActivityDatabase {
             if path != ":memory:" && chmod(path, 0o600) != 0 { throw Failure.database }
             sqlite3_busy_timeout(handle, 150)
             try run("PRAGMA secure_delete = ON")
-            guard let version = try pragmaNumber("user_version"), (0...4).contains(version) else { throw Failure.format }
+            // Each upgrade step below ends at the current version. A new version adds the step from the one before.
+            let current = FormatVersions.activityDatabase
+            guard let version = try pragmaNumber("user_version"), (0...current).contains(version) else { throw Failure.format }
             if path != ":memory:" { try configureFileStorage(version: version) }
             switch version {
             case 0:
@@ -156,7 +158,7 @@ final class ActivityDatabase {
                         )
                         """)
                     try run("CREATE INDEX activity_started ON activity(started)")
-                    try run("PRAGMA user_version = 4")
+                    try run("PRAGMA user_version = \(current)")
                 }
             case 1...3:
                 try transaction {
@@ -164,9 +166,9 @@ final class ActivityDatabase {
                     if version < 3 { try run("ALTER TABLE activity ADD COLUMN completed REAL") }
                     try run("ALTER TABLE activity ADD COLUMN renewal_evidence TEXT")
                     try run("ALTER TABLE activity ADD COLUMN logout_code TEXT")
-                    try run("PRAGMA user_version = 4")
+                    try run("PRAGMA user_version = \(current)")
                 }
-            case 4: break
+            case current: break
             default: throw Failure.format
             }
             try transaction {

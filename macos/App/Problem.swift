@@ -33,7 +33,7 @@ enum Problem: Equatable {
 
     // The helper and the tunnel.
     case helperUnanswered
-    case helperIncompatible(found: ProtocolVersion?)
+    case helperIncompatible(found: FormatVersion?)
     case helperRefused(HelperRefusal)
     case network(NetworkFailure)
     /// KAIST's DNS did not answer through a configured tunnel twice in a row.
@@ -266,7 +266,7 @@ extension Problem {
             return "The Auto KVPN system helper did not answer. If it keeps not answering, repair the installation."
         case .helperIncompatible(let found):
             let helper = found.map { "speaks protocol \($0)" } ?? "does not state its protocol"
-            return "The system helper \(helper) and this app speaks \(ProtocolVersion.helper). Run the installer to update both together."
+            return "The system helper \(helper) and this app speaks \(FormatVersions.helperProtocol). Run the installer to update both together."
         case .helperRefused(let refusal):
             switch refusal {
             case .sessionRequired: return "A new sign-in is required."

@@ -5,7 +5,7 @@ struct AccountSettings: Codable {
     var username = ""
     var realm = "KAIST Members"
     var desired = false
-    var formatVersion = 2
+    var formatVersion = FormatVersions.accountPreferences
     /// A failed load is retained and prevents overwriting the original file. It is never serialized.
     var loadFailure: Problem?
 
@@ -18,9 +18,9 @@ struct AccountSettings: Codable {
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        // Read existing account/intent data. Saving writes format 2 without the retired attempt quota.
+        // Read existing account/intent data. Saving writes the current format, without the retired attempt quota.
         let storedVersion = try values.decodeIfPresent(Int.self, forKey: .formatVersion) ?? 1
-        guard (1...2).contains(storedVersion) else { throw KVPNError.message("These settings belong to a newer or unsupported Auto KVPN version.") }
+        guard (1...FormatVersions.accountPreferences).contains(storedVersion) else { throw KVPNError.message("These settings belong to a newer or unsupported Auto KVPN version.") }
         username = try values.decode(String.self, forKey: .username)
         realm = try values.decode(String.self, forKey: .realm)
         desired = try values.decode(Bool.self, forKey: .desired)

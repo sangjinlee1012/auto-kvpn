@@ -37,7 +37,7 @@ struct ActivityTests {
             (.keychain(.missing), .account, .credentialsUnavailable(keychainStatus: errSecItemNotFound)),
             (.noAccount, .account, .credentialsUnavailable(keychainStatus: nil)),
             (.helperUnanswered, .installation, .helperUnavailable),
-            (.helperIncompatible(found: ProtocolVersion(major: 1, minor: 0)), .installation, .helperIncompatible),
+            (.helperIncompatible(found: FormatVersion(major: 1, minor: 0)), .installation, .helperIncompatible),
             (.network(.routeConflict), .tunnel, .networkConfiguration),
             (.network(.runtimeUnavailable), .installation, .networkConfiguration),
             (.kaistSilent, .kaist, .kaistUnanswered),

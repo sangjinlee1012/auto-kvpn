@@ -3,47 +3,6 @@
 // compile time instead of at run time.
 import Foundation
 
-/// The version of the app-helper protocol. A reader accepts its own major version with any minor version,
-/// and refuses another major version by name (INS-2). A minor version adds optional fields only.
-struct ProtocolVersion: Codable, Equatable, CustomStringConvertible {
-    let major: Int
-    let minor: Int
-
-    /// The version this build of the app, the helper and the command speak.
-    static let helper = ProtocolVersion(major: 2, minor: 0)
-
-    init(major: Int, minor: Int) {
-        self.major = major
-        self.minor = minor
-    }
-
-    var description: String { "\(major).\(minor)" }
-
-    /// Whether a reader of this version understands a message of `other`.
-    func reads(_ other: ProtocolVersion) -> Bool { other.major == major }
-
-    /// Encodes as the string "2.0". Decodes "2.0", and decodes a bare integer, which only a 0.3 helper sends,
-    /// as that major version, so 0.3's protocol 1 is refused as "1.0".
-    init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        if let major = try? container.decode(Int.self) {
-            self.init(major: major, minor: 0)
-            return
-        }
-        let text = try container.decode(String.self)
-        let parts = text.split(separator: ".", omittingEmptySubsequences: false)
-        guard parts.count == 2, let major = Int(parts[0]), let minor = Int(parts[1]), major >= 0, minor >= 0 else {
-            throw DecodingError.dataCorruptedError(in: container, debugDescription: "A protocol version is major.minor.")
-        }
-        self.init(major: major, minor: minor)
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(description)
-    }
-}
-
 /// One request to the root helper. Each case is a fixed operation. None can name a program, a route or a
 /// server (PRG-6).
 enum HelperRequest: Equatable {
@@ -87,7 +46,7 @@ enum HelperReply: Equatable {
     /// No reply within the request's timeout, or no helper listening.
     case unanswered
     /// Another major version, or a reply without one.
-    case incompatible(found: ProtocolVersion?)
+    case incompatible(found: FormatVersion?)
 
     var status: HelperStatus? {
         if case .status(let value) = self { return value }
@@ -113,7 +72,7 @@ enum HelperRefusal: String, Codable, Error {
 }
 
 struct HelperStatus: Codable, Equatable {
-    var `protocol`: ProtocolVersion
+    var `protocol`: FormatVersion
     var build: HelperBuild
     var transport: TransportPhase
     /// Set only while the network hook has configured the tunnel.
@@ -561,12 +520,12 @@ enum HelperWire {
 
     /// The envelope every reply carries: the version, and a refusal code when the request was refused.
     private struct Envelope: Codable {
-        let `protocol`: ProtocolVersion?
+        let `protocol`: FormatVersion?
         let refused: String?
     }
 
     private struct Refusal: Encodable {
-        let `protocol`: ProtocolVersion
+        let `protocol`: FormatVersion
         let refused: HelperRefusal
     }
 
@@ -581,7 +540,7 @@ enum HelperWire {
     static func encode(_ answer: HelperAnswer) throws -> Data {
         switch answer {
         case .success(let status): return try encoder.encode(status)
-        case .failure(let refusal): return try encoder.encode(Refusal(protocol: .helper, refused: refusal))
+        case .failure(let refusal): return try encoder.encode(Refusal(protocol: FormatVersions.helperProtocol, refused: refusal))
         }
     }
 
@@ -592,7 +551,7 @@ enum HelperWire {
         guard let envelope = try? decoder.decode(Envelope.self, from: data), let version = envelope.protocol else {
             return .incompatible(found: nil)
         }
-        guard ProtocolVersion.helper.reads(version) else { return .incompatible(found: version) }
+        guard FormatVersions.helperProtocol.reads(version) else { return .incompatible(found: version) }
         if let refused = envelope.refused {
             return HelperRefusal(rawValue: refused).map(HelperReply.refused) ?? .incompatible(found: version)
         }

@@ -27,7 +27,7 @@ final class ControllerFixture {
     /// The fake helper's status, which tests change to model the real helper's states.
     var helper = HelperStatus.stopped
     /// Set to model a helper of another protocol version.
-    var incompatibleHelper: ProtocolVersion?
+    var incompatibleHelper: FormatVersion?
     var delayedLogout = false
     var passwordError: Error?
     var passwordReads = 0
@@ -1061,14 +1061,14 @@ struct ControllerTests {
     /// Checks INS-2.
     @Test func incompatibleHelperDoesNotTriggerSignIn() {
         let fixture = ControllerFixture()
-        fixture.incompatibleHelper = ProtocolVersion(major: 999, minor: 0)
+        fixture.incompatibleHelper = FormatVersion(major: 999, minor: 0)
         fixture.controller.connect()
         #expect(fixture.controller.connection == .actionRequired)
         #expect(fixture.controller.problem?.fix == .reinstall)
         #expect(fixture.authentication.starts == 0)
         fixture.deferredHelpers = true
         fixture.controller.disconnect()
-        fixture.helperReplies.last?.2(.incompatible(found: ProtocolVersion(major: 999, minor: 0)))
+        fixture.helperReplies.last?.2(.incompatible(found: FormatVersion(major: 999, minor: 0)))
         #expect(!fixture.controller.disconnectConfirmed)
         #expect(fixture.controller.problem?.fix == .reinstall)
     }

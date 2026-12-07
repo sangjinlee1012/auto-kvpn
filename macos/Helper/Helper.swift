@@ -343,7 +343,7 @@ final class Helper {
         else if let networkFailure { condition = .failed(networkFailure) }
         else { condition = .clean }
         let value = HelperStatus(
-            protocol: .helper,
+            protocol: FormatVersions.helperProtocol,
             build: HelperBuild(version: applicationVersion, openConnect: installedRuntimeVersion),
             transport: phase,
             tunnel: network.applied.map { TunnelNetwork(interface: $0.device, address: $0.address, dns: $0.dns, routes: $0.full ? .full : .split) },
