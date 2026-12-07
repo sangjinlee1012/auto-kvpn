@@ -227,7 +227,7 @@ This is a single-user trust model. Any program running as the installing user ca
 | `/var/run/auto-kvpn-helper/session.json` | Helper | The session during an upgrade only |
 | `/Library/Logs/auto-kvpn/transport.log` | Helper | The redacted transport log, at most two files of 1 MiB |
 
-Live history, probe samples and recent diagnostic messages are held in memory with fixed caps and reset with the app.
+Live history, probe samples and recent diagnostic messages are held in memory with fixed caps and reset with the app. History's ticks come from each transition ([`HistoryMarks.swift`](../macos/App/HistoryMarks.swift)).
 
 ## Timing
 
@@ -246,4 +246,4 @@ Live history, probe samples and recent diagnostic messages are held in memory wi
 | Logout request | 15 s | Its own limit, separate from the transport's stop |
 | Socket replies | 10 s, 60 s for the network hook | A hook may be installing many routes |
 | Hand-over file | at most 10 minutes old | The installer starts the new helper within seconds |
-| History and samples | 24 hours, at most 1,440 samples and 4,096 intervals | A day of one-minute samples, bounded memory |
+| History and samples | 24 hours, at most 1,440 samples, 4,096 intervals and 4,096 event ticks | A day of one-minute samples, bounded memory |

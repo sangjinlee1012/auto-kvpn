@@ -177,6 +177,8 @@ struct Statistics {
     private var renewalHistory: [Date] = []
     private(set) var comparisons: [RouteComparison] = []
     private(set) var stateHistory: [StateInterval] = []
+    /// Event ticks of the history bar (STA-6), oldest first, within the same day and entry limit as the states.
+    private(set) var marks: [HistoryMark] = []
     private(set) var automaticRecoveries = 0
     private(set) var recoveriesNeedingAttention = 0
     private(set) var lastRecovery: RecoveryEvent?
@@ -233,6 +235,14 @@ struct Statistics {
         comparisons.append(value)
         comparisons.removeAll { $0.time <= value.time.addingTimeInterval(-Self.retention) }
         if comparisons.count > Self.sampleLimit { comparisons.removeFirst(comparisons.count - Self.sampleLimit) }
+    }
+
+    /// Keep the marks of one transition. The oldest go first past a day or `stateLimit` entries.
+    mutating func recordMarks(_ new: [HistoryMark], at time: Date) {
+        guard !new.isEmpty else { return }
+        marks += new
+        marks.removeAll { $0.time <= time.addingTimeInterval(-Self.retention) }
+        if marks.count > Self.stateLimit { marks.removeFirst(marks.count - Self.stateLimit) }
     }
 
     /// Clip the timeline to the selected window. Never fill a long period without controller observations.

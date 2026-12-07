@@ -67,35 +67,64 @@ struct ConnectionTimeline: View {
     let period: HistoryPeriod
     @State private var selectedTime: Date?
     @State private var dragWindowEnd: Date?
+    /// The tick under the pointer, from its position. Shown instead of the selection while hovering.
+    @State private var hoverX: Double?
+    @State private var width: Double = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.08))
-                    ForEach(Array(statistics.intervals(at: at, period: period).enumerated()), id: \.offset) { _, interval in
-                        Rectangle().fill(interval.state.color)
-                            .frame(width: max(1, geometry.size.width * interval.end.timeIntervalSince(interval.start) / period.seconds))
-                            .offset(x: geometry.size.width * interval.start.timeIntervalSince(at.addingTimeInterval(-period.seconds)) / period.seconds)
+                let ticks = HistoryTick.ticks(statistics.marks, endingAt: at, period: period, width: geometry.size.width)
+                VStack(spacing: 2) {
+                    // The marks' symbols above the bar, so each kind reads without color (STA-6).
+                    ZStack(alignment: .leading) {
+                        Color.clear
+                        ForEach(Array(ticks.enumerated()), id: \.offset) { _, tick in
+                            Image(systemName: tick.symbol).font(.system(size: 9)).foregroundStyle(.secondary)
+                                .frame(width: HistoryTick.spacing)
+                                .offset(x: tick.x - HistoryTick.spacing / 2)
+                        }
+                    }.frame(height: 11)
+                    ZStack(alignment: .leading) {
+                        RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.08))
+                        ForEach(Array(statistics.intervals(at: at, period: period).enumerated()), id: \.offset) { _, interval in
+                            Rectangle().fill(interval.state.color)
+                                .frame(width: max(1, geometry.size.width * interval.end.timeIntervalSince(interval.start) / period.seconds))
+                                .offset(x: geometry.size.width * interval.start.timeIntervalSince(at.addingTimeInterval(-period.seconds)) / period.seconds)
+                        }
+                        ForEach(Array(ticks.enumerated()), id: \.offset) { _, tick in
+                            Rectangle().fill(Color.primary.opacity(0.6)).frame(width: 1).offset(x: tick.x)
+                        }
+                        if let selectedTime, selectedTime >= at.addingTimeInterval(-period.seconds), selectedTime <= at {
+                            Rectangle().fill(Color.primary).frame(width: 2)
+                                .offset(x: min(geometry.size.width - 2, x(of: selectedTime, width: geometry.size.width)))
+                        }
                     }
-                    if let selectedTime, selectedTime >= at.addingTimeInterval(-period.seconds), selectedTime <= at {
-                        Rectangle().fill(Color.primary).frame(width: 2)
-                            .offset(x: min(geometry.size.width - 2, geometry.size.width * selectedTime.timeIntervalSince(at.addingTimeInterval(-period.seconds)) / period.seconds))
-                    }
+                    .frame(height: 24)
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 4))
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { value in
                     if dragWindowEnd == nil { dragWindowEnd = at }
+                    // A click on a tick selects the tick's time, so its events show.
+                    if let tick = HistoryTick.tick(at: value.location.x, in: ticks), let newest = tick.marks.last {
+                        selectedTime = newest.time
+                        return
+                    }
                     selectedTime = HistoryPoint.time(at: value.location.x / max(1, geometry.size.width),
                                                      endingAt: dragWindowEnd ?? at, period: period)
                 }.onEnded { _ in dragWindowEnd = nil })
+                .onContinuousHover { phase in
+                    if case .active(let location) = phase { hoverX = location.x } else { hoverX = nil }
+                }
+                .onAppear { width = geometry.size.width }
+                .onChange(of: geometry.size.width) { width = $0 }
             }
-            .frame(height: 24)
+            .frame(height: 37)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Connection history. Adjust to inspect a time.")
-            .accessibilityValue(selectionText)
+            .accessibilityValue(selectionLines.joined(separator: ". "))
             .accessibilityAdjustableAction { direction in
                 let step = period.seconds / 100
                 let delta = direction == .increment ? step : -step
@@ -106,12 +135,15 @@ struct ConnectionTimeline: View {
                 Spacer()
                 Text(ReadingFormat.time(at, relativeTo: at))
             }.font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                Text(selectionText).font(.caption.monospacedDigit())
-                    .foregroundStyle(selectedTime == nil ? .secondary : .primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(selectionLines.enumerated()), id: \.offset) { index, line in
+                        Text(line).font(.caption.monospacedDigit())
+                            .foregroundStyle(selectedTime == nil && hoveredTick == nil ? .secondary : .primary)
+                            .lineLimit(index == 0 ? 1 : 2)
+                            .minimumScaleFactor(0.85)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
                 if selectedTime != nil {
                     Button("Clear Selection", action: clearSelection)
                         .buttonStyle(.borderless)
@@ -130,16 +162,31 @@ struct ConnectionTimeline: View {
         .onChange(of: period) { _ in clearSelection() }
     }
 
+    private func x(of time: Date, width: Double) -> Double {
+        width * time.timeIntervalSince(at.addingTimeInterval(-period.seconds)) / period.seconds
+    }
+
     private func clearSelection() {
         selectedTime = nil
         dragWindowEnd = nil
     }
 
-    private var selectionText: String {
-        guard let selectedTime else { return "Click or drag the bar to inspect a time." }
+    private var ticks: [HistoryTick] { HistoryTick.ticks(statistics.marks, endingAt: at, period: period, width: width) }
+
+    private var hoveredTick: HistoryTick? { hoverX.flatMap { HistoryTick.tick(at: $0, in: ticks) } }
+
+    /// The selection line: the time and state at the selection, then the events of a tick under the pointer or
+    /// at the selected time.
+    private var selectionLines: [String] {
+        if let hoveredTick { return HistoryTimelineText.lines(for: hoveredTick, relativeTo: at) }
+        guard let selectedTime else { return ["Click or drag the bar to inspect a time. Click a tick to see its events."] }
         let point = HistoryPoint(time: selectedTime, statistics: statistics, at: at, period: period)
         let state = selectedTime < at.addingTimeInterval(-period.seconds) ? "Outside displayed period" : point.state?.title ?? "No observation"
-        return "\(ReadingFormat.time(point.time, relativeTo: at, seconds: true)) · \(state)"
+        var lines = ["\(ReadingFormat.time(point.time, relativeTo: at, seconds: true)) · \(state)"]
+        if let tick = HistoryTick.tick(at: x(of: selectedTime, width: width), in: ticks) {
+            lines += HistoryTimelineText.lines(for: tick, relativeTo: at)
+        }
+        return lines
     }
 
     private func legend(_ state: ObservedState) -> some View {
@@ -147,5 +194,18 @@ struct ConnectionTimeline: View {
             Circle().fill(state.color).frame(width: 6, height: 6)
             Text(state.title).font(.caption2)
         }
+    }
+}
+
+/// What a tick shows when clicked or under the pointer: each event with its time, newest first.
+enum HistoryTimelineText {
+    /// At most this many events are listed, so the panel keeps its size. The rest are counted.
+    static let shownEvents = 3
+
+    static func lines(for tick: HistoryTick, relativeTo now: Date) -> [String] {
+        let newest = tick.marks.reversed()
+        var lines = newest.prefix(shownEvents).map { "\(ReadingFormat.time($0.time, relativeTo: now, seconds: true)) · \($0.title)" }
+        if newest.count > shownEvents { lines.append("and \(newest.count - shownEvents) more") }
+        return lines
     }
 }

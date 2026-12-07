@@ -11,7 +11,7 @@ The first time Auto KVPN runs, and after each installation, it opens **Settings 
 | **System helper** | The helper is installed, answers, and is the app's version. |
 | **KAIST password** | Your account is saved and the password reads from Keychain without a prompt. |
 | **Messages access** | Auto KVPN has Full Disk Access. |
-| **KAIST texts** | KVPN texts reach this Mac. It shows the last one's age, such as "Last KVPN text received 9 h ago", normal between renewals. It turns red when a requested text missed the sign-in's deadline, until a later one arrives, and when Messages here has no texts. |
+| **KAIST texts** | KVPN texts reach this Mac: "Last KVPN text received 9 h ago" is normal between renewals. Red when a requested text missed the sign-in's deadline, until a later one arrives, or when Messages here has no texts. |
 | **Notifications** | macOS allows Auto KVPN's alerts. |
 | **Automatic SMS** | The switch is on. |
 
@@ -67,25 +67,26 @@ When connected, **Disconnect** appears beside the status. The lines below show w
 
 ### Connection history
 
-Choose **15 min**, **1 h**, **6 h** or **24 h**. The timeline, recovery counts, renewal count and performance summaries all use that period, ending at the latest display update. Click or drag on the history bar to see the exact time and observed state. A selected time stays fixed while the axis advances. Choose **Clear Selection**, or change the period, to remove it. Unknown spans say **No observation**. VoiceOver can adjust the bar to inspect times.
+Choose **15 min**, **1 h**, **6 h** or **24 h**. The timeline, counts and performance summaries use that period, ending at the latest display update. Click or drag on the history bar to see the exact time and observed state. A selected time stays fixed while the axis advances until **Clear Selection** or another period. VoiceOver can adjust the bar.
 
 | Reading | Meaning |
 | --- | --- |
-| Connected | The app observed a configured tunnel with a successful latest KAIST check. |
-| Recovering | A connection was requested and the app was connecting or retrying, including the first connection attempt. |
-| Awaiting action | The connection needed you, such as correcting account details or entering a code. |
+| Connected | A configured tunnel whose latest KAIST check succeeded. |
+| Recovering | A requested connection was connecting or retrying, including the first attempt. |
+| Awaiting action | The connection needed you, such as for account details or a code. |
 | Off/asleep | No connection was requested, or macOS had reported sleep. |
 | Blank span | No observation is available. It is not counted as healthy time. |
-| Recovered automatically | The app restored a lost connection without any action or manual retry. |
+| Marks above the bar | A hand for your action, a key for a sign-in start, arrows for a renewal's outcome, a triangle for a problem, a number for several close together. Click or point at one to see them, such as "Renewal at expiry · completed in 58 s". |
+| Recovered automatically | A lost connection returned without any action or manual retry. |
 | Recovered after action | The connection returned after the app needed action, or after a manual retry or code. |
 | Completed renewals | A renewal after KAIST ended the session, or a requested renewal, finished and the new tunnel answered. |
-| Last recovery | Duration of the latest completed recovery in the period, excluding known sleep. |
+| Last recovery | The latest completed recovery's duration, excluding known sleep. |
 
 All three counts use the time the connection returned or the renewal completed. A renewal without a problem counts only under **Completed renewals**. A renewal that needed action counts once under **Recovered after action** and once under **Completed renewals**. Disconnect followed by Connect starts a new request. Times show their date when they fall on another day, and their year when they fall in another year.
 
 After an upgrade or an app restart, Keychain access may need permission while the existing tunnel still works. The panel asks for it at once, and the tunnel keeps running and being checked. The warning is not counted as a problem. If it is still open when KAIST ends the session, the renewal records that it needed action.
 
-History covers at most 24 hours, is held in memory and resets with the app. Gaps in observations stay blank. It shows observed app state, not continuous SSH availability, so there is no uptime percentage.
+History covers at most 24 hours, is held in memory and resets with the app. It shows observed app state, not continuous SSH availability, so there is no uptime percentage.
 
 ### Saved connection activity
 

@@ -170,4 +170,131 @@ struct StatisticsTests {
         #expect(ReadingFormat.bytes(602).contains("602"))
         #expect(ReadingFormat.bytes(UInt64.max).hasPrefix("> "))
     }
+
+    // MARK: Event ticks (STA-6)
+
+    /// A tick sits at its time's fraction of the drawn width. Ticks closer than the spacing merge, so the same
+    /// marks merge on a narrow bar and separate on a wide one, and a click near a tick finds it.
+    /// Checks STA-6.
+    @Test func ticksArePlacedByTimeAndNearbyTicksMergeByDrawnWidth() throws {
+        let end = time.addingTimeInterval(3600)
+        let marks = [HistoryMark(time: time.addingTimeInterval(900), kind: .action(.connect)),
+                     HistoryMark(time: time.addingTimeInterval(910), kind: .signInStarted(renewal: false)),
+                     HistoryMark(time: time.addingTimeInterval(1800), kind: .problem(.serverUnreachable)),
+                     // Outside the period: not drawn.
+                     HistoryMark(time: time.addingTimeInterval(-10), kind: .action(.disconnect))]
+        // 360 points for an hour: 10 s a point, so marks 10 s apart are 1 point apart and merge.
+        let narrow = HistoryTick.ticks(marks, endingAt: end, period: .hour, width: 360)
+        #expect(narrow.map(\.marks.count) == [2, 1])
+        #expect(narrow[0].x == 90.5)
+        #expect(narrow[1].x == 180)
+        // Different kinds merged into one tick show their count instead of one kind's symbol.
+        #expect(narrow[0].symbol == "2.circle")
+        #expect(narrow[1].symbol == "exclamationmark.triangle")
+        // 3,600 points: the two marks are 10 points apart and stay separate.
+        let wide = HistoryTick.ticks(marks, endingAt: end, period: .hour, width: 3600)
+        #expect(wide.map(\.x) == [900, 910, 1800])
+        // A click within half the spacing finds the tick, and a click between ticks finds none.
+        #expect(HistoryTick.tick(at: 93, in: narrow)?.marks == Array(marks[0...1]))
+        #expect(HistoryTick.tick(at: 130, in: narrow) == nil)
+        // Every kind has its own symbol, so a tick keeps its meaning without color.
+        let kinds: [HistoryMark.Kind] = [.action(.retryNow), .signInStarted(renewal: false),
+                                         .renewal(.scheduled, completedAfter: 58, neededAction: false), .problem(.kaistSilent)]
+        #expect(Set(kinds.map { HistoryMark(time: time, kind: $0).symbol }).count == kinds.count)
+    }
+
+    /// A clicked tick lists its events, newest first with their times, and counts the rest.
+    /// Checks STA-6.
+    @Test func aClickedTickShowsWhatHappenedAndWhen() {
+        let renewal = HistoryMark(time: time, kind: .renewal(.scheduled, completedAfter: 58, neededAction: false))
+        #expect(renewal.title == "Renewal at expiry · completed in 58 s")
+        #expect(HistoryMark(time: time, kind: .renewal(.requested, completedAfter: nil, neededAction: true)).title
+                == "Requested renewal · ended without a new tunnel")
+        #expect(HistoryMark(time: time, kind: .renewal(.scheduled, completedAfter: 75, neededAction: true)).title
+                == "Renewal at expiry · completed in 1 min after action")
+        #expect(HistoryMark(time: time, kind: .problem(.serverUnreachable)).title == "Problem · KVPN server did not answer")
+        let marks = (0..<5).map { HistoryMark(time: time.addingTimeInterval(Double($0)), kind: .action(.retryNow)) } + [renewal]
+        let tick = HistoryTick(x: 0, marks: marks.sorted { $0.time < $1.time })
+        let lines = HistoryTimelineText.lines(for: tick, relativeTo: time)
+        #expect(lines.count == HistoryTimelineText.shownEvents + 1)
+        #expect(lines[0] == ReadingFormat.time(time.addingTimeInterval(4), relativeTo: time, seconds: true) + " · You chose Retry Now")
+        #expect(lines.last == "and 3 more")
+    }
+
+    /// Marks are kept within the history's day and its entry limit, oldest dropped first.
+    /// Checks STA-6.
+    @Test func marksStayWithinTheHistoryLimits() {
+        var stats = Statistics(startedAt: time)
+        stats.recordMarks([HistoryMark(time: time, kind: .action(.connect))], at: time)
+        let later = time.addingTimeInterval(Statistics.retention + 1)
+        let many = (0..<(Statistics.stateLimit + 4)).map {
+            HistoryMark(time: later.addingTimeInterval(Double($0)), kind: .action(.retryNow))
+        }
+        stats.recordMarks(many, at: later.addingTimeInterval(Double(many.count)))
+        #expect(stats.marks.count == Statistics.stateLimit)
+        #expect(stats.marks.first == many[4])
+        #expect(stats.marks.last == many.last)
+    }
+
+    /// Ticks come from transitions: an accepted control, a sign-in start, a renewal's outcome and the start of
+    /// a problem, each once. A control the machine ignores, and a problem that continues, add nothing.
+    /// Checks STA-6.
+    @Test func marksAreDerivedFromEachTransition() throws {
+        var bench = MachineBench()
+        var marks: [HistoryMark] = []
+        func send(_ event: Event) -> [Effect] {
+            let before = bench.machine
+            let effects = bench.send(event)
+            marks += HistoryMark.marks(for: event, from: before, to: bench.machine, at: bench.now)
+            return effects
+        }
+        let expiry = bench.now.addingTimeInterval(36_000)
+        var status = HelperStatus.connected(startedAt: bench.now, expiresAt: expiry)
+        for case .sendHelper(let id, .status) in send(.refresh) { _ = send(.helperReplied(id, .status(status))) }
+        _ = send(.passwordRead(.read))
+        #expect(marks.isEmpty)
+        // Retry Now does nothing while connected, so it is no event.
+        _ = send(.retryNow)
+        #expect(marks.isEmpty)
+
+        bench.now = expiry
+        status.transport = .stopped
+        status.tunnel = nil
+        status.endSession()
+        for case .sendHelper(let id, .status) in send(.refresh) { _ = send(.helperReplied(id, .status(status))) }
+        guard case .checkingPath(let check)? = bench.phase else { Issue.record("no path check"); return }
+        // The server does not answer: one problem mark, and none for the same problem again.
+        let unreachable = PathReport(network: MachineBench.goodPath.network, internet: MachineBench.goodPath.internet,
+                                     server: .unreachable)
+        _ = send(.pathReported(check.id, unreachable))
+        #expect(marks.map(\.kind) == [.problem(.serverUnreachable)])
+        _ = send(.clock)
+        #expect(marks.count == 1)
+        guard case .waiting = bench.phase else { Issue.record("not waiting"); return }
+        _ = send(.retryNow)
+        #expect(marks.last?.kind == .action(.retryNow))
+        guard case .checkingPath(let recheck)? = bench.phase else { Issue.record("no recheck"); return }
+        _ = send(.pathReported(recheck.id, MachineBench.goodPath))
+        #expect(marks.last?.kind == .signInStarted(renewal: true))
+
+        let signIn = try #require(bench.signIn)
+        bench.now = expiry.addingTimeInterval(58)
+        let session = SignInSession(cookie: "synthetic-cookie", lifetime: 36_000, authenticatedAt: bench.now)
+        let start = send(.worker(signIn.id, .session(session)))
+        let startID = try #require(start.compactMap { effect -> WorkID<HelperRequestWork>? in
+            if case .sendHelper(let id, .start) = effect { return id }
+            return nil
+        }.first)
+        _ = send(.helperReplied(startID, .status(.connected(startedAt: bench.now, expiresAt: bench.now.addingTimeInterval(36_000)))))
+        guard case .verifying(let verifying)? = bench.phase, let probe = verifying.probe.inFlight else {
+            Issue.record("not verifying"); return
+        }
+        _ = send(.kaistProbed(probe, milliseconds: 11))
+        #expect(marks.last?.kind == .renewal(.scheduled, completedAfter: 58, neededAction: false))
+        #expect(marks.last?.title == "Renewal at expiry · completed in 58 s")
+        #expect(marks.count == 4)
+
+        _ = send(.disconnect(.saved))
+        #expect(marks.last?.kind == .action(.disconnect))
+    }
 }

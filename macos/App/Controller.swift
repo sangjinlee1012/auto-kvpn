@@ -225,6 +225,7 @@ final class Controller {
         if shown.connection != earlier.connection || shown.sentence != earlier.sentence {
             note("\(shown.connection.title): \(shown.sentence)")
         }
+        statistics.recordMarks(HistoryMark.marks(for: event, from: before, to: machine, at: time), at: time)
         // A person's action that the machine accepted counts as an intervention in the gap it ends.
         switch event {
         case .retryNow, .replaceOtherSession, .submitCode, .accountSaved, .keychainAccessAllowed:
