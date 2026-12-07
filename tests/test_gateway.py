@@ -214,10 +214,13 @@ class CodeRequestReplyTests(unittest.TestCase):
                 self.assertNotIn("refused", self.request_code(body).event())
 
     def test_a_large_reply_is_bounded(self):
-        shape = gateway.redact_reply({"items": list(range(500)), "more": True})
-        self.assertLess(len(json.dumps(shape)), 4096)
-        self.assertEqual(shape["object"][0]["value"]["array"][-1], {"omitted": 500 - 62})
-        self.assertEqual(shape["object"][1], {"value": {"omitted": 1}})
+        """Checks SGN-10: the event stays far below the 16 KiB line the app reads, also for non-ASCII texts."""
+        for body in ({"items": list(range(5000)), "more": True},
+                     {"메시지%d" % number: "인증번호를 보냈습니다" for number in range(500)}):
+            with self.subTest(first=next(iter(body))):
+                shape = gateway.redact_reply(body)
+                self.assertLess(len(json.dumps(shape)), gateway.REPLY_SHAPE_CHARACTERS + 512)
+                self.assertIn("omitted", json.dumps(shape["object"][-1]) + json.dumps(shape["object"][0]))
         deepest = gateway.redact_reply([[[[[[[["synthetic"]]]]]]]])
         for _ in range(6):
             deepest = deepest["array"][0]

@@ -93,8 +93,10 @@ class CodeRequestRefused(GatewayError):
 # too, because a reply could be keyed by a phone number.
 REPLY_TEXT_CHARACTERS = 40
 REPLY_DIGIT_RUN = re.compile(r"[0-9]{4}")
-# Values kept at most, and nesting depth, so that the event stays far below the 16 KiB the app reads per line.
-REPLY_SHAPE_VALUES = 64
+# The shape's length as the worker prints it, in characters, and its nesting depth, so that the event stays
+# far below the 16 KiB the app reads per line. Printed JSON escapes each non-ASCII character as six characters,
+# so a count of values alone would not bound it.
+REPLY_SHAPE_CHARACTERS = 4096
 REPLY_SHAPE_DEPTH = 6
 # What KAIST answers when it sends no code has not been observed, so only these unambiguous signs count as a
 # refusal: one of the flags with the value false, or one of the error keys with a value.
@@ -143,18 +145,27 @@ def redact_reply(value):
     {"object": [{"key": text, "value": shape}]}, {"array": [shape]}, {"boolean": b}, {"null": true},
     {"integer": n} for at most three digits, {"number": true} for another number, whose value is not kept,
     a text, and {"omitted": n} for n values past the limits, which in an object is a field without a key.
-    A text, also a key, is {"string": s} or {"hidden": length}.
+    A text, also a key, is {"string": s} or {"hidden": length}. Values past REPLY_SHAPE_CHARACTERS are omitted,
+    so the printed shape exceeds it by at most one value.
     """
-    budget = [REPLY_SHAPE_VALUES]
+    budget = [REPLY_SHAPE_CHARACTERS]
+
+    def spend(node):
+        # The node as printed, and the ", " that separates it from the next.
+        budget[0] -= len(json.dumps(node)) + 2
+        return node
 
     def text(string):
         if len(string) <= REPLY_TEXT_CHARACTERS and not REPLY_DIGIT_RUN.search(string):
-            return {"string": string}
-        return {"hidden": len(string)}
+            return spend({"string": string})
+        return spend({"hidden": len(string)})
 
     def shape(item, depth):
-        budget[0] -= 1
-        if isinstance(item, (dict, list)) and depth >= REPLY_SHAPE_DEPTH:
+        if not isinstance(item, (dict, list)):
+            return leaf(item)
+        # The container's own brackets and kind name, about 16 characters.
+        budget[0] -= 16
+        if depth >= REPLY_SHAPE_DEPTH:
             return {"omitted": 1}
         if isinstance(item, dict):
             fields = []
@@ -162,6 +173,8 @@ def redact_reply(value):
                 if budget[0] <= 0:
                     fields.append({"value": {"omitted": len(item) - len(fields)}})
                     break
+                # The field's own "key" and "value" names, about 24 characters.
+                budget[0] -= 24
                 fields.append({"key": text(key), "value": shape(child, depth + 1)})
             return {"object": fields}
         if isinstance(item, list):
@@ -172,15 +185,17 @@ def redact_reply(value):
                     break
                 values.append(shape(child, depth + 1))
             return {"array": values}
+
+    def leaf(item):
         if isinstance(item, bool):
-            return {"boolean": item}
+            return spend({"boolean": item})
         if item is None:
-            return {"null": True}
+            return spend({"null": True})
         # An integer of four or more digits could be a code or a phone number, as a string could.
         if isinstance(item, int) and -1000 < item < 1000:
-            return {"integer": item}
+            return spend({"integer": item})
         if isinstance(item, (int, float)):
-            return {"number": True}
+            return spend({"number": True})
         return text(item)
 
     return shape(value, 0)
