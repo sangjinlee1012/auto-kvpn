@@ -90,7 +90,8 @@ The [user guides](usage.md) are written for people using the app, and this page 
 
 ## Versions and formats
 
-- `VERSION` is the product version. The build copies it and the source commit into the app and helper. About and `auto-kvpn status --json` report the installed build. Local builds depend on this Mac's compiler, Homebrew libraries and certificate snapshot, so a tag selects source, not a byte-identical binary.
+- The git tag `vX.Y.Z` is the product version, and no file in the repository holds it. `product_version` in `scripts/build.sh` derives it with `git describe --tags --match 'v[0-9]*'`. A build exactly on a tag is `X.Y.Z`. Any other build carries semantic-versioning build metadata, `X.Y.Z+N.gHASH`, the `N` commits after the last tag and the abbreviated commit, such as `0.3.17+42.g56852a9`, and `.dirty` when the working tree has uncommitted changes, an untracked file included, since the build compiles whole source folders. A copy without git history, or a clone without tags, fails to build and says to build from a clone or to run `git fetch --tags`.
+- The build writes the version into the app's and the helper's `Info.plist` as `CFBundleShortVersionString`, which About, `auto-kvpn --version` and `auto-kvpn status --json` report, and the source commit as `AutoKVPNCommit`. `CFBundleVersion` holds only `X.Y.Z`, because macOS requires it to be period-separated integers. The app and the helper of one build have equal versions, and those of two builds differ, so Setup and the installer notice a helper from another build. Local builds depend on this Mac's compiler, Homebrew libraries and certificate snapshot, so a tag selects source, not a byte-identical binary.
 - Every format that outlives one run has its version in one place, `FormatVersions` in `macos/Shared/FormatVersions.swift`: the helper protocol, account preferences, the Activity database and the `status --json` report (`StatusReport`). The helper protocol, account preferences and the report have `major.minor` versions. The minor number grows when optional fields are added, and the major number for any other change. The app, the helper and the test fakes share its types, so a renamed field fails to compile.
 - The Activity database has an integer version. Every format change needs migration of supported older data, tests for malformed and future data, and upgrade notes. Damaged preferences are never silently replaced, and an unknown format is never overwritten.
 - Before 1.0.0, interfaces can change with release notes. After 1.0.0, patch versions are compatible fixes, minor versions compatible additions, and major versions breaking changes to supported behavior.
@@ -98,7 +99,7 @@ The [user guides](usage.md) are written for people using the app, and this page 
 
 ## Releasing
 
-1. Update `VERSION`, the changelog and the user guides together.
+1. Update the changelog and the user guides together, then tag the release commit `vX.Y.Z`.
 2. Run `./scripts/test.sh` and `./scripts/build.sh` on the final commit, and inspect changed interface interactions.
 3. Build from the clean commit so that About names it exactly.
 4. Publish a `vX.Y.Z` tag and a GitHub pre-release that lists the checks actually run and the live checks still open. Never move a published tag or attach a locally signed binary as a general download.

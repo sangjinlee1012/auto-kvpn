@@ -104,6 +104,68 @@ replace_installation "$3/stage" "$3/helper" "$3/app" "$3/service.plist"
         self.assertFalse((root / "service.plist").exists())
 
 
+class ProductVersionTests(unittest.TestCase):
+    """The build's version comes from `git describe` on vX.Y.Z tags, in a real temporary repository."""
+    builder = SCRIPT.with_name("build.sh")
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        # A private identity and no user configuration, so the owner's git settings cannot change the result.
+        self.env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1",
+                        GIT_AUTHOR_NAME="Test", GIT_AUTHOR_EMAIL="test@example.invalid",
+                        GIT_COMMITTER_NAME="Test", GIT_COMMITTER_EMAIL="test@example.invalid")
+
+    def git(self, *arguments):
+        return subprocess.run(["git", *arguments], cwd=self.root, env=self.env, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def commit(self, text):
+        (self.root / "file").write_text(text)
+        self.git("add", "file")
+        self.git("commit", "-q", "-m", text)
+        return self.git("rev-parse", "--short", "HEAD")
+
+    def version(self):
+        return subprocess.run(["/bin/bash", "-c", 'source "$1"; product_version', "version-test", str(self.builder)],
+                              cwd=self.root, env=self.env, capture_output=True, text=True)
+
+    def test_a_tagged_commit_is_its_version_and_later_commits_carry_build_metadata(self):
+        self.git("init", "-q")
+        first = self.commit("one")
+        self.git("tag", "-a", "v1.2.3", "-m", "Release 1.2.3")
+        self.assertEqual(self.version().stdout, "1.2.3\n")
+        (self.root / "file").write_text("changed")
+        self.assertEqual(self.version().stdout, f"1.2.3+0.g{first}.dirty\n")
+        second = self.commit("two")
+        self.assertEqual(self.version().stdout, f"1.2.3+1.g{second}\n")
+        # The build compiles whole folders, so an untracked file changes the source too. An ignored one does not.
+        (self.root / ".gitignore").write_text("build/\n")
+        self.git("add", ".gitignore")
+        third = self.commit("three")
+        (self.root / "build").mkdir()
+        (self.root / "build/output").write_text("x")
+        self.assertEqual(self.version().stdout, f"1.2.3+2.g{third}\n")
+        (self.root / "untracked.swift").write_text("x")
+        self.assertEqual(self.version().stdout, f"1.2.3+2.g{third}.dirty\n")
+
+    def test_a_build_without_a_version_tag_fails_and_says_how_to_fix_it(self):
+        result = self.version()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("build from a git clone", result.stderr)
+        self.git("init", "-q")
+        self.commit("one")
+        result = self.version()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("git fetch --tags", result.stderr)
+        self.git("tag", "v1.2")
+        result = self.version()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not of the form vX.Y.Z", result.stderr)
+        self.assertEqual(result.stdout, "")
+
+
 class UserInstallerTests(unittest.TestCase):
     """Test the user-side installer helpers without running installation or sudo."""
     installer = SCRIPT.with_name("install.sh")

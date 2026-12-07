@@ -25,7 +25,7 @@ main() {
     set -euo pipefail
     cd "$(dirname "${BASH_SOURCE[0]}")/.."
     [[ $EUID != 0 ]] || { echo 'Run this installer as your normal Mac user, without sudo.' >&2; exit 1; }
-    version=$(cat VERSION)
+    version=$(product_version)
     local log="$PWD/build/install.log"
     local progress_fd=3
     local progress_error_fd=4

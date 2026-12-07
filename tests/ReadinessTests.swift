@@ -20,8 +20,8 @@ struct ReadinessTests {
                                          notifications: .enabled)
 
     static func readiness(_ machine: Machine = machine(), settings: AccountSettings = AccountSettings(username: "synthetic"),
-                          checks: ReadinessChecks = healthy) -> Readiness {
-        Readiness(machine: machine, settings: settings, checks: checks, appVersion: "test", now: now)
+                          checks: ReadinessChecks = healthy, appVersion: String = "test") -> Readiness {
+        Readiness(machine: machine, settings: settings, checks: checks, appVersion: appVersion, now: now)
     }
 
     /// Checks RDY-1.
@@ -79,6 +79,11 @@ struct ReadinessTests {
         }
         #expect(Self.readiness(Self.machine(helper: otherBuild)).detail(.helper)
                 == "The system helper is version 0.3.17 and this app is test. Run the installer to update both together.")
+        // Versions with build metadata: app and helper of one build match, of two builds of one tag do not.
+        var tagged = HelperStatus.stopped
+        tagged.build.version = "0.4.0+3.g1a2b3c4"
+        #expect(Self.readiness(Self.machine(helper: tagged), appVersion: "0.4.0+3.g1a2b3c4").fix(.helper) == nil)
+        #expect(Self.readiness(Self.machine(helper: tagged), appVersion: "0.4.0+4.g5d6e7f8").fix(.helper) == .reinstall)
         // Before the first status poll answers the item is still being checked, not ready.
         #expect(Self.readiness(Self.machine(helper: nil)).state(.helper) == .checking)
     }

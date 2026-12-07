@@ -54,12 +54,42 @@ swift_sources() {
     done
 }
 
+# The product version comes from the git tag, its one owner, so that a build cannot carry a version its tag
+# does not name. Exactly on tag vX.Y.Z it is X.Y.Z. Any other commit gets semantic-versioning build metadata,
+# X.Y.Z+N.gHASH: N commits after the tag and the abbreviated commit. Uncommitted changes add ".dirty", also an
+# untracked file that is not ignored, because the build compiles every file of a source folder. Prints the
+# version, or one sentence on stderr and fails, because a build without a version would hide its source.
+product_version() {
+    local described
+    local dirty=''
+    local pattern='^v([0-9]+\.[0-9]+\.[0-9]+)-([0-9]+)-(g[0-9a-f]+)$'
+    if ! command -v git >/dev/null 2>&1 || ! git rev-parse --git-dir >/dev/null 2>&1; then
+        echo 'The version comes from a git tag, so build from a git clone of Auto KVPN with git installed.' >&2
+        return 1
+    fi
+    if ! described=$(git describe --tags --match 'v[0-9]*' --long 2>/dev/null); then
+        echo 'No version tag vX.Y.Z is reachable from this commit, so run git fetch --tags (with --unshallow in a shallow clone).' >&2
+        return 1
+    fi
+    if [[ ! $described =~ $pattern ]]; then
+        echo "The nearest version tag in $described is not of the form vX.Y.Z, so tag releases as vX.Y.Z." >&2
+        return 1
+    fi
+    [[ -z $(git status --porcelain) ]] || dirty=.dirty
+    if [[ ${BASH_REMATCH[2]} == 0 && -z $dirty ]]; then
+        printf '%s\n' "${BASH_REMATCH[1]}"
+    else
+        printf '%s+%s.%s%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "$dirty"
+    fi
+}
+
 prepare_build() {
     # A stable identity keeps Full Disk Access and Keychain trust across rebuilds.
     if ! /usr/bin/security find-certificate -c "$identity" >/dev/null 2>&1; then
         echo "Missing the \"$identity\" certificate. Run ./scripts/create-signing-certificate.sh once." >&2
         return 1
     fi
+    version=$(product_version) || return 1
     commit=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
     [[ -z $(git status --porcelain 2>/dev/null) ]] || commit="$commit with local changes"
     rm -rf build/AutoKVPN.app build/helper
@@ -88,6 +118,8 @@ package_app() {
     ./scripts/build-help.sh "$app/Resources"
     cp LICENSE "$app/Resources/LICENSE"
     cp macos/App/AppIcon.icns "$app/Resources/AppIcon.icns"
+    # The app and the helper read the full version from CFBundleShortVersionString. macOS requires
+    # CFBundleVersion to hold only period-separated integers, so it takes the tag's X.Y.Z without build metadata.
     cat > "$app/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -96,8 +128,8 @@ package_app() {
 <key>CFBundleName</key><string>Auto KVPN</string>
 <key>CFBundleExecutable</key><string>AutoKVPN</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>$(cat VERSION)</string>
-<key>CFBundleVersion</key><string>$(cat VERSION)</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>CFBundleVersion</key><string>${version%%+*}</string>
 <key>AutoKVPNCommit</key><string>$commit</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>NSHumanReadableCopyright</key><string>MIT License</string>
@@ -145,6 +177,7 @@ build_local() (
     local identity="Auto KVPN Local Signing"
     local app="build/AutoKVPN.app/Contents"
     local commit
+    local version
     # The trap also runs after Bash unwinds this function's local variables on failure.
     build_elapsed_pid=''
     local operation
