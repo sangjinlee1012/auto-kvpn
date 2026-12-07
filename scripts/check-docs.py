@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Check the documentation rules that a program can judge.
 
-Enforces the rules of docs/development.md ("Documentation checks"): requirement pages keep the
-format of docs/requirements/index.md, every requirement says what checks it through links that
-resolve, tests own which requirement they check, requirement pages carry no history, docs name no
-test functions, every page is reachable from its index, and no page grows past one reading.
+docs/development.md lists these rules under "Project tools". Each check below states its reason.
+Rules that only a reader can judge, such as whether a page explains rather than restates code,
+are left to review.
 
-Usage: scripts/check-docs.py [repository root]. Prints each failure and exits 1 if there is any.
+Usage: python3 scripts/check-docs.py [repository root]. Prints each failure and exits 1 if there
+is any.
 """
 import ast
 import re
@@ -20,15 +20,18 @@ MAXIMUM_WORDS = 4000
 TABLE_HEADER = "| Number | Requirement | Checked by |"
 REQUIREMENT_ID = re.compile(r"[A-Z]{3}-[1-9][0-9]*")
 LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
-MONTH = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*"
+CODE_SPAN = re.compile(r"`[^`]*`")
+MONTH = (r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?"
+         r"|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)")
 
 # Words that record history or conversation rather than state a requirement and its reason.
+# Code spans are skipped, because they quote formats and output, such as a JSON timestamp.
 HISTORY = [
     (re.compile(r"\b\d{1,2} " + MONTH + r"\b"), "a date"),
     (re.compile(r"\b" + MONTH + r" \d{1,2}\b"), "a date"),
     (re.compile(r"\b\d{4}-\d{2}-\d{2}\b"), "a date"),
     (re.compile(r"\btoday\b", re.IGNORECASE), "'today'"),
-    (re.compile(r"\breplaced\b", re.IGNORECASE), "'replaced'"),
+    (re.compile(r"\b(?:this|which|it) replaced\b", re.IGNORECASE), "'replaced'"),
     (re.compile(r"\bearlier versions?\b", re.IGNORECASE), "'earlier version'"),
     (re.compile(r"\bthe owner said\b", re.IGNORECASE), "'the owner said'"),
     (re.compile(r"\bused to\b", re.IGNORECASE), "'used to'"),
@@ -65,6 +68,7 @@ def swift_checks(path, failures):
     for number, line in enumerate(lines):
         if not re.match(r"\s*/// Checks ", line):
             continue
+        # The tag must belong to one test, so that a reader of the test sees what it checks.
         if number + 1 >= len(lines) or "@Test" not in lines[number + 1]:
             failures.append(f"{path}:{number + 1}: a '/// Checks' line must sit directly above its @Test")
         ids.update(REQUIREMENT_ID.findall(line))
@@ -83,7 +87,7 @@ def python_checks(path):
 
 
 def test_names(tests):
-    """Names of every test function, which docs must not repeat."""
+    """Names of every test function."""
     names = set()
     for path in tests.glob("*.swift"):
         pending = False
@@ -103,6 +107,7 @@ def requirement_rows(page, failures):
     """(line number, ID, Checked-by cell) for each row of the page's one requirement table."""
     rows = []
     lines = page.read_text().splitlines()
+    # One header on every page, so that a reader finds the same columns and this check can read them.
     if TABLE_HEADER not in lines:
         failures.append(f"{page}: the requirement table header must be '{TABLE_HEADER}'")
         return rows
@@ -118,12 +123,28 @@ def requirement_rows(page, failures):
     return rows
 
 
+def link_failures(page):
+    """Relative links of a page that name a missing file or anchor, because they strand the reader."""
+    failures = []
+    for target in LINK.findall(page.read_text()):
+        if re.match(r"[a-z]+:", target):
+            continue
+        file, _, anchor = target.partition("#")
+        path = (page.parent / file).resolve() if file else page.resolve()
+        if not path.exists():
+            failures.append(f"{page}: links to a missing file {file}")
+        elif anchor and path.suffix == ".md" and anchor not in anchors(path):
+            failures.append(f"{page}: links to a missing anchor {target}")
+    return failures
+
+
 def check(root):
     failures = []
     docs = root / "docs"
     requirements = docs / "requirements"
     tests = root / "tests"
     index = requirements / "index.md"
+    pages_read = sorted(docs.rglob("*.md")) + [root / "README.md"]
 
     # Which test file names which requirement.
     named = {}
@@ -144,10 +165,12 @@ def check(root):
     pages = sorted(path for path in requirements.glob("*.md") if path != index)
     for page in pages:
         code = codes.get(page.resolve())
+        # A page missing from the system table cannot be found from the index.
         if code is None:
             failures.append(f"{page}: not listed in the system table of {index}")
         for number, rid, checked in requirement_rows(page, failures):
             where = f"{page}:{number}"
+            # A number names one requirement forever, so it is well formed, uses its page's code and is unique.
             if not REQUIREMENT_ID.fullmatch(rid):
                 failures.append(f"{where}: '{rid}' is not a requirement ID (three capitals, '-', a number)")
                 continue
@@ -156,24 +179,17 @@ def check(root):
             if rid in seen:
                 failures.append(f"{where}: {rid} is also defined at {seen[rid]}")
             seen[rid] = where
+            # Every requirement says what shows that it holds, or that nothing does yet.
             links = LINK.findall(checked)
             if not links and "Review:" not in checked and "Not checked yet" not in checked:
                 failures.append(f"{where}: {rid} needs a Checked-by entry: a link, 'Review:' or 'Not checked yet'")
+            # A linked test file must hold a test that checks this requirement.
             for target in links:
-                if re.match(r"[a-z]+:", target):
-                    failures.append(f"{where}: {rid} links outside the repository: {target}")
-                    continue
-                file, _, anchor = target.partition("#")
-                path = (page.parent / file).resolve()
-                if not path.is_file():
-                    failures.append(f"{where}: {rid} links to a missing file {file}")
-                    continue
-                if anchor and anchor not in anchors(path):
-                    failures.append(f"{where}: {rid} links to a missing anchor {target}")
+                path = (page.parent / target.partition("#")[0]).resolve()
                 if path in named:
                     linked_tests.setdefault(rid, set()).add(path)
                     if rid not in named[path]:
-                        failures.append(f"{where}: {rid} links {file}, but no test there names {rid}")
+                        failures.append(f"{where}: {rid} links {path.name}, but no test there names {rid}")
 
     # Tests own which requirement they check, so every tagged ID exists and its row links the file.
     for path, ids in sorted(named.items()):
@@ -183,19 +199,20 @@ def check(root):
             elif path not in linked_tests.get(rid, set()):
                 failures.append(f"{seen[rid]}: {rid} is named by {path.name}, which its Checked by does not link")
 
-    # Requirement pages state the current requirement, never its history.
+    # Requirement pages state the current requirement and its reason, never its history.
     for page in [index] + pages:
         for number, line in enumerate(page.read_text().splitlines(), 1):
+            prose = CODE_SPAN.sub("", line)
             for pattern, what in HISTORY:
-                match = pattern.search(line)
+                match = pattern.search(prose)
                 if match:
                     failures.append(f"{page}:{number}: history in a requirement page, {what}: '{match.group(0)}'")
 
-    # Docs explain behaviour and link test files. Test function names belong to the tests.
     names = test_names(tests)
-    pages_read = sorted(docs.rglob("*.md")) + [root / "README.md"]
     for page in pages_read:
+        failures.extend(link_failures(page))
         text = page.read_text()
+        # A test function's name changes with the test and leaves the page stale, so pages link test files.
         for name in sorted(names):
             if re.search(r"\b" + re.escape(name) + r"\b", text):
                 failures.append(f"{page}: names the test function {name}")
@@ -203,7 +220,7 @@ def check(root):
         if words > MAXIMUM_WORDS:
             failures.append(f"{page}: {words} words, more than the limit of {MAXIMUM_WORDS}")
 
-    # Every page is reachable: guides from the README's docs table, system pages from the index.
+    # A page that nothing links is not read: guides are listed in the README, system pages in the index.
     readme = (root / "README.md").read_text()
     listed = {(root / target.partition("#")[0]).resolve() for target in LINK.findall(readme)}
     for page in sorted(docs.glob("*.md")) + [index]:

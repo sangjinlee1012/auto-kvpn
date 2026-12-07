@@ -1,21 +1,24 @@
 # Requirements
 
-A requirement here is a statement that the owner needs to hold for Auto KVPN to work as intended. This page set is the current active set, not a history. Each requirement has a stable number that is never reused, its reason, what implements it and what checks it. Version 0.4.0, which rebuilds the connection controller as an explicit state machine, is accepted against these pages.
-
 Auto KVPN keeps one KAIST KVPN connection working on this Mac, without a person, from **Connect** until **Disconnect**.
+
+A requirement here is a statement that the owner needs to hold for Auto KVPN to work as intended. If every requirement holds, the program does what the owner wants. The pages hold the current set. Each requirement has a stable number that is never reused, its reason, an example and what checks it.
 
 ## How the pages are organized
 
-Requirements come in two tiers, because one flat list is too much to hold. The [program page](program.md) holds the requirements of the whole program. Each system has its own page with its own set. Rules that only review can judge are listed as conventions without a number on the program page.
+Requirements come in two tiers, because one flat list is too much to hold. The [program page](program.md) holds the requirements of the whole program and the conventions that only review can judge. Each system has its own page with its own set.
 
-Each page has one table with these columns:
+Each page has one table with three columns:
 
-- **Number**: a three-letter code and a number, never reused.
-- **Requirement**: the statement, its reason (Why) and an example.
-- **Implemented by**: the owning files.
-- **Checked by**: a test, or one of the labels below.
+- **Number**: the page's three-letter code and a number, never reused.
+- **Requirement**: the statement in bold, then its reason (Why) and an example.
+- **Checked by**: what shows that the requirement holds. One or more of:
+  - a link to a test file. The tests in that file that check the requirement name its number: `/// Checks SGN-3.` above a Swift test, or a docstring that starts with `Checks SGN-3.` in Python.
+  - a link to a live check in the [development guide](../development.md#live-checks), for what only the installed app on a real network can show.
+  - **Review:** what a reader judges, when no program can.
+  - **Not checked yet:** what is missing, and what would check it.
 
-In the tables, "Not yet" marks a requirement that 0.4.0 must implement. In "Checked by", "Partly:" names what a test covers and what it does not. "Review:" means that only a reader can judge the requirement, with the reason. "Not checked:" means that nothing checks it yet, and "Needs:" says what would check it.
+[scripts/check-docs.py](../../scripts/check-docs.py) checks this format, the links and the numbers that tests name.
 
 ## Pages
 
@@ -33,9 +36,9 @@ In the tables, "Not yet" marks a requirement that 0.4.0 must implement. In "Chec
 
 ## Facts still to measure live
 
-These shape requirements but are not known yet. Each is measured on 0.4.0 during normal use, and the requirement that depends on it is changed only once it is measured.
+These shape requirements but are not known yet. Each is measured during normal use, and the requirement that depends on it changes only once it is measured.
 
 1. **Does KAIST ask to replace an ended session?** At a renewal after expiry, KAIST might still list the ended session. If it asks, the app shows Action required with the replace button, never an automatic confirmation ([SGN-7](sign-in.md)).
 2. **Can the app replace only its own session before expiry?** If KAIST's conflict page identifies the app's own session, renewal could avoid the minute offline. Nothing is built for this until it is observed. [RNW-1](renewal.md) holds until then.
-3. **How long a KVPN code is valid.** A new request invalidates the earlier code ([SGN-4](sign-in.md)), but how long an unused code stays valid is not known. Activity records when each code arrived and when it was accepted or rejected. Until measured, the deadline shown is the end of the sign-in attempt ([SGN-6](sign-in.md), [SGN-9](sign-in.md)).
-4. **KAIST's idle limit during sleep.** Activity records each sleep's length and whether the session survived it. [REC-2](recovery.md) rests on one observation (2 h 45 min) until then.
+3. **How long a KVPN code is valid.** A new request invalidates the earlier code ([SGN-4](sign-in.md)), but how long an unused code stays valid is not known. Activity records when each code arrived and when it was accepted or rejected. Until it is measured, the deadline shown is the end of the sign-in attempt ([SGN-6](sign-in.md), [SGN-9](sign-in.md)).
+4. **KAIST's idle limit during sleep.** Activity records each sleep's length and whether the session survived it. [REC-2](recovery.md) rests on one observation: KAIST ended a session during 2 h 45 min of sleep.
