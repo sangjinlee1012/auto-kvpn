@@ -7,8 +7,11 @@ let package = Package(
     platforms: [.macOS(.v13)],
     products: [],
     targets: [
-        .target(name: "KVPNCore", path: "macos", exclude: ["Transport.sb", "AppIcon.icns", "MenuApp.swift", "Client.swift", "HelperMain.swift", "SettingsWindow.swift", "ActivityView.swift"],
-                sources: ["IPC.swift", "Recovery.swift", "Validation.swift", "SystemNetwork.swift", "RoutingTable.swift", "NetworkConfiguration.swift", "TransportLog.swift", "SessionHandoff.swift", "Helper.swift", "Authentication.swift", "Credentials.swift", "SessionLogout.swift", "PathCheck.swift", "Statistics.swift", "Controller.swift", "Notifications.swift", "Setup.swift", "Version.swift", "StatusCard.swift", "StatusDetails.swift", "StatusPopover.swift", "DisplayPreferences.swift", "ConnectionHistory.swift", "ConnectionActivity.swift", "ActivityStore.swift"]),
+        // Every source under macos/ is tested, so a new file needs no entry here. Only the three entry points
+        // (each has its own @main) and the resources the build copies are left out.
+        .target(name: "KVPNCore", path: "macos",
+                exclude: ["README.md", "App/MenuApp.swift", "App/AppIcon.icns", "Client/Client.swift",
+                          "Helper/HelperMain.swift", "Helper/Transport.sb"]),
         .testTarget(name: "KVPNTests", dependencies: ["KVPNCore"], path: "tests", exclude: ["__pycache__", "support.py", "test_gateway.py", "test_sms.py", "test_runtime.py", "test_auth_worker.py", "test_install.py"])
     ],
     swiftLanguageModes: [.v5]

@@ -41,6 +41,19 @@ report_operation_failure() {
     fi
 }
 
+# Each binary is built from whole folders of macos/, so adding a source file edits no list. The folders are
+# described in macos/README.md. Sets the array `sources`.
+swift_sources() {
+    local folder
+    local file
+    sources=()
+    for folder in "$@"; do
+        while IFS= read -r file; do
+            sources+=("$file")
+        done < <(find "macos/$folder" -name '*.swift' -type f | LC_ALL=C sort)
+    done
+}
+
 prepare_build() {
     # A stable identity keeps Full Disk Access and Keychain trust across rebuilds.
     if ! /usr/bin/security find-certificate -c "$identity" >/dev/null 2>&1; then
@@ -54,15 +67,18 @@ prepare_build() {
 }
 
 compile_app() {
-    xcrun swiftc -O -o "$app/MacOS/AutoKVPN" macos/Version.swift macos/IPC.swift macos/Recovery.swift macos/Validation.swift macos/Authentication.swift macos/Credentials.swift macos/PathCheck.swift macos/Statistics.swift macos/Controller.swift macos/Notifications.swift macos/StatusCard.swift macos/StatusDetails.swift macos/StatusPopover.swift macos/DisplayPreferences.swift macos/ConnectionHistory.swift macos/Setup.swift macos/SettingsWindow.swift macos/ConnectionActivity.swift macos/ActivityStore.swift macos/ActivityView.swift macos/MenuApp.swift
+    swift_sources Shared App
+    xcrun swiftc -O -o "$app/MacOS/AutoKVPN" "${sources[@]}"
 }
 
 compile_command() {
-    xcrun swiftc -O -o "$app/MacOS/auto-kvpn" macos/Version.swift macos/IPC.swift macos/Client.swift
+    swift_sources Shared Client
+    xcrun swiftc -O -o "$app/MacOS/auto-kvpn" "${sources[@]}"
 }
 
 compile_helper() {
-    xcrun swiftc -O -o build/helper/AutoKVPNHelper macos/Version.swift macos/IPC.swift macos/Recovery.swift macos/Validation.swift macos/SystemNetwork.swift macos/RoutingTable.swift macos/NetworkConfiguration.swift macos/TransportLog.swift macos/SessionHandoff.swift macos/Helper.swift macos/SessionLogout.swift macos/HelperMain.swift
+    swift_sources Shared Helper
+    xcrun swiftc -O -o build/helper/AutoKVPNHelper "${sources[@]}"
 }
 
 package_app() {
@@ -71,7 +87,7 @@ package_app() {
     command -v python3 > "$app/Resources/python-path"
     ./scripts/build-help.sh "$app/Resources"
     cp LICENSE "$app/Resources/LICENSE"
-    cp macos/AppIcon.icns "$app/Resources/AppIcon.icns"
+    cp macos/App/AppIcon.icns "$app/Resources/AppIcon.icns"
     cat > "$app/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -91,7 +107,7 @@ package_app() {
 </dict></plist>
 PLIST
     cp "$app/Info.plist" build/helper/Info.plist
-    cp macos/Transport.sb build/helper/Transport.sb
+    cp macos/Helper/Transport.sb build/helper/Transport.sb
     /usr/bin/security find-certificate -a -p /System/Library/Keychains/SystemRootCertificates.keychain > build/helper/ca.pem
     [[ -s build/helper/ca.pem ]]
 }
