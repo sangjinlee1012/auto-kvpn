@@ -220,14 +220,15 @@ final class SetupModel: ObservableObject {
         guard pending == 0 else { refreshAgain = true; return }
         activity = controller.activity.reversed()
         pending = 3
-        checks.helper { [weak self] value in
+        checks.helper { [weak self] reply in
             guard let self else { return }
-            if let value, isHelperStatus(value) {
+            switch reply {
+            case .status:
                 self.helper = SetupItem(state: .done, detail: "Installed and running. It starts the tunnel and sets its routes.")
-            } else if value != nil {
+            case .incompatible, .refused:
                 self.helper = SetupItem(state: .needed, detail: "The app and system helper are incompatible. Run the installer to update both together.",
                                         button: Fix.reinstall.title, action: { self.perform(.reinstall) })
-            } else {
+            case .unanswered:
                 self.helper = SetupItem(state: .needed, detail: "The system helper does not answer, so no tunnel can start.",
                                         button: Fix.repairHelper.title, action: { self.perform(.repairHelper) })
             }
@@ -293,10 +294,10 @@ final class SetupModel: ObservableObject {
 /// Read-only system boundaries. Every completion is delivered on the main thread.
 struct SetupChecks {
     var account: (String) -> Bool = { hasSavedPassword(username: $0) }
-    var helper: (@escaping ([String: Any]?) -> Void) -> Void = { completion in
+    var helper: (@escaping (HelperReply) -> Void) -> Void = { completion in
         DispatchQueue.global().async {
-            let value = try? request(helperSocket, ["operation": "status"])
-            DispatchQueue.main.async { completion(value) }
+            let reply = askHelper(.status)
+            DispatchQueue.main.async { completion(reply) }
         }
     }
     var codes: (@escaping ([String: Any]) -> Void) -> Void = { completion in

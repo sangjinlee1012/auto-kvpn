@@ -27,19 +27,19 @@ struct NativeTests {
             try child.run()
             childPID = child.processIdentifier
         }
-        _ = helper.handle(["operation": "start", "cookie": "synthetic-cookie", "lifetime": 36000.0], peer: 501)
-        defer { _ = helper.handle(["operation": "stop"], peer: 501) }
+        _ = helper.reply(.start(.synthetic("synthetic-cookie")))
+        defer { _ = helper.reply(.stop) }
         let deadline = Date().addingTimeInterval(3)
         while !FileManager.default.fileExists(atPath: ready.path), Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
         try #require(FileManager.default.fileExists(atPath: ready.path))
-        let configured = helper.handle(["operation": "network", "values": ["reason": "connect", "VPNPID": String(childPID),
+        let configured = helper.reply(.networkHook(["reason": "connect", "VPNPID": String(childPID),
             "TUNDEV": "utun7", "INTERNAL_IP4_ADDRESS": "10.1.2.3", "VPNGATEWAY": "203.0.113.9",
-            "INTERNAL_IP4_DNS": "143.248.1.177"]], peer: 0)
-        try #require(configured["phase"] as? String == "connected")
+            "INTERNAL_IP4_DNS": "143.248.1.177"]), peer: 0)
+        try #require(configured.status?.transport.name == "connected")
         let fixture = ControllerFixture()
         fixture.now = Date()
         fixture.initial.desired = true
-        fixture.helperBackend = { helper.handle($0, peer: 501) }
+        fixture.helperBackend = { helper.overTheWire($0) }
         fixture.controller.refresh()
         try #require(fixture.controller.connection == .connected)
         fixture.controller.renewSession(try #require(fixture.controller.renewalContext))
@@ -47,15 +47,15 @@ struct NativeTests {
             Thread.sleep(forTimeInterval: 0.005)
             fixture.advance(2)
         } while fixture.authentication.starts == 0 && Date() < deadline
-        let final = helper.handle(["operation": "status"], peer: 501)
-        #expect(final["network_error"] as? String == "")
-        #expect(final["logout"] as? String == "succeeded")
+        let final = try #require(helper.reply(.status).status)
+        #expect(final.network == .clean)
+        #expect(final.lastStop?.logout?.outcome == .succeeded)
         #expect(fixture.authentication.starts == 1)
         #expect(fixture.controller.connection == .connecting)
         #expect(system.journal.isEmpty)
-        #expect(TransportStop(helperStatus: final)?.hookFailure?.stage == .disconnect)
+        #expect(final.lastStop?.transport?.hookFailure?.stage == .disconnect)
         if diagnostic.hasPrefix("Failed to spawn") {
-            #expect(TransportStop(helperStatus: final)?.hookFailure?.status == EINTR)
+            #expect(final.lastStop?.transport?.hookFailure?.status == EINTR)
         }
     }
 
@@ -95,20 +95,20 @@ struct NativeTests {
             try child.run()
             pid = child.processIdentifier
         }
-        _ = helper.handle(["operation": "start", "cookie": "synthetic-cookie", "lifetime": 36000.0], peer: 501)
-        defer { _ = helper.handle(["operation": "stop"], peer: 501) }
+        _ = helper.reply(.start(.synthetic("synthetic-cookie")))
+        defer { _ = helper.reply(.stop) }
         let deadline = Date().addingTimeInterval(3)
-        var failed: [String: Any] = [:]
+        var failed: HelperStatus?
         repeat {
             try await Task.sleep(nanoseconds: 5_000_000)
-            failed = helper.handle(["operation": "status"], peer: 501)
-        } while failed["running"] as? Bool == true && Date() < deadline
-        try #require(failed["network_failure"] as? String == "hookFailed")
-        #expect(failed["session_available"] as? Bool == true)
+            failed = helper.reply(.status).status
+        } while failed?.transport.id != nil && Date() < deadline
+        try #require(failed?.network.failure == .hookFailed)
+        #expect(failed?.session.isHeld == true)
         let fixture = ControllerFixture()
         fixture.now = Date()
         fixture.initial.desired = true
-        fixture.helperBackend = { helper.handle($0, peer: 501) }
+        fixture.helperBackend = { helper.overTheWire($0) }
         fixture.scheduleRetry = { seconds, action in
             Controller.scheduleTimer(interval: 0.01, repeats: false) { _ in
                 fixture.now.addTimeInterval(seconds)
@@ -121,9 +121,9 @@ struct NativeTests {
         while launches == 1, Date() < resumedBy { try await Task.sleep(nanoseconds: 5_000_000) }
         #expect(launches == 2)
         #expect(fixture.authentication.starts == 0)
-        _ = helper.handle(["operation": "network", "values": ["reason": "connect", "VPNPID": String(pid),
+        _ = helper.reply(.networkHook(["reason": "connect", "VPNPID": String(pid),
             "TUNDEV": "utun7", "INTERNAL_IP4_ADDRESS": "10.1.2.3", "VPNGATEWAY": "203.0.113.9",
-            "INTERNAL_IP4_DNS": "143.248.1.177"]], peer: 0)
+            "INTERNAL_IP4_DNS": "143.248.1.177"]), peer: 0)
         fixture.advance(2)
         #expect(fixture.controller.connection == .connected)
     }
@@ -217,33 +217,34 @@ struct NativeTests {
             try child.run()
             pid = child.processIdentifier
         }
-        _ = helper.handle(["operation": "start", "cookie": "synthetic-cookie", "lifetime": 36000.0], peer: 501)
+        _ = helper.reply(.start(.synthetic("synthetic-cookie")))
         defer {
             system.failDeletion = false
-            _ = helper.handle(["operation": "stop"], peer: 501)
+            _ = helper.reply(.stop)
         }
-        _ = helper.handle(["operation": "network", "values": ["reason": "connect", "VPNPID": String(pid),
+        _ = helper.reply(.networkHook(["reason": "connect", "VPNPID": String(pid),
             "TUNDEV": "utun7", "INTERNAL_IP4_ADDRESS": "10.1.2.3", "VPNGATEWAY": "203.0.113.9",
-            "INTERNAL_IP4_DNS": "143.248.1.177"]], peer: 0)
+            "INTERNAL_IP4_DNS": "143.248.1.177"]), peer: 0)
         system.failDeletion = true
-        _ = helper.handle(["operation": "stop"], peer: 501)
-        var status: [String: Any] = [:]
+        _ = helper.reply(.stop)
+        var status: HelperStatus?
         let stoppedBy = Date().addingTimeInterval(1)
         repeat {
             Thread.sleep(forTimeInterval: 0.005)
-            status = helper.handle(["operation": "status"], peer: 501)
-        } while status["cleanup_pending"] as? Bool != true && Date() < stoppedBy
-        try #require(status["cleanup_pending"] as? Bool == true)
+            status = helper.reply(.status).status
+        } while !(status?.network.isCleanupPending ?? false) && Date() < stoppedBy
+        try #require(status?.network.isCleanupPending == true)
         #expect(logouts == 0)
-        #expect(status["phase"] as? String == "stopping")
+        // The transport has ended. Its logout waits for the routes to be removed.
+        #expect(status?.transport == .loggingOut)
         system.failDeletion = false
         let cleanedBy = Date().addingTimeInterval(3)
         repeat {
             Thread.sleep(forTimeInterval: 0.01)
-            status = helper.handle(["operation": "status"], peer: 501)
-        } while status["phase"] as? String != "stopped" && Date() < cleanedBy
-        #expect(status["phase"] as? String == "stopped")
-        #expect(status["cleanup_pending"] as? Bool == false)
+            status = helper.reply(.status).status
+        } while status?.transport != .stopped && Date() < cleanedBy
+        #expect(status?.transport == .stopped)
+        #expect(status?.network.isCleanupPending == false)
         #expect(logouts == 1)
         #expect(system.journal.isEmpty)
     }
@@ -268,33 +269,30 @@ struct NativeTests {
             let deadline = Date().addingTimeInterval(2)
             while !FileManager.default.fileExists(atPath: ready.path), Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
         }
-        let started = helper.handle(["operation": "start", "cookie": "synthetic-cookie", "lifetime": 36000.0], peer: 501)
-        #expect(started["running"] as? Bool == true)
-        let sessionStart = try #require(started["session_started_at"] as? Double)
-        #expect(sessionStart > 0)
-        let resumed = helper.handle(["operation": "resume"], peer: 501)
-        #expect(resumed["session_started_at"] as? Double == sessionStart)
+        let started = try #require(helper.reply(.start(.synthetic("synthetic-cookie"))).status)
+        #expect(started.transport.id != nil)
+        let sessionStart = try #require(started.session.times?.startedAt)
+        let resumed = helper.reply(.resume).status
+        #expect(resumed?.session.times?.startedAt == sessionStart)
         #expect(FileManager.default.fileExists(atPath: ready.path))
-        _ = helper.handle(["operation": "start", "cookie": "different-synthetic-cookie", "lifetime": 36000.0], peer: 501)
+        _ = helper.reply(.start(.synthetic("different-synthetic-cookie")))
         #expect(launches == 1)
-        _ = helper.handle(["operation": "stop"], peer: 501)
-        let lateHook = helper.handle(["operation": "network", "values": ["reason": "connect", "VPNPID": String(childPID)]], peer: 0)
-        #expect(lateHook["error"] == nil)
-        #expect(lateHook["phase"] as? String == "stopping")
+        _ = helper.reply(.stop)
+        let lateHook = helper.reply(.networkHook(["reason": "connect", "VPNPID": String(childPID)]), peer: 0)
+        #expect(lateHook.status?.transport.name == "stopping")
         #expect(system.commands.isEmpty)
         let deadline = Date().addingTimeInterval(2)
-        var status: [String: Any] = [:]
+        var status: HelperStatus?
         repeat {
             Thread.sleep(forTimeInterval: 0.005)
             // Repeated stop requests must not keep extending the grace period.
-            _ = helper.handle(["operation": "stop"], peer: 501)
-            status = helper.handle(["operation": "status"], peer: 501)
-        } while status["running"] as? Bool == true && Date() < deadline
-        #expect(status["running"] as? Bool == false)
-        #expect(status["session_available"] as? Bool == false)
-        #expect(status["session_started_at"] as? Double == 0)
-        #expect(LogoutResult(helperStatus: status) == LogoutResult(.succeeded, code: .http(200)))
-        let stop = try #require(TransportStop(helperStatus: status))
+            _ = helper.reply(.stop)
+            status = helper.reply(.status).status
+        } while status?.transport.id != nil && Date() < deadline
+        #expect(status?.transport.id == nil)
+        #expect(status?.session == SessionStatus.none)
+        #expect(status?.lastStop?.logout == LogoutResult(.succeeded, code: .http(200)))
+        let stop = try #require(status?.lastStop?.transport)
         #expect(stop.seconds >= 0.05)
         #expect(stop.graceSignalSent)
         #expect(stop.termination == .signal)
@@ -327,30 +325,30 @@ struct NativeTests {
             child.arguments = ["-c", "trap 'exit' HUP; : > \"$1\"; while :; do /bin/sleep 0.01; done", "transport-test", ready]
             try child.run()
         }
-        _ = helper.handle(["operation": "start", "cookie": "synthetic-cookie", "lifetime": 36000.0], peer: 501)
+        _ = helper.reply(.start(.synthetic("synthetic-cookie")))
         let deadline = Date().addingTimeInterval(2)
         while !FileManager.default.fileExists(atPath: ready) && Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
         try #require(FileManager.default.fileExists(atPath: ready))
-        _ = helper.handle(["operation": "stop"], peer: 501)
-        var status: [String: Any] = [:]
+        _ = helper.reply(.stop)
+        var status: HelperStatus?
         repeat {
             Thread.sleep(forTimeInterval: 0.01)
-            status = helper.handle(["operation": "stop"], peer: 501)
-        } while status["running"] as? Bool == true && Date() < deadline
-        #expect(status["phase"] as? String == "stopping")
-        #expect(status["session_available"] as? Bool == false)
-        let premature = helper.handle(["operation": "start", "cookie": "another-cookie", "lifetime": 36000.0], peer: 501)
-        #expect(premature["running"] as? Bool == false)
+            status = helper.reply(.stop).status
+        } while status?.transport.id != nil && Date() < deadline
+        // The transport has ended and its logout runs.
+        #expect(status?.transport == .loggingOut)
+        #expect(status?.session == SessionStatus.none)
+        let premature = helper.reply(.start(.synthetic("another-cookie"))).status
+        #expect(premature?.transport.id == nil)
         completionLock.lock()
         let complete = finish
         let requests = logoutRequests
         completionLock.unlock()
         #expect(requests == 1)
         try #require(complete)(LogoutResult(.succeeded, code: .http(302)))
-        status = helper.handle(["operation": "status"], peer: 501)
-        #expect(status["phase"] as? String == "stopped")
-        #expect(status["logout"] as? String == "succeeded")
-        #expect(LogoutResult(helperStatus: status) == LogoutResult(.succeeded, code: .http(302)))
+        status = helper.reply(.status).status
+        #expect(status?.transport == .stopped)
+        #expect(status?.lastStop?.logout == LogoutResult(.succeeded, code: .http(302)))
     }
 
     func configuration(_ changes: [String: String] = [:]) throws -> TunnelConfiguration {

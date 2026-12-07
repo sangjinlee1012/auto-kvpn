@@ -54,7 +54,33 @@ final class Controller {
     private var pathArrived = Date.distantPast
     /// True only after the helper confirms that the requested stop and cleanup have finished.
     private(set) var disconnectConfirmed = false
-    private(set) var tunnel: [String: Any] = [:]
+    /// The helper's last reply. Nil until it first answers.
+    private(set) var helper: HelperReply?
+    /// The helper's last status, while its last reply was one.
+    var helperStatus: HelperStatus? { helper?.status }
+    /// OpenConnect runs, including while it is being stopped.
+    private var transportRunning: Bool { helperStatus?.transport.id != nil }
+    /// The network hook has configured the running tunnel.
+    private var tunnelConfigured: Bool {
+        if case .connected? = helperStatus?.transport { return true }
+        return false
+    }
+    /// OpenConnect is closing, its session is being logged out, or the routes of a closed transport are still
+    /// being removed.
+    private var transportStopping: Bool {
+        switch helperStatus?.transport {
+        case .stopping?, .loggingOut?: return true
+        case .stopped?: if case .cleanupPending? = helperStatus?.network { return true } else { return false }
+        default: return false
+        }
+    }
+    /// No transport, no logout and no cleanup left.
+    private var transportStopped: Bool { helperStatus?.transport == .stopped && !transportStopping }
+    /// The helper holds a session cookie that has not expired, so the transport can resume without a sign-in.
+    private var sessionAvailable: Bool {
+        if case .held? = helperStatus?.session { return true }
+        return false
+    }
     private(set) var statistics = Statistics()
     /// Identifies the current manual code prompt, including through updates to its guidance.
     private(set) var codePrompt: UUID?
@@ -86,7 +112,7 @@ final class Controller {
     /// Retained only for the requested connection. Renewal never reopens Keychain after a successful read.
     private var connectionPassword: String?
     private let now: () -> Date
-    private let helperRequest: (([String: Any], @escaping ([String: Any]) -> Void) -> Void)?
+    private let helperRequest: ((HelperRequest, @escaping (HelperReply) -> Void) -> Void)?
     private let checkPath: (@escaping (PathReport) -> Void) -> Void
     private let invalidatePathCheck: () -> Void
     private let probeKAIST: ([String], String, @escaping (Double?) -> Void) -> Void
@@ -129,7 +155,8 @@ final class Controller {
     private var probing = false
     private var measuring = false
     private var probeGeneration = 0
-    private var measuredTunnel = ""
+    /// The transport the current probes measure. A new transport restarts them.
+    private var measuredTunnel: TransportID?
     private var retry: Timer?
     private var deadline: Timer?
     private var wakeObservers: [NSObjectProtocol] = []
@@ -140,15 +167,14 @@ final class Controller {
     /// The session's expiry, from the lifetime KAIST reported at sign-in. A working session is never ended
     /// early: renewal begins once this time has passed and the transport has closed.
     var renewsAt: Date? {
-        guard let expiry = tunnel["expires_at"] as? Double, expiry > 0 else { return nil }
-        return Date(timeIntervalSince1970: expiry)
+        helperStatus?.session.times?.expiresAt
     }
 
     /// A working, current session can be renewed when the person asks. Reconciliation renews a session that
     /// KAIST ended at expiry.
     var renewalContext: RenewalContext? {
         guard settings.desired, !sleeping, !blocked, !authenticating, !clearingSession, renewal == nil,
-              connection == .connected, tunnel["session_available"] as? Bool == true, renewsAt != nil else { return nil }
+              connection == .connected, sessionAvailable, renewsAt != nil else { return nil }
         return RenewalContext(generation: generation, transport: probeGeneration)
     }
 
@@ -159,7 +185,7 @@ final class Controller {
          now: @escaping () -> Date = Date.init,
          observesSystem: Bool = true,
          scheduleRetry: ((TimeInterval, @escaping () -> Void) -> Timer)? = nil,
-         helperRequest: (([String: Any], @escaping ([String: Any]) -> Void) -> Void)? = nil,
+         helperRequest: ((HelperRequest, @escaping (HelperReply) -> Void) -> Void)? = nil,
          checkPath: ((@escaping (PathReport) -> Void) -> Void)? = nil,
          probeKAIST: (([String], String, @escaping (Double?) -> Void) -> Void)? = nil,
          compareRouteDelays: ((String, String, String, @escaping (Double?, Double?) -> Void) -> Void)? = nil,
@@ -222,8 +248,8 @@ final class Controller {
 
     /// Disconnect is offered whenever something may still run or still needs to be stopped.
     var needsDisconnect: Bool {
-        settings.desired || !disconnectConfirmed || stopNeedsSaving || tunnel["running"] as? Bool == true ||
-            !(tunnel["network_error"] as? String ?? "").isEmpty
+        settings.desired || !disconnectConfirmed || stopNeedsSaving || transportRunning ||
+            helperStatus?.network.failure != nil
     }
 
     /// The state of each path link: true works, false broken, missing when not known.
@@ -236,7 +262,7 @@ final class Controller {
             }
             if let server = path.server { result[.server] = server != .unreachable }
         }
-        if tunnel["running"] as? Bool == true, tunnel["phase"] as? String == "connected", online != false, !sleeping {
+        if tunnelConfigured, online != false, !sleeping {
             result[.signIn] = true
             result[.tunnel] = true
             if kaistSilent { result[.kaist] = false } else if kaistAnswered { result[.kaist] = true }
@@ -294,12 +320,13 @@ final class Controller {
         deadline?.invalidate()
         nextAttempt = nil
         show(.off, "Disconnecting.")
-        callHelper(["operation": "stop"]) { [weak self] result in
-            self?.tunnel = result
-            if let error = result["error"] as? String {
-                self?.show(.actionRequired, error, Finding(link: .tunnel, sentence: error,
-                    fix: result["incompatible"] as? Bool == true ? .reinstall : .repairHelper))
-            } else { self?.reconcile() }
+        callHelper(.stop) { [weak self] result in
+            guard let self else { return }
+            self.helper = result
+            if let failure = Self.helperFailure(result) {
+                self.show(.actionRequired, failure.sentence, Finding(link: .tunnel, sentence: failure.sentence,
+                    fix: failure.incompatible ? .reinstall : .repairHelper))
+            } else { self.reconcile() }
         }
     }
 
@@ -348,9 +375,8 @@ final class Controller {
         nextAttempt = nil
         path = nil
         policy.networkChanged()
-        if let error = tunnel["network_error"] as? String, !error.isEmpty {
-            let operation = tunnel["session_available"] as? Bool == true ? "resume" : "stop"
-            callHelper(["operation": operation]) { [weak self] result in self?.tunnel = result; self?.schedule(2) }
+        if helperStatus?.network.failure != nil {
+            callHelper(sessionAvailable ? .resume : .stop) { [weak self] result in self?.helper = result; self?.schedule(2) }
         } else { refresh() }
     }
 
@@ -386,9 +412,9 @@ final class Controller {
         guard differentAccount else { refresh(); return }
         clearingSession = true
         // Even a stopped transport can retain the previous account's cookie in the helper.
-        callHelper(["operation": "stop"]) { [weak self] result in
+        callHelper(.stop) { [weak self] result in
             guard let self else { return }
-            self.tunnel = result
+            self.helper = result
             self.reconcile()
         }
     }
@@ -414,8 +440,8 @@ final class Controller {
     /// A person-requested comparison adds two small DNS requests, never a throughput test or a sign-in.
     func compareRoutes(completion: @escaping () -> Void) {
         guard !comparingRoutes else { completion(); return }
-        guard connection == .connected, let server = (tunnel["dns"] as? [String])?.first,
-              let interface = tunnel["interface"] as? String, let physical = path?.network?.interface else {
+        guard connection == .connected, let server = helperStatus?.tunnel?.dns.first,
+              let interface = helperStatus?.tunnel?.interface, let physical = path?.network?.interface else {
             comparisonMessage = "Connect before comparing the two routes."
             completion()
             return
@@ -430,7 +456,7 @@ final class Controller {
             self.comparingRoutes = false
             guard token == self.generation else { return }
             guard transportToken == self.probeGeneration, self.connection == .connected,
-                  self.tunnel["interface"] as? String == interface else {
+                  self.helperStatus?.tunnel?.interface == interface else {
                 self.comparisonMessage = "The connection changed. Compare again after it reconnects."
                 return
             }
@@ -443,13 +469,13 @@ final class Controller {
         let iso = ISO8601DateFormatter()
         var tunnelStatus: [String: Any] = [:]
         if connection == .connected {
-            tunnelStatus["interface"] = tunnel["interface"] as? String ?? ""
-            tunnelStatus["address"] = tunnel["address"] as? String ?? ""
-            tunnelStatus["routes"] = tunnel["routes"] as? String ?? ""
+            tunnelStatus["interface"] = helperStatus?.tunnel?.interface ?? ""
+            tunnelStatus["address"] = helperStatus?.tunnel?.address ?? ""
+            tunnelStatus["routes"] = helperStatus?.tunnel?.routes.rawValue ?? ""
             if let since = statistics.connectedSince { tunnelStatus["connected_at"] = iso.string(from: since) }
             if let renewsAt { tunnelStatus["renews_at"] = iso.string(from: renewsAt) }
-            if let start = tunnel["session_started_at"] as? Double, start > 0 {
-                tunnelStatus["session_started_at"] = iso.string(from: Date(timeIntervalSince1970: start))
+            if case .held(let times)? = helperStatus?.session {
+                tunnelStatus["session_started_at"] = iso.string(from: times.startedAt)
             }
         }
         var path: [String: String] = [:]
@@ -478,14 +504,14 @@ final class Controller {
         }
         if let value = statistics.kaist.last?.milliseconds { measured["kaist_delay_ms"] = (value * 10).rounded() / 10 }
         if let value = statistics.internet.last?.milliseconds { measured["internet_delay_ms"] = (value * 10).rounded() / 10 }
-        if connection == .connected, let interface = tunnel["interface"] as? String,
+        if connection == .connected, let interface = helperStatus?.tunnel?.interface,
            let traffic = Statistics.traffic(interface: interface) {
             measured["received_bytes"] = traffic.received
             measured["sent_bytes"] = traffic.sent
         }
         return ["version": applicationVersion, "requested": settings.desired, "connection": connection.rawValue,
-                "build": ["app": applicationVersion, "helper": tunnel["version"] as? String ?? "unknown",
-                          "openconnect": tunnel["runtime"] as? String ?? "unknown"],
+                "build": ["app": applicationVersion, "helper": helperStatus?.build.version ?? "unknown",
+                          "openconnect": helperStatus?.build.openConnect ?? "unknown"],
                 "message": message, "fix": finding?.fix?.rawValue ?? NSNull(), "path": path,
                 "tunnel": tunnelStatus, "statistics": measured]
     }
@@ -494,9 +520,9 @@ final class Controller {
 
     func refresh() {
         guard helperRequests == 0, !sleeping else { return }
-        callHelper(["operation": "status"]) { [weak self] result in
+        callHelper(.status) { [weak self] result in
             guard let self else { return }
-            self.tunnel = result
+            self.helper = result
             self.reconcile()
             // A paused sign-in may retain the same state without calling show(). A successful heartbeat
             // still observes it, so history should not invent a monitoring gap while the app is active.
@@ -504,81 +530,95 @@ final class Controller {
         }
     }
 
-    private func callHelper(_ body: [String: Any], completion: @escaping ([String: Any]) -> Void) {
+    private func callHelper(_ request: HelperRequest, completion: @escaping (HelperReply) -> Void) {
         helperRequests += 1
         let token = generation
-        let receive: ([String: Any]) -> Void = { [weak self] result in
+        let receive: (HelperReply) -> Void = { [weak self] result in
             guard let self else { return }
             self.helperRequests -= 1
             guard self.generation == token else { return }
-            if result["unanswered"] as? Bool == true, body["operation"] as? String == "status" {
+            if result == .unanswered, request == .status {
                 self.unansweredStatus += 1
-                if self.unansweredStatus < Self.unansweredStatusLimit, isHelperStatus(self.tunnel) {
+                if self.unansweredStatus < Self.unansweredStatusLimit, let helper = self.helper, helper.status != nil {
                     self.note("The system helper did not answer a status request in time. Auto KVPN asks again.")
-                    completion(self.tunnel)
+                    completion(helper)
                     return
                 }
             } else { self.unansweredStatus = 0 }
-            if result["error"] != nil || isHelperStatus(result) { completion(result) }
-            else { completion(["error": "The app and system helper are incompatible. Run the installer to update both together.",
-                               "incompatible": true]) }
+            completion(result)
         }
-        if let helperRequest { helperRequest(body, receive); return }
+        if let helperRequest { helperRequest(request, receive); return }
         worker.async {
-            let result: [String: Any]
-            do { result = try request(helperSocket, body) }
-            catch {
-                result = ["error": "The Auto KVPN system helper did not answer. If it keeps not answering, repair the installation.",
-                          "unanswered": true]
-            }
+            let result = askHelper(request)
             DispatchQueue.main.async { receive(result) }
+        }
+    }
+
+    /// The sentence for a helper reply that is not a status, and whether reinstalling fixes it. Nil for a
+    /// status and before the first reply.
+    private static func helperFailure(_ reply: HelperReply?) -> (sentence: String, incompatible: Bool)? {
+        switch reply {
+        case nil, .status?: return nil
+        case .unanswered?:
+            return ("The Auto KVPN system helper did not answer. If it keeps not answering, repair the installation.", false)
+        case .incompatible(let found)?:
+            let helper = found.map { "speaks protocol \($0)" } ?? "does not state its protocol"
+            return ("The system helper \(helper) and this app speaks \(ProtocolVersion.helper). Run the installer to update both together.", true)
+        case .refused(let refusal)?:
+            switch refusal {
+            case .sessionRequired: return ("A new sign-in is required.", false)
+            case .invalidRequest, .unsupportedOperation:
+                return ("The system helper refused the app's request. Run the installer to update both together.", false)
+            case .notPermitted: return ("The system helper refused the app's request. Repair the installation.", false)
+            case .operationFailed:
+                return ("The system helper could not complete the request. If this keeps happening, repair the installation.", false)
+            }
         }
     }
 
     private func reconcile() {
         guard settings.desired else { reconcileStopped(); return }
         guard !sleeping else { return }
-        if let error = tunnel["error"] as? String {
+        if let failure = Self.helperFailure(helper) {
             stopProbes()
-            recordRenewalIssue(tunnel["incompatible"] as? Bool == true ? .helperIncompatible : .helperUnavailable)
-            show(.actionRequired, error, Finding(link: .tunnel, sentence: error,
-                                         fix: tunnel["incompatible"] as? Bool == true ? .reinstall : .repairHelper))
+            recordRenewalIssue(failure.incompatible ? .helperIncompatible : .helperUnavailable)
+            show(.actionRequired, failure.sentence, Finding(link: .tunnel, sentence: failure.sentence,
+                                                            fix: failure.incompatible ? .reinstall : .repairHelper))
             return
         }
-        let running = tunnel["running"] as? Bool == true
-        let phase = tunnel["phase"] as? String
-        let sessionAvailable = tunnel["session_available"] as? Bool == true
+        let running = transportRunning
+        let sessionAvailable = self.sessionAvailable
         if clearingSession {
-            if let stop = TransportStop(helperStatus: tunnel), var attempt = renewal, attempt.evidence.transportStop == nil {
+            if let stop = helperStatus?.lastStop?.transport, var attempt = renewal, attempt.evidence.transportStop == nil {
                 attempt.evidence.transportStop = stop
                 renewal = attempt
                 recordActivity?(.renewalEvidence(attempt.id, attempt.evidence))
             }
-            if phase == "stopped", !running, !sessionAvailable {
+            if transportStopped, !sessionAvailable {
                 clearingSession = false
                 if let renewal {
                     recordRenewalMilestone(.previousSessionStopped)
-                    let result = LogoutResult(helperStatus: tunnel) ?? LogoutResult(.unconfirmed)
+                    let result = helperStatus?.lastStop?.logout ?? LogoutResult(.unconfirmed)
                     recordActivity?(.logout(renewal.id, result))
                     note(result.title + ".")
                 }
-            } else if (tunnel["network_error"] as? String ?? "").isEmpty {
+            } else if helperStatus?.network.failure == nil {
                 show(.connecting, "Closing the previous session before signing in.")
-                if phase == "stopping" { schedule(2) }
+                if transportStopping { schedule(2) }
                 else { stopSessionBeforeSignIn() }
                 return
             }
         }
-        if let networkError = tunnel["network_error"] as? String, !networkError.isEmpty {
+        if let condition = helperStatus?.network, let failure = condition.failure {
+            let networkError = failure.localizedDescription
             stopProbes()
             recordRenewalIssue(.networkConfiguration)
-            let failure = (tunnel["network_failure"] as? String).flatMap(NetworkFailure.init(rawValue:))
-            if let failure, var attempt = renewal, !(attempt.evidence.networkFailures ?? []).contains(failure) {
+            if var attempt = renewal, !(attempt.evidence.networkFailures ?? []).contains(failure) {
                 attempt.evidence.networkFailures = (attempt.evidence.networkFailures ?? []) + [failure]
                 renewal = attempt
                 recordActivity?(.renewalEvidence(attempt.id, attempt.evidence))
             }
-            guard failure?.retryable == true else {
+            guard failure.retryable else {
                 blocked = true
                 show(.actionRequired, networkError, Finding(link: .tunnel, sentence: networkError,
                     fix: failure == .runtimeUnavailable ? .reinstall : nil))
@@ -587,7 +627,7 @@ final class Controller {
             blocked = false
             show(.waiting, networkError, Finding(link: .tunnel, sentence: networkError, waiting: true, notifyAfter: 60))
             // The helper owns cleanup retries, including after explicit Disconnect.
-            if tunnel["cleanup_pending"] as? Bool == true { return }
+            if case .cleanupPending = condition { return }
             if nextAttempt == nil { schedule(policy.delayAfterFailure()); return }
             if let nextAttempt, nextAttempt > now() { return }
         }
@@ -598,8 +638,8 @@ final class Controller {
             show(.waiting, sentence, Finding(link: .network, sentence: sentence, waiting: true, notifyAfter: nil))
             return
         }
-        if running && phase == "connected" {
-            let identity = "\(tunnel["interface"] ?? ""): \(tunnel["started_at"] ?? "")"
+        if tunnelConfigured {
+            let identity = helperStatus?.transport.id
             if measuredTunnel != identity { stopProbes(); measuredTunnel = identity }
         }
         // Past its expiry, a session whose transport has closed was ended by KAIST. Signing in again is its
@@ -613,10 +653,10 @@ final class Controller {
         if let failure = authenticationFailure {
             show(.actionRequired, failure.sentence, failure)
             // A credential warning does not suspend health checks of the retained transport.
-            if renewal?.replacementStarted == false || renewalCredentialWarning, running, phase == "connected" { startProbes() }
+            if renewal?.replacementStarted == false || renewalCredentialWarning, tunnelConfigured { startProbes() }
             return
         }
-        if phase == "stopping" {
+        if transportStopping {
             show(.connecting, "Waiting for the old tunnel to close.")
             schedule(2)
             return
@@ -626,7 +666,7 @@ final class Controller {
             // A requested renewal now closes the working session. One that KAIST ended signs in below.
             if clearingSession || renewal?.replacementStarted != true { return }
         }
-        if running && phase == "connected" {
+        if tunnelConfigured {
             recordRenewalMilestone(.tunnelConfigured)
             if renewal == nil, connectionPassword == nil, !credentialsReadyForRenewal() {
                 startProbes()
@@ -649,7 +689,11 @@ final class Controller {
             return
         }
         stopProbes()
-        if running { show(.connecting, tunnel["message"] as? String ?? "Starting the tunnel."); return }
+        if running {
+            if case .reconnecting? = helperStatus?.transport { show(.connecting, "VPN transport interrupted.") }
+            else { show(.connecting, "Starting VPN transport.") }
+            return
+        }
         guard !authenticating, !blocked else { return }
         if let nextAttempt, nextAttempt > now() { return }
         // Check the way to the KVPN server first, so no code is requested while it cannot be reached.
@@ -662,9 +706,9 @@ final class Controller {
         }
         if sessionAvailable {
             show(.connecting, "Restoring the existing VPN session.")
-            callHelper(["operation": "resume"]) { [weak self] result in
+            callHelper(.resume) { [weak self] result in
                 guard let self else { return }
-                self.tunnel = result
+                self.helper = result
                 self.schedule(self.policy.delayAfterFailure())
             }
         } else { signIn() }
@@ -672,9 +716,9 @@ final class Controller {
 
     private func stopSessionBeforeSignIn() {
         guard helperRequests == 0 else { return }
-        callHelper(["operation": "stop"]) { [weak self] result in
+        callHelper(.stop) { [weak self] result in
             guard let self else { return }
-            self.tunnel = result
+            self.helper = result
             self.schedule(2)
         }
     }
@@ -697,8 +741,8 @@ final class Controller {
         }
         catch {
             recordRenewalIssue(.credentialsUnavailable(keychainStatus: (error as? CredentialAccessError)?.keychainStatus))
-            let retained = tunnel["running"] as? Bool == true ? " The current tunnel has been kept open."
-                : tunnel["session_available"] as? Bool == true ? " The previous session has not been replaced." : ""
+            let retained = transportRunning ? " The current tunnel has been kept open."
+                : sessionAvailable ? " The previous session has not been replaced." : ""
             let sentence = error.localizedDescription + retained
             pauseAuthentication(Finding(link: .signIn, sentence: sentence, fix: .account))
             return
@@ -710,7 +754,7 @@ final class Controller {
         show(.connecting, "Renewing the KVPN session.")
         // Only a requested renewal replaces a working session, which is logged out first. A session KAIST
         // ended needs neither a stop nor a logout.
-        guard tunnel["running"] as? Bool == true || tunnel["session_available"] as? Bool == true else { return }
+        guard transportRunning || sessionAvailable else { return }
         clearingSession = true
         stopSessionBeforeSignIn()
     }
@@ -741,28 +785,27 @@ final class Controller {
         disconnectConfirmed = false
         if stopNeedsSaving {
             show(.actionRequired, "Disconnect could not be saved. " + (settings.loadFailure ?? saveFailure ?? "Free disk space and choose Disconnect again."))
-        } else if let error = tunnel["network_error"] as? String, !error.isEmpty {
-            let failure = (tunnel["network_failure"] as? String).flatMap(NetworkFailure.init(rawValue:))
-            let automatic = failure?.retryable == true && tunnel["cleanup_pending"] as? Bool == true
+        } else if let condition = helperStatus?.network, let failure = condition.failure {
+            let error = failure.localizedDescription
+            var automatic = false
+            if case .cleanupPending = condition { automatic = failure.retryable }
             show(automatic ? .waiting : .actionRequired, error,
                  Finding(link: .tunnel, sentence: error, waiting: automatic))
-        } else if tunnel["error"] != nil || tunnel["running"] as? Bool == nil {
-            let incompatible = tunnel["incompatible"] as? Bool == true
+        } else if helperStatus == nil {
+            let incompatible = Self.helperFailure(helper)?.incompatible == true
             let sentence = incompatible
                 ? "The app and system helper are incompatible, so shutdown cannot be confirmed. Run the installer to update both together."
                 : "The system helper does not answer, so it is not known whether the tunnel stopped."
             show(.actionRequired, sentence, Finding(link: .tunnel, sentence: sentence, fix: incompatible ? .reinstall : .repairHelper))
-        } else if tunnel["running"] as? Bool == true || tunnel["session_available"] as? Bool == true {
+        } else if transportRunning || sessionAvailable {
             show(.off, "Disconnecting.")
-            callHelper(["operation": "stop"]) { [weak self] result in
+            callHelper(.stop) { [weak self] result in
                 guard let self else { return }
-                self.tunnel = result
+                self.helper = result
                 // A running child is observed on the next heartbeat, without a recursive stop loop.
-                if (result["running"] as? Bool == false && result["session_available"] as? Bool == false) || result["error"] != nil {
-                    self.reconcileStopped()
-                }
+                if !self.transportRunning && !self.sessionAvailable { self.reconcileStopped() }
             }
-        } else if tunnel["phase"] as? String == "stopped", tunnel["session_available"] as? Bool == false {
+        } else if transportStopped, !sessionAvailable {
             clearingSession = false
             if let failure = settings.loadFailure {
                 show(.actionRequired, failure, Finding(link: .signIn, sentence: failure, fix: .account))
@@ -884,14 +927,19 @@ final class Controller {
             }
             recordRenewalMilestone(.sessionAccepted)
             show(.connecting, "Starting the tunnel.")
-            callHelper(["operation": "start", "cookie": cookie, "lifetime": remaining]) { [weak self] result in
+            guard let grant = SessionGrant(cookie: cookie, lifetime: remaining) else {
+                recordRenewalIssue(.invalidSession)
+                pauseAuthentication(Finding(link: .signIn, sentence: "Sign-in returned invalid session data. Choose Retry Now."))
+                return
+            }
+            callHelper(.start(grant)) { [weak self] result in
                 guard let self else { return }
                 guard self.settings.desired else { return }
-                self.tunnel = result
-                if let error = result["error"] as? String {
+                self.helper = result
+                if let failure = Self.helperFailure(result) {
                     self.recordRenewalIssue(.tunnelStart)
                     self.blocked = true
-                    self.show(.actionRequired, error, Finding(link: .tunnel, sentence: error))
+                    self.show(.actionRequired, failure.sentence, Finding(link: .tunnel, sentence: failure.sentence))
                 } else { self.schedule(2) }
             }
         case "error":
@@ -1010,9 +1058,9 @@ final class Controller {
         } else {
             // A running tunnel is rebuilt over the new network. Events come in bursts while a dock settles.
             if !clearingSession, renewsAt.map({ $0 > now() }) ?? true,
-               tunnel["running"] as? Bool == true || tunnel["session_available"] as? Bool == true {
+               transportRunning || sessionAvailable {
                 show(.connecting, "Rebuilding the tunnel over the current network.")
-                callHelper(["operation": "resume"]) { [weak self] result in self?.tunnel = result }
+                callHelper(.resume) { [weak self] result in self?.helper = result }
             }
             schedule(2)
         }
@@ -1034,7 +1082,7 @@ final class Controller {
         measuring = false
         kaistAnswered = false
         kaistFailures = 0
-        measuredTunnel = ""
+        measuredTunnel = nil
         probeTimer?.invalidate()
         probeTimer = nil
         kaistRecheck?.invalidate()
@@ -1062,8 +1110,8 @@ final class Controller {
             else { self.statistics.recordInternet(nil, at: self.now()) }
             self.changed?()
         }
-        let servers = tunnel["dns"] as? [String] ?? []
-        let interface = tunnel["interface"] as? String ?? ""
+        let servers = helperStatus?.tunnel?.dns ?? []
+        let interface = helperStatus?.tunnel?.interface ?? ""
         probeKAIST(servers, interface) { [weak self] time in
             guard let self, token == self.probeGeneration else { return }
             finish()
@@ -1087,8 +1135,8 @@ final class Controller {
                     let sentence = "KAIST did not answer through the tunnel twice in a row. Rebuilding it."
                     self.show(.connecting, sentence, Finding(link: .kaist, sentence: sentence, waiting: true, notifyAfter: 60))
                     self.stopProbes()
-                    self.callHelper(["operation": "resume"]) { [weak self] result in
-                        self?.tunnel = result
+                    self.callHelper(.resume) { [weak self] result in
+                        self?.helper = result
                         self?.schedule(2)
                     }
                     return
@@ -1128,7 +1176,7 @@ final class Controller {
         let checkingCredentials = renewal?.replacementStarted == false || renewalCredentialWarning
         let credentialWarning = checkingCredentials && finding?.link == .signIn && finding?.fix == .account
         let retainedTunnel = checkingCredentials && online != false && !sleeping
-            && tunnel["running"] as? Bool == true && tunnel["phase"] as? String == "connected"
+            && tunnelConfigured
             && kaistAnswered && !kaistSilent
         let connected = connection == .connected || retainedTunnel
         let recoveries = statistics.automaticRecoveries + statistics.recoveriesNeedingAttention
@@ -1139,7 +1187,7 @@ final class Controller {
             // belongs to the transport, and may recover before account access is repaired.
             if online == false { cause = .network }
             else if kaistSilent { cause = .kaist }
-            else if tunnel["running"] as? Bool != true || tunnel["phase"] as? String != "connected" { cause = .tunnel }
+            else if !tunnelConfigured { cause = .tunnel }
             else { cause = nil }
         }
         let assistedRenewal = renewal?.replacementStarted == true && renewal?.neededAction == true

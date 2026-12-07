@@ -31,7 +31,7 @@ struct RoutingTests {
             try child.run()
             pid = child.processIdentifier
         }
-        _ = helper.handle(["operation": "start", "cookie": "synthetic-cookie", "lifetime": 36000.0], peer: 501)
+        _ = helper.reply(.start(.synthetic("synthetic-cookie")))
         try #require(pid > 0)
         return (helper, pid)
     }
@@ -99,18 +99,18 @@ struct RoutingTests {
     @Test func attemptReconnectPointsTheServerRouteAtTheCurrentNetwork() throws {
         let kernel = SimulatedKernel()
         let (helper, pid) = try runningHelper(kernel)
-        defer { _ = helper.handle(["operation": "stop"], peer: 501) }
-        let connected = helper.handle(["operation": "network", "values": kaistSplitTunnel(pid: pid)], peer: 0)
-        try #require(connected["phase"] as? String == "connected")
+        defer { _ = helper.reply(.stop) }
+        let connected = helper.reply(.networkHook(kaistSplitTunnel(pid: pid)), peer: 0)
+        try #require(connected.status?.transport.name == "connected")
         // Wi-Fi changes networks. The old server route leaves with en0, and the covering route takes over.
         kernel.join(interface: "en1", router: "10.0.0.1")
         try #require(kernel.path(to: Self.server)?.interface == "utun7")
-        let reply = helper.handle(["operation": "network", "values": kaistSplitTunnel(pid: pid, reason: "attempt-reconnect")], peer: 0)
-        #expect(reply["error"] == nil)
+        let reply = helper.reply(.networkHook(kaistSplitTunnel(pid: pid, reason: "attempt-reconnect")), peer: 0)
+        #expect(reply.refusal == nil)
         #expect(kernel.path(to: Self.server) == SimulatedKernel.Path(interface: "en1", gateway: "10.0.0.1"))
-        let reconnected = helper.handle(["operation": "network", "values": kaistSplitTunnel(pid: pid, reason: "reconnect")], peer: 0)
-        #expect(reconnected["phase"] as? String == "connected")
-        _ = helper.handle(["operation": "network", "values": kaistSplitTunnel(pid: pid, reason: "disconnect")], peer: 0)
+        let reconnected = helper.reply(.networkHook(kaistSplitTunnel(pid: pid, reason: "reconnect")), peer: 0)
+        #expect(reconnected.status?.transport.name == "connected")
+        _ = helper.reply(.networkHook(kaistSplitTunnel(pid: pid, reason: "disconnect")), peer: 0)
         #expect(kernel.hostRoutes(to: Self.server).isEmpty)
         #expect(kernel.tunnelRoutes.isEmpty)
         #expect(kernel.journal.isEmpty)
@@ -120,29 +120,32 @@ struct RoutingTests {
         let kernel = SimulatedKernel()
         kernel.commandDelay = 0.07
         let (helper, pid) = try runningHelper(kernel)
-        defer { _ = helper.handle(["operation": "stop"], peer: 501) }
+        defer { _ = helper.reply(.stop) }
         let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("k" + UUID().uuidString.prefix(6))
         defer { try? FileManager.default.removeItem(at: folder) }
         let socket = folder.appendingPathComponent("s").path
         let server = LocalServer()
         // The real helper accepts hooks only from root. Here the test's own user stands in for root.
-        try server.start(path: socket, owner: getuid()) { body, peer in
-            helper.handle(body, peer: body["operation"] as? String == "network" ? 0 : peer)
+        try server.start(path: socket, owner: getuid()) { line, peer in
+            let hook = line.map(HelperWire.decodeRequest).flatMap { try? $0.get() }.map {
+                if case .networkHook = $0 { return true } else { return false }
+            } ?? false
+            return helper.serve(line, peer: hook ? 0 : peer)
         }
         let hookDone = DispatchSemaphore(value: 0)
-        var hookReply: [String: Any] = [:]
+        var hookReply = HelperReply.unanswered
         DispatchQueue.global().async {
-            hookReply = (try? request(socket, ["operation": "network", "values": kaistSplitTunnel(pid: pid)])) ?? ["error": "no reply"]
+            hookReply = (try? exchange(socket, HelperWire.encode(.networkHook(kaistSplitTunnel(pid: pid))), timeout: 30))
+                .map(HelperWire.decodeReply) ?? .unanswered
             hookDone.signal()
         }
         Thread.sleep(forTimeInterval: 0.3)
         let asked = Date()
-        let status = try request(socket, ["operation": "status"])
+        let status = HelperWire.decodeReply(try exchange(socket, HelperWire.encode(.status)))
         #expect(Date().timeIntervalSince(asked) < 1)
-        #expect(isHelperStatus(status))
+        #expect(status.status != nil)
         try #require(hookDone.wait(timeout: .now() + 30) == .success)
-        #expect(hookReply["error"] == nil)
-        #expect(hookReply["phase"] as? String == "connected")
+        #expect(hookReply.status?.transport.name == "connected")
         #expect(kernel.tunnelRoutes.count == 46)
     }
 }

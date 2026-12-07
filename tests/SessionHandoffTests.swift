@@ -39,8 +39,9 @@ final class HandoffFixture {
         }
     }
 
-    func start(_ helper: Helper) -> [String: Any] {
-        helper.handle(["operation": "start", "cookie": Self.cookie, "lifetime": 36000.0], peer: 501)
+    @discardableResult
+    func start(_ helper: Helper) -> HelperAnswer {
+        helper.reply(.start(.synthetic(Self.cookie)))
     }
 
     /// The SIGTERM path, without ending the test process.
@@ -73,8 +74,8 @@ struct SessionHandoffTests {
         let old = fixture.helper()
         let started = fixture.start(old)
         #expect(fixture.transportInput() == "DSID=" + HandoffFixture.cookie)
-        let reply = old.handle(["operation": "handover"], peer: 0)
-        #expect(reply["error"] == nil)
+        let reply = old.reply(.handOver, peer: 0)
+        #expect(reply.refusal == nil)
         let mode = try FileManager.default.attributesOfItem(atPath: fixture.path)[.posixPermissions] as? Int
         #expect(mode == 0o600)
         try fixture.shutDown(old)
@@ -82,19 +83,20 @@ struct SessionHandoffTests {
 
         try FileManager.default.removeItem(at: fixture.folder.appendingPathComponent("stdin"))
         let new = fixture.helper()
-        let adopted = new.handle(["operation": "status"], peer: 501)
+        let adopted = new.reply(.status)
         #expect(!FileManager.default.fileExists(atPath: fixture.path))
-        #expect(adopted["session_available"] as? Bool == true)
-        #expect(adopted["running"] as? Bool == false)
-        let expiry = try #require(started["expires_at"] as? Double)
-        let start = try #require(started["session_started_at"] as? Double)
-        #expect(abs((adopted["expires_at"] as? Double ?? 0) - expiry) < 0.001)
-        #expect(abs((adopted["session_started_at"] as? Double ?? 0) - start) < 0.001)
-        _ = new.handle(["operation": "resume"], peer: 501)
+        guard case .held(let adoptedTimes)? = adopted.status?.session, case .held(let times)? = started.status?.session else {
+            Issue.record("Expected the session to be held before and after the upgrade")
+            return
+        }
+        #expect(adopted.status?.transport == .stopped)
+        #expect(abs(adoptedTimes.expiresAt.timeIntervalSince(times.expiresAt)) < 0.001)
+        #expect(abs(adoptedTimes.startedAt.timeIntervalSince(times.startedAt)) < 0.001)
+        _ = new.reply(.resume)
         #expect(fixture.transportInput() == "DSID=" + HandoffFixture.cookie)
 
         // An explicit Disconnect still logs out, now the adopted session.
-        _ = new.handle(["operation": "stop"], peer: 501)
+        _ = new.reply(.stop)
         let deadline = Date().addingTimeInterval(3)
         while fixture.loggedOut.isEmpty && Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
         #expect(fixture.loggedOut == [HandoffFixture.cookie])
@@ -116,8 +118,8 @@ struct SessionHandoffTests {
         let helper = fixture.helper()
         _ = fixture.start(helper)
         #expect(!fixture.transportInput().isEmpty)
-        _ = helper.handle(["operation": "handover"], peer: 0)
-        _ = helper.handle(["operation": "stop"], peer: 501)
+        _ = helper.reply(.handOver, peer: 0)
+        _ = helper.reply(.stop)
         try fixture.shutDown(helper)
         #expect(fixture.loggedOut == [HandoffFixture.cookie])
         #expect(!FileManager.default.fileExists(atPath: fixture.path))
@@ -127,8 +129,8 @@ struct SessionHandoffTests {
         let fixture = HandoffFixture()
         let helper = fixture.helper()
         _ = fixture.start(helper)
-        defer { _ = helper.handle(["operation": "stop"], peer: 501) }
-        #expect(helper.handle(["operation": "handover"], peer: 501)["error"] != nil)
+        defer { _ = helper.reply(.stop) }
+        #expect(helper.reply(.handOver).refusal == .notPermitted)
         #expect(!FileManager.default.fileExists(atPath: fixture.path))
     }
 

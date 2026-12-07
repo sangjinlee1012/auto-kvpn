@@ -73,14 +73,14 @@ struct TransportLogTests {
             child.arguments = ["-c", "read line; echo \"Using $line\" >&2; echo 'ESP session established with server' >&2; exec /bin/sleep 10"]
             try child.run()
         }
-        _ = helper.handle(["operation": "start", "cookie": cookie, "lifetime": 36000.0], peer: 501)
+        _ = helper.reply(.start(.synthetic(cookie)))
         let deadline = Date().addingTimeInterval(3)
         var text = ""
         repeat {
             Thread.sleep(forTimeInterval: 0.02)
             text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
         } while !text.contains("ESP session established") && Date() < deadline
-        _ = helper.handle(["operation": "stop"], peer: 501)
+        _ = helper.reply(.stop)
         #expect(text.contains("openconnect: ESP session established with server"))
         #expect(text.contains("openconnect: Using DSID="))
         #expect(!text.contains(cookie))

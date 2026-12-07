@@ -3,9 +3,51 @@ import Foundation
 import Darwin
 
 final class Helper {
-    private struct PendingTransportStop {
+    /// One OpenConnect process and what the helper has seen of it.
+    private struct Transport {
+        enum Progress {
+            /// Started. The network hook has not configured the tunnel yet.
+            case starting
+            case connected
+            /// OpenConnect is reconnecting after an interruption.
+            case reconnecting
+        }
+
+        let process: Process
+        let id: TransportID
+        var progress = Progress.starting
+        /// Set when the helper itself rejected a network hook. OpenConnect then reports a failed script,
+        /// which must not be reported a second time as a hook that never ran.
+        var hookRejected = false
+    }
+
+    /// Why the transport is being stopped. Only `.logout` publishes the transport's end as Stop evidence and
+    /// logs out its session afterwards.
+    private enum StopPurpose {
+        /// An explicit Stop. The cookie, if any, is logged out once routes and DNS are removed.
+        case logout(cookie: String?)
+        /// Resume: close the transport so the next start rebuilds routes over the current network.
+        case rebuild
+        /// The installer replaces this helper. The next helper owns the session.
+        case handOver
+        /// The setup network hook failed. The session is kept for a retry.
+        case setupFailed
+    }
+
+    private struct StopRequest {
         let requestedAt = DispatchTime.now()
         var graceSignalSent = false
+        var purpose: StopPurpose
+    }
+
+    /// The helper's transport and logout, as one value. `status()` derives `TransportPhase` from it.
+    private enum TransportState {
+        case idle
+        case running(Transport)
+        case stopping(Transport, StopRequest)
+        /// The transport ended for a Stop. `pending` is the cookie still to log out, which waits for verified
+        /// route cleanup. Nil while the logout request runs.
+        case loggingOut(pending: String?)
     }
 
     private let lock = NSRecursiveLock()
@@ -15,35 +57,59 @@ final class Helper {
     private let stopGrace: TimeInterval
     private let logOut: (String, @escaping (LogoutResult) -> Void) -> Void
     private let handoff: SessionHandoff?
-    private var process: Process?
-    private var pendingTransportStop: PendingTransportStop?
-    private var stoppingTransport: Bool { pendingTransportStop != nil }
-    /// Only the transport closed for a Stop operation is published as logout evidence.
-    private var recordingLogoutTransportStop = false
+    private var transport = TransportState.idle
+    /// Only the transport closed for a Stop is published as logout evidence.
     private var logoutTransportStop: TransportStop?
     private var logoutResult: LogoutResult?
-    private var logoutCookie: String?
-    private var loggingOut = false
+    /// The session cookie. Cleared when OpenConnect reports it rejected or expired, and by Stop.
     private var cookie: String?
-    private var expires = Date.distantPast
-    private var sessionStarted = Date.distantPast
+    /// The session's times. They outlive a rejected cookie, so the app can tell an ended session from none.
+    private var session: SessionTimes?
     /// The installer asked to keep the session for the next helper. Shutdown then closes the transport
     /// without a logout. An explicit Stop or a new session ends this.
     private var keptForSuccessor = false
-    private var phase = "stopped"
-    private var message = "Disconnected."
     private var networkFailure: NetworkFailure?
     private var hookFailure: HookFailure?
     private var cleanupRetryPending = false
     private var cleanupPolicy = RecoveryPolicy()
-    // Set when the helper itself rejected a network hook. OpenConnect then reports a failed script,
-    // which must not be reported a second time as a hook that never ran.
-    private var hookRejected = false
     private var outputBuffer = Data()
-    private var started = Date.distantPast
     /// The latest status, for status requests that arrive while another request holds the lock.
-    private var published: [String: Any] = [:]
+    private var published: HelperStatus!
     private let publishing = NSLock()
+
+    /// The OpenConnect process while one is managed.
+    private var process: Process? {
+        switch transport {
+        case .running(let current), .stopping(let current, _): return current.process
+        case .idle, .loggingOut: return nil
+        }
+    }
+
+    private var stoppingTransport: Bool {
+        if case .stopping = transport { return true }
+        return false
+    }
+
+    /// A Stop's logout is pending or running, so neither a new session nor a hand-over may start.
+    private var loggingOutSession: Bool {
+        switch transport {
+        case .loggingOut: return true
+        case .stopping(_, let request): if case .logout = request.purpose { return true } else { return false }
+        case .idle, .running: return false
+        }
+    }
+
+    private func updateTransport(_ change: (inout Transport) -> Void) {
+        switch transport {
+        case .running(var current):
+            change(&current)
+            transport = .running(current)
+        case .stopping(var current, let request):
+            change(&current)
+            transport = .stopping(current, request)
+        case .idle, .loggingOut: break
+        }
+    }
 
     /// Tests substitute process launch, elapsed grace time, the log file and the hand-over file. None is
     /// controllable through IPC.
@@ -60,153 +126,157 @@ final class Helper {
         // A session the previous helper kept during an upgrade. The app resumes it without a new sign-in.
         if let kept = handoff?.take() {
             cookie = kept.cookie
-            sessionStarted = kept.startedAt
-            expires = kept.expires
-            message = "The VPN session was kept through the helper upgrade."
+            session = SessionTimes(startedAt: kept.startedAt, expiresAt: kept.expires)
             record("Session kept from the previous helper.")
         }
         if network.cleanupFailure != nil { cleanupAndFinish() }
         _ = status()
     }
 
-    func handle(_ body: [String: Any], peer: uid_t) -> [String: Any] {
+    /// One request line from the socket, answered with one reply line.
+    func serve(_ line: Data?, peer: uid_t) -> Data {
+        let answer: HelperAnswer
+        switch line.map(HelperWire.decodeRequest) ?? .failure(.invalidRequest) {
+        case .success(let request): answer = handle(request, peer: peer)
+        case .failure(let refusal): answer = .failure(refusal)
+        }
+        return (try? HelperWire.encode(answer)) ?? Data()
+    }
+
+    func handle(_ request: HelperRequest, peer: uid_t) -> HelperAnswer {
         // A status request never waits for a network hook or cleanup in progress. It gets the latest status.
-        if body.count == 1 && body["operation"] as? String == "status" {
+        if request == .status {
             guard lock.try() else {
                 publishing.lock()
                 defer { publishing.unlock() }
-                return published
+                return .success(published)
             }
         } else { lock.lock() }
         defer { lock.unlock() }
-        var managedHook = false
+        var managedHook: HookValues?
         do {
-            guard let operation = body["operation"] as? String else { throw KVPNError.message("Missing operation.") }
-            switch operation {
-            case "status":
-                guard body.count == 1 else { throw KVPNError.message("Unexpected request fields.") }
-            case "start":
-                guard Set(body.keys) == ["operation", "cookie", "lifetime"],
-                      let supplied = body["cookie"] as? String, validCookie(supplied),
-                      let lifetime = body["lifetime"] as? Double, lifetime.isFinite,
-                      (1...36_000).contains(lifetime) else { throw KVPNError.message("Invalid session.") }
-                guard process == nil, !loggingOut, logoutCookie == nil else { return status() }
+            switch request {
+            case .status: break
+            case .start(let grant):
+                guard case .idle = transport else { return .success(status()) }
                 keptForSuccessor = false
                 handoff?.discard()
-                cookie = supplied
-                sessionStarted = Date()
-                expires = sessionStarted.addingTimeInterval(lifetime)
+                cookie = grant.cookie
+                let started = Date()
+                session = SessionTimes(startedAt: started, expiresAt: started.addingTimeInterval(grant.lifetime))
                 try start()
-            case "resume":
-                guard body.count == 1 else { throw KVPNError.message("Unexpected request fields.") }
+            case .resume:
                 record("Rebuild requested.")
                 if let process, process.isRunning {
-                    stopTransport(process)
-                    message = "Closing the previous transport before rebuilding routes."
+                    stopTransport(.rebuild)
                 } else { try start() }
-            case "stop":
-                guard body.count == 1 else { throw KVPNError.message("Unexpected request fields.") }
+            case .stop:
                 record("Stop requested.")
                 // An explicit Stop ends the session, including one kept for the next helper.
                 keptForSuccessor = false
                 handoff?.discard()
-                if logoutCookie == nil && !loggingOut {
-                    if let process, process.isRunning {
-                        recordingLogoutTransportStop = true
-                        logoutTransportStop = nil
-                    } else if cookie != nil {
-                        logoutTransportStop = nil
-                    }
-                    logoutCookie = cookie
-                }
+                let ending = cookie
                 cookie = nil
-                expires = .distantPast
+                session = nil
                 networkFailure = nil
-                if let process, process.isRunning {
-                    stopTransport(process)
-                } else { cleanupAndFinish() }
-                message = "Disconnecting."
-            case "handover":
+                switch transport {
+                case .running:
+                    logoutTransportStop = nil
+                    stopTransport(.logout(cookie: ending))
+                case .stopping(let current, var stop):
+                    if case .logout = stop.purpose {} else {
+                        logoutTransportStop = nil
+                        stop.purpose = .logout(cookie: ending)
+                        transport = .stopping(current, stop)
+                    }
+                case .idle:
+                    if let ending {
+                        logoutTransportStop = nil
+                        transport = .loggingOut(pending: ending)
+                    }
+                    cleanupAndFinish()
+                case .loggingOut:
+                    cleanupAndFinish()
+                }
+            case .handOver:
                 // The installer is about to replace this helper. Keep the session for the next one instead of
                 // logging it out, and close the transport, which ends with this process.
-                guard peer == 0, body.count == 1, let handoff else { throw KVPNError.message("Only the installer can hand over the session.") }
+                guard peer == 0, let handoff else { throw HelperRefusal.notPermitted }
                 record("Hand-over requested.")
-                if let cookie, expires > Date(), logoutCookie == nil, !loggingOut {
-                    try handoff.save(HandedOverSession(cookie: cookie, startedAt: sessionStarted, expires: expires))
+                if let cookie, let session, session.expiresAt > Date(), !loggingOutSession {
+                    do { try handoff.save(HandedOverSession(cookie: cookie, startedAt: session.startedAt, expires: session.expiresAt)) }
+                    catch { throw HelperRefusal.operationFailed }
                     keptForSuccessor = true
                     record("Session kept for the next helper.")
                 }
-                if let process, process.isRunning {
-                    stopTransport(process)
-                    message = "Closing the tunnel for the helper upgrade."
+                if let process, process.isRunning { stopTransport(.handOver) }
+            case .networkHook(let values):
+                guard peer == 0, let process, values["VPNPID"] == String(process.processIdentifier) else {
+                    throw HelperRefusal.notPermitted
                 }
-            case "network":
-                guard peer == 0, let values = body["values"] as? [String: String],
-                      let process, values["VPNPID"] == String(process.processIdentifier) else {
-                    throw KVPNError.message("Network hooks require the managed root process.")
-                }
-                managedHook = true
+                managedHook = values
                 let reason = values["reason"] ?? ""
                 record("Network hook \(reason).")
                 switch reason {
                 case "pre-init": break
                 case "connect":
-                    guard !stoppingTransport else { return status() }
+                    guard !stoppingTransport else { return .success(status()) }
                     let configuration = try TunnelConfiguration(values)
-                    message = "Configuring the VPN interface, routes and DNS."
                     _ = status()
                     let began = ProcessInfo.processInfo.systemUptime
                     try network.apply(configuration)
                     record(String(format: "Configured %@ with %d %@-tunnel routes and DNS in %.2f s.", configuration.device,
                                   configuration.networks.count, configuration.full ? "full" : "split",
                                   ProcessInfo.processInfo.systemUptime - began))
-                    phase = "connected"
-                    message = "VPN interface and routes are configured."
+                    updateTransport { $0.progress = .connected }
                 case "reconnect":
-                    guard !stoppingTransport else { return status() }
+                    guard !stoppingTransport else { return .success(status()) }
                     // OpenConnect retains its tunnel across transport recovery.
                     guard network.applied != nil else { throw NetworkFailure.hookFailed }
-                    phase = "connected"
-                    message = "VPN transport recovered."
+                    updateTransport { $0.progress = .connected }
                 case "attempt-reconnect":
-                    guard !stoppingTransport else { return status() }
-                    phase = "recovering"
-                    message = "VPN transport interrupted."
+                    guard !stoppingTransport else { return .success(status()) }
+                    updateTransport { $0.progress = .reconnecting }
                     // OpenConnect asks again before each attempt, so a missing physical route is not fatal here.
                     do {
                         try network.repairServerRoute()
                         record("The VPN server route follows the current network.")
                     } catch {
-                        message = "VPN transport interrupted. Waiting for a network route to the VPN server."
                         record("The VPN server route could not be repaired: \(Self.name(of: error)).")
                     }
                 case "disconnect":
                     network.cleanup()
                     record(network.cleanupFailure.map { "Cleanup is pending: \($0.rawValue)." } ?? "Routes and DNS removed.")
-                default: throw KVPNError.message("Unsupported network hook.")
+                default: throw HelperRefusal.invalidRequest
                 }
-            default: throw KVPNError.message("Unsupported operation.")
             }
-            return status()
+            return .success(status())
         } catch {
-            if managedHook {
-                record("Network hook \(((body["values"] as? [String: String])?["reason"]) ?? "") failed: \(Self.name(of: error)). Closing the transport.")
-                hookRejected = true
+            if let values = managedHook {
+                record("Network hook \(values["reason"] ?? "") failed: \(Self.name(of: error)). Closing the transport.")
+                updateTransport { $0.hookRejected = true }
                 if case KVPNError.networkUnavailable = error { networkFailure = nil }
                 else { networkFailure = error as? NetworkFailure ?? .unclassified }
-                if let process, process.isRunning { stopTransport(process) }
+                if let process, process.isRunning { stopTransport(.setupFailed) }
+                return .failure(.operationFailed)
             }
-            if let failure = error as? NetworkFailure, !managedHook {
+            if let failure = error as? NetworkFailure {
                 networkFailure = failure
-                return status()
+                return .success(status())
             }
-            return ["error": error.localizedDescription]
+            return .failure(error as? HelperRefusal ?? .operationFailed)
         }
     }
 
     /// Append to the transport log without this helper's session cookies.
     private func record(_ line: String) {
-        log?.record(line, secrets: [cookie, logoutCookie].compactMap { $0 })
+        var secrets = [cookie].compactMap { $0 }
+        switch transport {
+        case .loggingOut(let pending?): secrets.append(pending)
+        case .stopping(_, let stop): if case .logout(let ending?) = stop.purpose { secrets.append(ending) }
+        default: break
+        }
+        log?.record(line, secrets: secrets)
     }
 
     /// A fixed name for a network outcome. Free text from other errors is not logged.
@@ -222,17 +292,22 @@ final class Helper {
         lock.lock()
         if keptForSuccessor {
             record("Shutting down. The session stays with the next helper.")
-            if let process, process.isRunning { stopTransport(process) } else { cleanupAndFinish() }
+            if let process, process.isRunning { stopTransport(.handOver) } else { cleanupAndFinish() }
             lock.unlock()
         } else {
             lock.unlock()
-            _ = handle(["operation": "stop"], peer: 0)
+            _ = handle(.stop, peer: 0)
         }
         DispatchQueue.global().async { [self] in
             let deadline = Date().addingTimeInterval(8)
             while Date() < deadline {
                 lock.lock()
-                let stopped = process == nil && !loggingOut
+                // A logout still waiting for cleanup cannot finish before exit. Only one in flight is awaited.
+                let stopped: Bool
+                switch transport {
+                case .idle, .loggingOut(pending: .some): stopped = true
+                case .running, .stopping, .loggingOut(pending: nil): stopped = false
+                }
                 lock.unlock()
                 if stopped { break }
                 usleep(100_000)
@@ -246,38 +321,59 @@ final class Helper {
     }
 
     /// Current status. Every call also becomes the status answered while the lock is busy.
-    private func status() -> [String: Any] {
-        var fields: [String: Any] = ["protocol": helperProtocolVersion, "version": applicationVersion, "runtime": installedRuntimeVersion,
-         "phase": phase, "message": message, "network_error": (network.cleanupFailure ?? networkFailure)?.localizedDescription ?? "",
-         "network_failure": (network.cleanupFailure ?? networkFailure)?.rawValue ?? "", "cleanup_pending": network.cleanupFailure != nil,
-         "running": process?.isRunning ?? false,
-         "session_available": cookie != nil && expires > Date(), "expires_at": expires.timeIntervalSince1970,
-         "session_started_at": cookie == nil ? 0.0 : sessionStarted.timeIntervalSince1970,
-         "interface": network.device ?? "", "address": network.address ?? "",
-         "dns": network.applied?.dns ?? [], "routes": network.applied.map { $0.full ? "full" : "split" } ?? "",
-         "started_at": started.timeIntervalSince1970]
-        fields.merge(logoutResult?.helperFields ?? ["logout": ""]) { _, current in current }
-        if let logoutTransportStop { fields["transport_stop"] = logoutTransportStop.helperFields }
-        if let hookFailure { fields["network_hook"] = hookFailure.helperFields }
+    private func status() -> HelperStatus {
+        let phase: TransportPhase
+        switch transport {
+        case .idle: phase = .stopped
+        case .running(let current):
+            switch current.progress {
+            case .starting: phase = .starting(current.id)
+            case .connected: phase = .connected(current.id)
+            case .reconnecting: phase = .reconnecting(current.id)
+            }
+        case .stopping(let current, _): phase = .stopping(current.id)
+        case .loggingOut: phase = .loggingOut
+        }
+        let sessionStatus: SessionStatus
+        if let session {
+            sessionStatus = cookie != nil && session.expiresAt > Date() ? .held(session) : .ended(session)
+        } else { sessionStatus = .none }
+        let condition: NetworkCondition
+        if let failure = network.cleanupFailure { condition = .cleanupPending(failure) }
+        else if let networkFailure { condition = .failed(networkFailure) }
+        else { condition = .clean }
+        let value = HelperStatus(
+            protocol: .helper,
+            build: HelperBuild(version: applicationVersion, openConnect: installedRuntimeVersion),
+            transport: phase,
+            tunnel: network.applied.map { TunnelNetwork(interface: $0.device, address: $0.address, dns: $0.dns, routes: $0.full ? .full : .split) },
+            session: sessionStatus,
+            network: condition,
+            lastStop: logoutTransportStop == nil && logoutResult == nil ? nil : StopEvidence(transport: logoutTransportStop, logout: logoutResult),
+            hook: hookFailure)
         publishing.lock()
-        published = fields
+        published = value
         publishing.unlock()
-        return fields
+        return value
     }
 
     /// Stop only the owned child. Repeated requests never extend its grace period or signal a later child.
-    private func stopTransport(_ child: Process) {
-        if stoppingTransport { return }
-        pendingTransportStop = PendingTransportStop()
-        phase = "stopping"
+    private func stopTransport(_ purpose: StopPurpose) {
+        guard case .running(let current) = transport else { return }
+        let child = current.process
+        transport = .stopping(current, StopRequest(purpose: purpose))
+        // A child that already exited is never signalled, because its process ID may have been reused. Its
+        // termination handler, still to run, ends the stop.
+        guard child.isRunning else { return }
         record("Closing OpenConnect.")
         kill(child.processIdentifier, SIGHUP)
         DispatchQueue.global().asyncAfter(deadline: .now() + stopGrace) { [weak self] in
             guard let self else { return }
             self.lock.lock()
             defer { self.lock.unlock() }
-            if self.process === child, child.isRunning {
-                self.pendingTransportStop?.graceSignalSent = kill(child.processIdentifier, SIGKILL) == 0
+            if case .stopping(let stopping, var stop) = self.transport, stopping.process === child, child.isRunning {
+                stop.graceSignalSent = kill(child.processIdentifier, SIGKILL) == 0
+                self.transport = .stopping(stopping, stop)
                 self.record("OpenConnect did not close within \(Int(self.stopGrace)) s and was force-stopped.")
             }
         }
@@ -286,22 +382,15 @@ final class Helper {
     /// Logout uses only the cookie this helper owned. It cannot replace an unrelated account session.
     /// Routes/DNS must be removed first: the stopped transport can no longer carry a logout lookup.
     private func finishLogout() {
-        guard network.cleanupFailure == nil else { return }
-        guard !loggingOut else { return }
-        guard let previous = logoutCookie else { phase = "stopped"; return }
-        logoutCookie = nil
-        loggingOut = true
-        phase = "stopping"
-        message = "Logging out of the previous KVPN session."
-        logOut(previous) { [weak self] result in
+        guard network.cleanupFailure == nil, case .loggingOut(let pending?) = transport else { return }
+        transport = .loggingOut(pending: nil)
+        logOut(pending) { [weak self] result in
             guard let self else { return }
             self.lock.lock()
             defer { self.lock.unlock() }
             self.logoutResult = result
             self.record("Logout: \(result.title).")
-            self.loggingOut = false
-            self.phase = "stopped"
-            self.message = result.outcome.title + "."
+            if case .loggingOut(pending: nil) = self.transport { self.transport = .idle }
         }
     }
 
@@ -315,8 +404,6 @@ final class Helper {
             finishLogout()
             return
         }
-        phase = "stopping"
-        message = failure.localizedDescription
         guard failure.retryable, !cleanupRetryPending else { return }
         cleanupRetryPending = true
         DispatchQueue.global().asyncAfter(deadline: .now() + cleanupPolicy.delayAfterFailure()) { [weak self] in
@@ -330,15 +417,14 @@ final class Helper {
     }
 
     private func start() throws {
-        guard process == nil, !loggingOut, logoutCookie == nil else { return }
-        guard let cookie, expires > Date() else { throw KVPNError.message("A new sign-in is required.") }
+        guard case .idle = transport else { return }
+        guard let cookie, let session, session.expiresAt > Date() else { throw HelperRefusal.sessionRequired }
         cleanupAndFinish()
         if let failure = network.cleanupFailure { throw failure }
         logoutResult = nil
         logoutTransportStop = nil
         networkFailure = nil
         hookFailure = nil
-        hookRejected = false
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
         child.arguments = ["-D", "ROOT=" + helperRoot, "-f", helperRoot + "/Transport.sb",
@@ -351,7 +437,7 @@ final class Helper {
         let output = Pipe()
         let reader = output.fileHandleForReading
         guard fcntl(reader.fileDescriptor, F_SETFL, O_NONBLOCK) != -1 else {
-            throw KVPNError.message("Could not prepare VPN transport diagnostics.")
+            throw HelperRefusal.operationFailed
         }
         child.standardInput = input
         child.standardOutput = output
@@ -364,27 +450,23 @@ final class Helper {
             reader.readabilityHandler = nil
             // The final logout line can arrive before exit but after the last readability callback.
             self.readOutput(reader, from: ended)
-            self.process = nil
-            if self.recordingLogoutTransportStop, let stop = self.pendingTransportStop {
+            var next = TransportState.idle
+            if case .stopping(_, let stop) = self.transport, case .logout(let ending) = stop.purpose {
                 let elapsed = DispatchTime.now().uptimeNanoseconds - stop.requestedAt.uptimeNanoseconds
                 self.logoutTransportStop = TransportStop(seconds: Double(elapsed) / 1_000_000_000,
                     graceSignalSent: stop.graceSignalSent, termination: ended.terminationReason == .uncaughtSignal ? .signal : .exit,
                     status: ended.terminationStatus, hookFailure: self.hookFailure)
+                if let ending { next = .loggingOut(pending: ending) }
             }
             self.record("OpenConnect ended: \(ended.terminationReason == .uncaughtSignal ? "signal" : "exit status") \(ended.terminationStatus).")
-            self.pendingTransportStop = nil
-            self.recordingLogoutTransportStop = false
-            self.message = ended.terminationStatus == 0 ? "VPN transport stopped." : "VPN transport exited. Recovery is pending."
+            self.transport = next
             self.cleanupAndFinish()
         }
         reader.readabilityHandler = { [weak self] handle in
             self?.readOutput(handle, from: child)
         }
         outputBuffer.removeAll(keepingCapacity: true)
-        process = child
-        started = Date()
-        phase = "connecting"
-        message = "Starting VPN transport."
+        transport = .running(Transport(process: child, id: TransportID(startedAt: Date())))
         do {
             try launchTransport(child)
             record("OpenConnect started.")
@@ -394,8 +476,8 @@ final class Helper {
         } catch {
             output.fileHandleForReading.readabilityHandler = nil
             if child.isRunning {
-                stopTransport(child)
-            } else { process = nil; phase = "stopped" }
+                stopTransport(.rebuild)
+            } else { transport = .idle }
             throw NetworkFailure.runtimeUnavailable
         }
     }
@@ -414,6 +496,13 @@ final class Helper {
         }
     }
 
+    private var hookRejected: Bool {
+        switch transport {
+        case .running(let current), .stopping(let current, _): return current.hookRejected
+        case .idle, .loggingOut: return false
+        }
+    }
+
     private func observe(_ data: Data, from source: Process) {
         outputBuffer.append(data)
         if outputBuffer.count > 8192 { outputBuffer = outputBuffer.suffix(8192) }
@@ -429,17 +518,18 @@ final class Helper {
                 cookie = nil
             }
             if !stoppingTransport, line.contains("reconnect") && (line.contains("attempt") || line.contains("failed") || line.contains("sleep")) {
-                phase = "recovering"
-                message = "VPN transport interrupted."
+                updateTransport { $0.progress = .reconnecting }
             }
             // OpenConnect keeps the tunnel open when its network script fails, so an established
             // encrypted link alone does not mean the address and routes exist.
-            if !stoppingTransport, line.contains("esp session established") && network.device != nil { phase = "connected" }
+            if !stoppingTransport, line.contains("esp session established") && network.device != nil {
+                updateTransport { $0.progress = .connected }
+            }
             // OpenConnect's network-script failures. Its CSD and HIP script messages have other prefixes.
             let scriptFailed = line.hasPrefix("failed to spawn script '")
                 || (line.hasPrefix("script '") && (line.contains("returned error") || line.contains("exited abnormally")))
             if scriptFailed && !hookRejected {
-                hookRejected = true
+                updateTransport { $0.hookRejected = true }
                 let disconnect = stoppingTransport || line.contains("for disconnect:") || network.applied != nil
                 let kind: HookFailure.Kind = line.hasPrefix("failed to spawn") ? .launch : (line.contains("exited abnormally") ? .signal : .exit)
                 let lastNumber = line.split(whereSeparator: { !$0.isNumber && $0 != "-" }).last.flatMap { Int32($0) }
@@ -447,7 +537,7 @@ final class Helper {
                                           status: kind == .launch ? HookFailure.launchError(in: line) : lastNumber)
                 // A disconnect-hook failure is evidence about teardown. Our own verified cleanup
                 // still runs after exit and decides whether renewal can continue.
-                if !disconnect { networkFailure = .hookFailed; stopTransport(source) }
+                if !disconnect { networkFailure = .hookFailed; stopTransport(.setupFailed) }
             }
         }
     }

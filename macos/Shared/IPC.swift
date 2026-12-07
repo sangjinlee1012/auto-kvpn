@@ -1,4 +1,5 @@
-// Bounded local requests shared by the menu app, command client and root helper.
+// Bounded local sockets and their framing, shared by the menu app, command client and root helper. Each
+// message is one line of JSON of at most 16 KiB. The helper's messages are typed in HelperProtocol.swift.
 import Foundation
 import Darwin
 
@@ -6,173 +7,6 @@ let helperRoot = "/Library/PrivilegedHelperTools/local.auto-kvpn"
 let helperSocket = "/var/run/auto-kvpn-helper/control.sock"
 let appSocket = NSHomeDirectory() + "/Library/Application Support/auto-kvpn/control.sock"
 let maximumMessage = 16_384
-/// Increment only when the helper request/status protocol becomes incompatible.
-let helperProtocolVersion = 1
-
-/// Fixed helper outcomes. A successful request is not proof that KAIST released the session slot.
-enum LogoutOutcome: String {
-    case succeeded
-    case failed
-    case forced
-    case unconfirmed
-    case timedOut
-    case rejected
-    case dnsFailed
-    case connectionFailed
-    case certificateRejected
-
-    var title: String {
-        switch self {
-        case .succeeded: return "Logout request accepted"
-        case .failed: return "Logout request failed"
-        case .forced: return "Tunnel had to be stopped forcibly"
-        case .unconfirmed: return "Logout result unavailable"
-        case .timedOut: return "Logout request timed out"
-        case .rejected: return "Logout response rejected"
-        case .dnsFailed: return "Logout server name could not be resolved"
-        case .connectionFailed: return "Logout connection failed"
-        case .certificateRejected: return "Logout TLS verification failed"
-        }
-    }
-}
-
-/// A fixed outcome and, when observed, an HTTP status or Foundation URL error code.
-struct LogoutResult: Equatable {
-    enum Code: Equatable, Codable {
-        case http(Int)
-        case url(Int)
-
-        var title: String {
-            switch self {
-            case .http(let code): return "HTTP \(code)"
-            case .url(let code): return "URL error \(code)"
-            }
-        }
-    }
-
-    let outcome: LogoutOutcome
-    let code: Code?
-
-    init(_ outcome: LogoutOutcome, code: Code? = nil) {
-        self.outcome = outcome
-        self.code = code
-    }
-
-    /// Older helpers return the same outcome without a code.
-    init?(helperStatus: [String: Any]) {
-        guard let outcome = (helperStatus["logout"] as? String).flatMap(LogoutOutcome.init(rawValue:)) else { return nil }
-        let http = helperStatus["logout_http_status"] as? Int
-        let url = helperStatus["logout_url_error"] as? Int
-        let code: Code?
-        switch (http, url) {
-        case (let http?, nil) where (100...599).contains(http): code = .http(http)
-        case (nil, let url?) where Int32(exactly: url) != nil: code = .url(url)
-        default: code = nil
-        }
-        self.init(outcome, code: code)
-    }
-
-    var helperFields: [String: Any] {
-        var fields: [String: Any] = ["logout": outcome.rawValue]
-        switch code {
-        case .http(let status): fields["logout_http_status"] = status
-        case .url(let error): fields["logout_url_error"] = error
-        case nil: break
-        }
-        return fields
-    }
-
-    var title: String {
-        guard let code else { return outcome.title }
-        return "\(outcome.title) (\(code.title))"
-    }
-}
-
-/// Sanitized network-script evidence. Stage describes what was happening, not a guessed cause.
-struct HookFailure: Equatable, Codable {
-    enum Stage: String, Codable { case setup, disconnect }
-    enum Kind: String, Codable { case launch, exit, signal }
-    let stage: Stage
-    let kind: Kind
-    /// errno for a recognized launch failure, otherwise the script's exit status or signal.
-    let status: Int32?
-
-    var title: String {
-        let detail = status.map { kind == .launch ? " (errno \($0))" : " (\($0))" } ?? ""
-        return "Network hook \(stage.rawValue): \(kind.rawValue) failure\(detail)"
-    }
-
-    /// OpenConnect prints strerror under LC_ALL=C. Retain only recognized OS codes, never raw text.
-    static func launchError(in line: String) -> Int32? {
-        let codes: [Int32] = [E2BIG, EACCES, EAGAIN, EBADF, EFAULT, EINTR, EINVAL, EIO, ELOOP,
-                              EMFILE, ENAMETOOLONG, ENFILE, ENOENT, ENOEXEC, ENOMEM, ENOTDIR, EPERM]
-        return codes.first { line.hasSuffix(": " + String(cString: strerror($0)).lowercased()) }
-    }
-
-    var helperFields: [String: Any] {
-        var fields: [String: Any] = ["stage": stage.rawValue, "kind": kind.rawValue]
-        if let status { fields["status"] = Int(status) }
-        return fields
-    }
-
-    init(stage: Stage, kind: Kind, status: Int32? = nil) {
-        self.stage = stage
-        self.kind = kind
-        self.status = status
-    }
-
-    init?(fields: [String: Any]) {
-        guard let stage = (fields["stage"] as? String).flatMap(Stage.init(rawValue:)),
-              let kind = (fields["kind"] as? String).flatMap(Kind.init(rawValue:)) else { return nil }
-        self.init(stage: stage, kind: kind, status: (fields["status"] as? Int).flatMap(Int32.init(exactly:)))
-    }
-}
-
-/// The helper's observed transport termination, independent of the subsequent HTTPS logout.
-struct TransportStop: Equatable, Codable {
-    enum Termination: String, Codable {
-        case exit
-        case signal
-    }
-
-    let seconds: TimeInterval
-    let graceSignalSent: Bool
-    let termination: Termination
-    let status: Int32
-    let hookFailure: HookFailure?
-
-    init(seconds: TimeInterval, graceSignalSent: Bool, termination: Termination, status: Int32, hookFailure: HookFailure? = nil) {
-        self.seconds = seconds
-        self.graceSignalSent = graceSignalSent
-        self.termination = termination
-        self.status = status
-        self.hookFailure = hookFailure
-    }
-
-    /// This diagnostic is optional on helper status, including responses from an older helper.
-    init?(helperStatus: [String: Any]) {
-        guard let stop = helperStatus["transport_stop"] as? [String: Any],
-              let seconds = stop["seconds"] as? Double, seconds.isFinite, seconds >= 0,
-              let graceSignalSent = stop["grace_signal_sent"] as? Bool,
-              let termination = (stop["termination"] as? String).flatMap(Termination.init(rawValue:)),
-              let status = (stop["status"] as? Int).flatMap(Int32.init(exactly:)) else { return nil }
-        self.init(seconds: seconds, graceSignalSent: graceSignalSent, termination: termination, status: status,
-                  hookFailure: (stop["hook_failure"] as? [String: Any]).flatMap(HookFailure.init(fields:)))
-    }
-
-    var helperFields: [String: Any] {
-        var fields: [String: Any] = ["seconds": seconds, "grace_signal_sent": graceSignalSent, "termination": termination.rawValue, "status": Int(status)]
-        if let hookFailure { fields["hook_failure"] = hookFailure.helperFields }
-        return fields
-    }
-}
-
-/// A missing or mismatched protocol is an incompatible installation, not a stopped tunnel.
-func isHelperStatus(_ value: [String: Any]) -> Bool {
-    value["error"] == nil && value["protocol"] as? Int == helperProtocolVersion &&
-        value["running"] is Bool && value["session_available"] is Bool &&
-        ["stopped", "stopping", "connecting", "connected", "recovering"].contains(value["phase"] as? String ?? "")
-}
 
 enum KVPNError: Error, LocalizedError {
     case message(String)
@@ -216,8 +50,9 @@ func configureSocket(_ fd: Int32) throws {
     }
 }
 
-func sendJSON(_ object: [String: Any], to fd: Int32) throws {
-    var data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+/// Write one message and its terminating newline.
+func sendLine(_ message: Data, to fd: Int32) throws {
+    var data = message
     data.append(10)
     guard data.count <= maximumMessage else { throw KVPNError.message("Request is too large.") }
     try data.withUnsafeBytes { bytes in
@@ -230,8 +65,8 @@ func sendJSON(_ object: [String: Any], to fd: Int32) throws {
     }
 }
 
-/// Wait at most `timeout` seconds for one newline-terminated JSON object.
-func receiveJSON(from fd: Int32, timeout: TimeInterval = 10) throws -> [String: Any] {
+/// Wait at most `timeout` seconds for one newline-terminated message, returned without its newline.
+func receiveLine(from fd: Int32, timeout: TimeInterval = 10) throws -> Data {
     let deadline = DispatchTime.now().uptimeNanoseconds + UInt64(timeout * 1e9)
     var data = Data()
     var buffer = [UInt8](repeating: 0, count: 1024)
@@ -245,18 +80,16 @@ func receiveJSON(from fd: Int32, timeout: TimeInterval = 10) throws -> [String: 
         guard count > 0 else { throw KVPNError.message("Local service did not respond.") }
         data.append(contentsOf: buffer.prefix(count))
         if let newline = data.firstIndex(of: 10) {
-            guard newline <= maximumMessage,
-                  let result = try JSONSerialization.jsonObject(with: data.prefix(upTo: newline)) as? [String: Any] else {
-                throw KVPNError.message("Invalid local service response.")
-            }
-            return result
+            guard newline <= maximumMessage else { break }
+            return data.prefix(upTo: newline)
         }
     }
     throw KVPNError.message("Request is too large.")
 }
 
-/// Send one request and wait at most `timeout` seconds for its reply.
-func request(_ path: String, _ body: [String: Any], timeout: TimeInterval = 10) throws -> [String: Any] {
+/// Send one message to the local service at `path` and wait at most `timeout` seconds for its reply. The
+/// helper's socket must belong to root and the app's to this user.
+func exchange(_ path: String, _ message: Data, timeout: TimeInterval = 10) throws -> Data {
     let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
     guard fd >= 0 else { throw KVPNError.message("Cannot create local socket.") }
     defer { Darwin.close(fd) }
@@ -271,8 +104,17 @@ func request(_ path: String, _ body: [String: Any], timeout: TimeInterval = 10) 
     guard getpeereid(fd, &peer, &group) == 0, peer == expected else {
         throw KVPNError.message("Local service has an unexpected owner.")
     }
-    try sendJSON(body, to: fd)
-    return try receiveJSON(from: fd, timeout: timeout)
+    try sendLine(message, to: fd)
+    return try receiveLine(from: fd, timeout: timeout)
+}
+
+/// One JSON object request to the app's command socket. The command protocol is still untyped.
+func request(_ path: String, _ body: [String: Any], timeout: TimeInterval = 10) throws -> [String: Any] {
+    let reply = try exchange(path, try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]), timeout: timeout)
+    guard let result = try JSONSerialization.jsonObject(with: reply) as? [String: Any] else {
+        throw KVPNError.message("Invalid local service response.")
+    }
+    return result
 }
 
 /// Serves a few clients at once, so a status request never waits behind a slow request such as a
@@ -285,7 +127,8 @@ final class LocalServer {
     private let workers = DispatchQueue(label: "local.auto-kvpn.requests", attributes: .concurrent)
     private let slots = DispatchSemaphore(value: LocalServer.concurrentClients)
 
-    func start(path: String, owner: uid_t, handler: @escaping ([String: Any], uid_t) -> [String: Any]) throws {
+    /// `handler` receives each request line, or nil when none could be read in time, and returns the reply line.
+    func start(path: String, owner: uid_t, handler: @escaping (Data?, uid_t) -> Data) throws {
         let directory = (path as NSString).deletingLastPathComponent
         try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
@@ -322,17 +165,12 @@ final class LocalServer {
         }
     }
 
-    private func serve(_ client: Int32, owner: uid_t, handler: ([String: Any], uid_t) -> [String: Any]) {
+    private func serve(_ client: Int32, owner: uid_t, handler: (Data?, uid_t) -> Data) {
         guard (try? configureSocket(client)) != nil else { return }
         var user: uid_t = 0
         var group: gid_t = 0
         guard getpeereid(client, &user, &group) == 0 && (user == owner || (geteuid() == 0 && user == 0)) else { return }
-        do {
-            let incoming = try receiveJSON(from: client)
-            try sendJSON(handler(incoming, user), to: client)
-        } catch {
-            try? sendJSON(["error": "Invalid or incomplete request."], to: client)
-        }
+        try? sendLine(handler(try? receiveLine(from: client), user), to: client)
     }
 }
 

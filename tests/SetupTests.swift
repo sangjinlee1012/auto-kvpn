@@ -7,7 +7,7 @@ struct SetupTests {
     @Test func keychainAuthorizationRefreshesAccountReadinessWhileOtherChecksArePending() throws {
         let fixture = ControllerFixture()
         var authorized = false
-        var helpers: [([String: Any]?) -> Void] = []
+        var helpers: [(HelperReply) -> Void] = []
         let checks = SetupChecks(account: { _ in authorized }, helper: { helpers.append($0) },
                                  codes: { $0(["ready": true]) }, notifications: { $0(.enabled) })
         let model = SetupModel(controller: fixture.controller, checks: checks, authorizePassword: { _ in
@@ -19,9 +19,9 @@ struct SetupTests {
         try model.allowKeychainAccess()
         #expect(model.account.state == .done)
         #expect(helpers.count == 1)
-        helpers.removeFirst()(fixture.helper)
+        helpers.removeFirst()(.status(fixture.helper))
         #expect(helpers.count == 1)
-        helpers.removeFirst()(fixture.helper)
+        helpers.removeFirst()(.status(fixture.helper))
         #expect(model.account.state == .done)
         #expect(model.readyToConnect)
         #expect(fixture.authentication.starts == 0)
@@ -34,7 +34,7 @@ struct SetupTests {
         fixture.advance(2)
         let before = fixture.operations
         var authorized = false
-        let checks = SetupChecks(account: { _ in authorized }, helper: { $0(fixture.helper) },
+        let checks = SetupChecks(account: { _ in authorized }, helper: { $0(.status(fixture.helper)) },
                                  codes: { $0(["ready": true]) }, notifications: { $0(.enabled) })
         let model = SetupModel(controller: fixture.controller, checks: checks, authorizePassword: { name in
             #expect(name == "synthetic")
@@ -50,7 +50,8 @@ struct SetupTests {
     }
 
     @Test func aFailedOrIncompatibleHelperCheckNeverLooksHealthy() {
-        for response: [String: Any]? in [nil, [:], ["error": "unavailable"], ["protocol": 999, "running": false]] {
+        for response: HelperReply in [.unanswered, .incompatible(found: nil), .refused(.operationFailed),
+                                      .incompatible(found: ProtocolVersion(major: 999, minor: 0))] {
             let controller = Controller(settings: AccountSettings(username: "example"), observesSystem: false)
             let checks = SetupChecks(account: { _ in true }, helper: { $0(response) },
                                      codes: { $0(["ready": true]) }, notifications: { $0(.off) })
@@ -67,7 +68,7 @@ struct SetupTests {
     @Test func deniedNotificationsDoNotBlockCompletedSetup() {
         let controller = Controller(settings: AccountSettings(username: "example"), observesSystem: false)
         let checks = SetupChecks(account: { _ in true },
-                                 helper: { $0(["protocol": 1, "phase": "stopped", "running": false, "session_available": false]) },
+                                 helper: { $0(.status(.stopped)) },
                                  codes: { $0(["ready": true]) }, notifications: { $0(.off) })
         let model = SetupModel(controller: controller, checks: checks)
         model.refresh()
@@ -86,7 +87,7 @@ struct SetupTests {
         var availability = AlertAvailability.enabled
         var submitted: [AlertAvailability] = []
         var complete: ((Bool) -> Void)?
-        let checks = SetupChecks(account: { _ in true }, helper: { $0(fixture.helper) }, codes: { $0([:]) },
+        let checks = SetupChecks(account: { _ in true }, helper: { $0(.status(fixture.helper)) }, codes: { $0([:]) },
                                  notifications: { $0(availability) })
         let model = SetupModel(controller: fixture.controller, checks: checks, sendTestAlert: { style, completion in
             submitted.append(style)
@@ -122,7 +123,7 @@ struct SetupTests {
     @Test func notificationTestChecksPermissionAgainAndUpdatesSetup() throws {
         var readings: [(AlertAvailability) -> Void] = []
         var sent = false
-        let checks = SetupChecks(helper: { $0(nil) }, codes: { $0([:]) }, notifications: { readings.append($0) })
+        let checks = SetupChecks(helper: { $0(.unanswered) }, codes: { $0([:]) }, notifications: { readings.append($0) })
         let model = SetupModel(controller: Controller(settings: AccountSettings(), observesSystem: false), checks: checks,
                                sendTestAlert: { _, _ in sent = true })
         model.refresh()
@@ -148,7 +149,7 @@ struct SetupTests {
     }
 
     @Test func repeatedChecksCoalesceWithoutMixingAsynchronousResults() {
-        var helpers: [([String: Any]?) -> Void] = []
+        var helpers: [(HelperReply) -> Void] = []
         var codes: [([String: Any]) -> Void] = []
         var notifications: [(AlertAvailability) -> Void] = []
         let checks = SetupChecks(account: { _ in true }, helper: { helpers.append($0) },
@@ -161,13 +162,13 @@ struct SetupTests {
         model.refresh()
         model.refresh()
         #expect(helpers.count == 1)
-        helpers[0](nil)
+        helpers[0](.unanswered)
         codes[0](["ready": false, "reason": "database", "message": "Messages database unavailable."])
         #expect(finished == 0)
         notifications[0](.off)
         #expect(helpers.count == 2)
         #expect(finished == 0)
-        helpers[1](["protocol": 1, "phase": "stopped", "running": false, "session_available": false])
+        helpers[1](.status(.stopped))
         codes[1](["ready": true])
         notifications[1](.enabled)
         #expect(finished == 1)
@@ -178,7 +179,7 @@ struct SetupTests {
         for reason in ["permission", "no-messages", "no-sender", "ambiguous", "database", "unexpected"] {
             let controller = Controller(settings: AccountSettings(username: "example"), observesSystem: false)
             let checks = SetupChecks(account: { _ in true },
-                helper: { $0(["protocol": 1, "phase": "stopped", "running": false, "session_available": false]) },
+                helper: { $0(.status(.stopped)) },
                 codes: { $0(["ready": false, "reason": reason, "message": "Explanation for this failure."]) },
                 notifications: { $0(.enabled) })
             let model = SetupModel(controller: controller, checks: checks)
@@ -194,7 +195,7 @@ struct SetupTests {
         let fixture = ControllerFixture()
         fixture.initial = AccountSettings()
         var savedUser = ""
-        let checks = SetupChecks(account: { $0 == savedUser }, helper: { $0(fixture.helper) },
+        let checks = SetupChecks(account: { $0 == savedUser }, helper: { $0(.status(fixture.helper)) },
             codes: { $0(["reason": "no-sender", "message": "No previous KVPN message."]) }, notifications: { $0(.notRequested) })
         let model = SetupModel(controller: fixture.controller, checks: checks, storePassword: { _, name in savedUser = name })
         model.refresh()

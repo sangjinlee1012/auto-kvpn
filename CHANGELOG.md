@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The app and the system helper speak helper protocol 2.0: typed JSON with a `"protocol": "2.0"` version, shared by the app, the helper and the tests. A 0.3 helper's protocol 1 is refused by name until the installer updates both. While the tunnel starts or reconnects, the panel shows the helper's phase instead of its free-text message.
 - Developers: the Swift sources sit in one folder per binary (`macos/Shared`, `macos/Helper`, `macos/App`, `macos/Client`), and the build, the tests and the type check take them by folder, so a new file edits no source list. The Settings and Activity views are now part of the tested package.
 - When several KVPN codes arrive during one sign-in, the newest is used. Earlier versions refused them as ambiguous and asked for the code by hand, although a text from an earlier, cancelled request can arrive late. Activity entries saved with the old "KVPN sender ambiguous" reason still load.
 

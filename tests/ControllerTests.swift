@@ -23,9 +23,12 @@ final class ControllerFixture {
     var now = Date(timeIntervalSince1970: 10_000)
     var saved = AccountSettings()
     var operations: [String] = []
-    var helperBackend: (([String: Any]) -> [String: Any])?
+    var helperBackend: ((HelperRequest) -> HelperReply)?
     var scheduleRetry: ((TimeInterval, @escaping () -> Void) -> Timer)?
-    var helper: [String: Any] = ["protocol": 1, "running": false, "session_available": false, "phase": "stopped"]
+    /// The fake helper's status, which tests change to model the real helper's states.
+    var helper = HelperStatus.stopped
+    /// Set to model a helper of another protocol version.
+    var incompatibleHelper: ProtocolVersion?
     var delayedLogout = false
     var passwordError: Error?
     var passwordReads = 0
@@ -40,7 +43,7 @@ final class ControllerFixture {
     /// Answers of the KAIST probe, consumed in order. An empty list answers nil.
     var kaistAnswers: [Double?] = [10]
     var deferredHelpers = false
-    var helperReplies: [(String, [String: Any], ([String: Any]) -> Void)] = []
+    var helperReplies: [(String, HelperReply, (HelperReply) -> Void)] = []
     var deferredPaths = false
     var pathReplies: [(PathReport) -> Void] = []
     var deferredProbes = false
@@ -60,23 +63,23 @@ final class ControllerFixture {
             return "synthetic"
         },
         now: { self.now }, observesSystem: false, scheduleRetry: scheduleRetry,
-        helperRequest: { body, completion in
-            let operation = body["operation"] as! String
+        helperRequest: { request, completion in
+            let operation = request.operationName
             self.operations.append(operation)
-            if let backend = self.helperBackend { completion(backend(body)); return }
-            if operation == "stop" {
-                self.helper = ["protocol": 1, "running": self.delayedLogout, "session_available": false,
-                               "phase": self.delayedLogout ? "stopping" : "stopped"]
+            if let backend = self.helperBackend { completion(backend(request)); return }
+            switch request {
+            case .stop:
+                self.helper = .stopped
+                if self.delayedLogout { self.helper.transport = .stopping(TransportID(startedAt: self.now)) }
+            case .resume:
+                self.helper.transport = .starting(self.helper.transport.id ?? TransportID(startedAt: self.now))
+            case .start(let grant):
+                self.helper = .connected(startedAt: self.now, expiresAt: self.now.addingTimeInterval(grant.lifetime))
+            default: break
             }
-            if operation == "resume" { self.helper["running"] = true; self.helper["phase"] = "connecting" }
-            if operation == "start" {
-                let lifetime = body["lifetime"] as! Double
-                self.helper = ["protocol": 1, "running": true, "session_available": true, "phase": "connected", "dns": ["192.0.2.53"], "interface": "utun7", "started_at": self.now.timeIntervalSince1970,
-                               "session_started_at": self.now.timeIntervalSince1970,
-                               "expires_at": self.now.addingTimeInterval(lifetime).timeIntervalSince1970]
-            }
-            if self.deferredHelpers { self.helperReplies.append((operation, self.helper, completion)) }
-            else { completion(self.helper) }
+            let reply = self.incompatibleHelper.map { HelperReply.incompatible(found: $0) } ?? .status(self.helper)
+            if self.deferredHelpers { self.helperReplies.append((operation, reply, completion)) }
+            else { completion(reply) }
         },
         checkPath: { completion in
             self.pathChecks += 1
@@ -111,19 +114,16 @@ final class ControllerFixture {
     /// A tunnel adopted from an earlier run of the app, such as after an upgrade. It expires at 46 000 s.
     func adoptConnectedSession() {
         initial.desired = true
-        helper = ["protocol": 1, "running": true, "phase": "connected", "session_available": true,
-                  "dns": ["192.0.2.53"], "interface": "utun7", "started_at": 10_000.0,
-                  "session_started_at": 10_000.0, "expires_at": 46_000.0]
+        helper = .connected(startedAt: Date(timeIntervalSince1970: 10_000), expiresAt: Date(timeIntervalSince1970: 46_000))
         controller.refresh()
     }
 
     /// KAIST ends the session at its reported expiry and OpenConnect closes on its own. The helper keeps
     /// reporting the expiry of the session that ended.
     func endSessionAtExpiry() {
-        now = Date(timeIntervalSince1970: helper["expires_at"] as! Double)
-        helper["running"] = false
-        helper["phase"] = "stopped"
-        helper["session_available"] = false
+        now = helper.session.times!.expiresAt
+        helper.transport = .stopped
+        helper.endSession()
         controller.refresh()
     }
 }
@@ -140,8 +140,7 @@ struct ControllerTests {
     @Test func retryAfterLoggedOutCleanupFailureDoesNotResumeAMissingSession() {
         let fixture = ControllerFixture()
         fixture.initial.desired = true
-        fixture.helper = ["protocol": 1, "running": false, "session_available": false, "phase": "stopped",
-                          "network_error": "Route cleanup failed."]
+        fixture.helper.network = .failed(.unclassified)
         fixture.controller.refresh()
         fixture.controller.retryNow()
         fixture.advance(2)
@@ -164,18 +163,17 @@ struct ControllerTests {
         #expect(fixture.controller.renewalContext == nil)
         #expect(fixture.authentication.starts == 1)
 
-        fixture.helper["running"] = false
         let transport = TransportStop(seconds: 8.25, graceSignalSent: true, termination: .signal, status: 9)
-        fixture.helper["transport_stop"] = transport.helperFields
+        fixture.helper.transport = .loggingOut
+        fixture.helper.lastStop = StopEvidence(transport: transport, logout: nil)
         fixture.controller.refresh()
         #expect(fixture.authentication.starts == 1)
         #expect(fixture.activityChanges.contains {
             if case .renewalEvidence(_, let evidence) = $0 { return evidence.transportStop == transport }
             return false
         })
-        fixture.helper["phase"] = "stopped"
-        fixture.helper["logout"] = "succeeded"
-        fixture.helper["logout_http_status"] = 302
+        fixture.helper.transport = .stopped
+        fixture.helper.lastStop = StopEvidence(transport: transport, logout: LogoutResult(.succeeded, code: .http(302)))
         fixture.advance(2)
         #expect(fixture.authentication.starts == 2)
         fixture.now.addTimeInterval(2)
@@ -350,8 +348,7 @@ struct ControllerTests {
         fixture.now.addTimeInterval(10)
         fixture.controller.measure()
         #expect(fixture.operations.filter { $0 == "resume" }.count == 1)
-        fixture.helper["phase"] = "connected"
-        fixture.helper["started_at"] = fixture.now.timeIntervalSince1970
+        fixture.helper.transport = .connected(TransportID(startedAt: fixture.now))
         fixture.advance(2)
         #expect(fixture.controller.connection == .actionRequired)
         #expect(fixture.controller.statistics.automaticRecoveries == 1)
@@ -385,8 +382,7 @@ struct ControllerTests {
             fixture.controller.measure()
             #expect(fixture.operations.filter { $0 == "resume" }.count == 1)
         } else { fixture.controller.networkChanged(true) }
-        fixture.helper["phase"] = "connected"
-        fixture.helper["started_at"] = fixture.now.timeIntervalSince1970
+        fixture.helper.transport = .connected(TransportID(startedAt: fixture.now))
         fixture.advance(2)
         #expect(fixture.controller.connection == .actionRequired)
         #expect(fixture.controller.statistics.kaist.last?.milliseconds == 14)
@@ -414,7 +410,7 @@ struct ControllerTests {
         #expect(entry.outcome == .waiting)
         fixture.kaistAnswers = [12]
         fixture.controller.networkChanged(true)
-        fixture.helper["phase"] = "connected"
+        fixture.helper.transport = .connected(fixture.helper.transport.id!)
         fixture.advance(2)
         #expect(fixture.activityChanges.count == 2)
         guard case .finish(let id, let outcome, let duration, let completedAt) = try #require(fixture.activityChanges.last) else {
@@ -486,7 +482,7 @@ struct ControllerTests {
         fixture.controller.compareRoutes {}
         fixture.controller.measure()
         fixture.controller.measure()
-        fixture.helper["phase"] = "connected"
+        fixture.helper.transport = .connected(fixture.helper.transport.id!)
         fixture.advance(2)
         #expect(fixture.controller.connection == .connected)
         fixture.comparisonReplies.removeFirst()(30, 10)
@@ -507,13 +503,12 @@ struct ControllerTests {
         #expect(fixture.controller.renewsAt == expiry)
         #expect(fixture.controller.connection == .connected)
         fixture.advance(expiry.timeIntervalSince(fixture.now) - 1)
-        fixture.helper["session_available"] = false
+        fixture.helper.endSession()
         fixture.advance(31)
         #expect(fixture.controller.connection == .connected)
         #expect(fixture.authentication.starts == 1)
         let ended = fixture.now
-        fixture.helper["running"] = false
-        fixture.helper["phase"] = "stopped"
+        fixture.helper.transport = .stopped
         fixture.controller.refresh()
         #expect(fixture.authentication.starts == 2)
         #expect(!fixture.operations.contains("stop"))
@@ -812,7 +807,7 @@ struct ControllerTests {
 
     @Test func existingSessionIsResumedBeforeRequestingAnotherCode() {
         let fixture = ControllerFixture()
-        fixture.helper["session_available"] = true
+        fixture.helper.session = .held(SessionTimes(startedAt: fixture.now, expiresAt: fixture.now.addingTimeInterval(36_000)))
         fixture.controller.connect()
         #expect(fixture.operations.contains("resume"))
         #expect(fixture.authentication.starts == 0)
@@ -820,7 +815,8 @@ struct ControllerTests {
 
     @Test func wakingAfterExpiryWaitsForTheTransportToCloseThenSignsInWithoutALogout() {
         let fixture = ControllerFixture()
-        fixture.helper = ["protocol": 1, "running": true, "session_available": false, "phase": "connected", "expires_at": 9999.0]
+        fixture.helper.transport = .connected(TransportID(startedAt: Date(timeIntervalSince1970: 0)))
+        fixture.helper.session = .ended(SessionTimes(startedAt: Date(timeIntervalSince1970: 0), expiresAt: Date(timeIntervalSince1970: 9999)))
         fixture.initial.desired = true
         fixture.controller.setSleeping(true)
         fixture.controller.networkChanged(true)
@@ -829,8 +825,7 @@ struct ControllerTests {
         #expect(!fixture.operations.contains("stop"))
         #expect(!fixture.operations.contains("resume"))
         #expect(fixture.authentication.starts == 0)
-        fixture.helper["running"] = false
-        fixture.helper["phase"] = "stopped"
+        fixture.helper.transport = .stopped
         fixture.advance(2)
         #expect(fixture.authentication.starts == 1)
         #expect(!fixture.operations.contains("stop"))
@@ -844,7 +839,7 @@ struct ControllerTests {
         fixture.controller.connect()
         fixture.deliverSession()
         fixture.advance(2)
-        fixture.helper["session_available"] = false
+        fixture.helper.endSession()
         fixture.advance(36_010)
         fixture.controller.measure()
         fixture.controller.measure()
@@ -857,8 +852,8 @@ struct ControllerTests {
         fixture.adoptConnectedSession()
         fixture.controller.renewSession(try #require(fixture.controller.renewalContext))
         #expect(fixture.operations.contains("stop"))
-        fixture.helper["logout"] = "succeeded"
-        fixture.helper["network_error"] = "Route cleanup failed."
+        fixture.helper.lastStop = StopEvidence(transport: nil, logout: LogoutResult(.succeeded))
+        fixture.helper.network = .failed(.unclassified)
         fixture.advance(2)
         #expect(fixture.controller.connection == .actionRequired)
         #expect(fixture.authentication.starts == 0)
@@ -983,10 +978,10 @@ struct ControllerTests {
         fixture.advance(2)
         #expect(fixture.controller.connection == .connected)
         var unanswered = 0
-        fixture.helperBackend = { body in
-            guard body["operation"] as? String == "status", unanswered > 0 else { return fixture.helper }
+        fixture.helperBackend = { request in
+            guard request == .status, unanswered > 0 else { return .status(fixture.helper) }
             unanswered -= 1
-            return ["error": "The Auto KVPN system helper did not answer.", "unanswered": true]
+            return .unanswered
         }
         unanswered = 2
         fixture.advance(10)
@@ -1021,7 +1016,7 @@ struct ControllerTests {
 
     @Test func changingAccountsDiscardsAStoppedPreviousSession() throws {
         let fixture = ControllerFixture()
-        fixture.helper["session_available"] = true
+        fixture.helper.session = .held(SessionTimes(startedAt: fixture.now, expiresAt: fixture.now.addingTimeInterval(36_000)))
         fixture.initial.desired = true
         try fixture.controller.updateAccount(username: "new-account", realm: "KAIST Members")
         #expect(fixture.operations.first == "stop")
@@ -1068,24 +1063,24 @@ struct ControllerTests {
         fixture.deferredHelpers = true
         fixture.controller.disconnect()
         let reply = fixture.helperReplies.last!
-        reply.2(["error": "Helper unavailable."])
+        reply.2(.refused(.operationFailed))
         #expect(!fixture.controller.disconnectConfirmed)
         fixture.deferredHelpers = false
-        fixture.helper["network_error"] = "Some routes remain."
+        fixture.helper.network = .failed(.unclassified)
         fixture.controller.refresh()
         #expect(!fixture.controller.disconnectConfirmed)
     }
 
     @Test func incompatibleHelperDoesNotTriggerSignIn() {
         let fixture = ControllerFixture()
-        fixture.helper["protocol"] = 999
+        fixture.incompatibleHelper = ProtocolVersion(major: 999, minor: 0)
         fixture.controller.connect()
         #expect(fixture.controller.connection == .actionRequired)
         #expect(fixture.controller.finding?.fix == .reinstall)
         #expect(fixture.authentication.starts == 0)
         fixture.deferredHelpers = true
         fixture.controller.disconnect()
-        fixture.helperReplies.last?.2(["protocol": 999, "phase": "stopped", "running": false, "session_available": false])
+        fixture.helperReplies.last?.2(.incompatible(found: ProtocolVersion(major: 999, minor: 0)))
         #expect(!fixture.controller.disconnectConfirmed)
         #expect(fixture.controller.finding?.fix == .reinstall)
     }
@@ -1104,17 +1099,19 @@ struct ControllerTests {
         #expect(fixture.authentication.starts == 1)
     }
 
-    @Test func helperRejectsCommandsAndUnprivilegedNetworkHooksWithoutEffects() {
+    @Test func helperRejectsCommandsAndUnprivilegedNetworkHooksWithoutEffects() throws {
         let system = SimulatedKernel()
         let helper = Helper(network: NetworkConfiguration(system: system), logOut: { _, complete in
             complete(LogoutResult(.succeeded))
         })
-        for body: [String: Any] in [["operation": "shell", "command": "example"],
-                                   ["operation": "start", "cookie": "synthetic-cookie", "lifetime": 36000.0, "script": "example"],
-                                   ["operation": "network", "values": ["reason": "connect", "VPNPID": "1"]]] {
-            #expect(helper.handle(body, peer: 501)["error"] != nil)
+        let requests: [(String, HelperRefusal)] = [
+            (#"{"operation": "shell", "command": "example"}"#, .unsupportedOperation),
+            (#"{"operation": "start", "cookie": "synthetic-cookie", "lifetime": 36000.0, "script": "example"}"#, .invalidRequest),
+            (#"{"operation": "network", "values": {"reason": "connect", "VPNPID": "1"}}"#, .notPermitted)]
+        for (line, refusal) in requests {
+            #expect(HelperWire.decodeReply(helper.serve(Data(line.utf8), peer: 501)) == .refused(refusal))
         }
         #expect(system.commands.isEmpty)
-        #expect(helper.handle(["operation": "status"], peer: 501)["network_error"] as? String == "")
+        #expect(try helper.handle(.status, peer: 501).get().network == .clean)
     }
 }

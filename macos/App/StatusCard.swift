@@ -10,7 +10,7 @@ struct StatusSnapshot {
     var address: String?
     var renewsAt: Date?
     var renewalContext: RenewalContext?
-    var routes: String?
+    var routes: RouteScope?
     var network: String?
     var traffic: (received: UInt64, sent: UInt64)?
     var statistics = Statistics()
@@ -66,14 +66,14 @@ extension StatusSnapshot {
         connection = controller.connection
         message = controller.message
         links = controller.links
-        let tunnel = controller.tunnel
-        address = (tunnel["address"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let tunnel = controller.helperStatus?.tunnel
+        address = tunnel.flatMap { $0.address.isEmpty ? nil : $0.address }
         renewsAt = controller.renewsAt
         renewalContext = controller.renewalContext
-        routes = tunnel["routes"] as? String
+        routes = tunnel?.routes
         network = controller.path?.network?.service
         statistics = controller.statistics
-        if controller.connection == .connected, let interface = tunnel["interface"] as? String {
+        if controller.connection == .connected, let interface = tunnel?.interface {
             traffic = Statistics.traffic(interface: interface)
         }
         finding = controller.finding
@@ -155,8 +155,8 @@ struct StatusCard: View {
                     if let expiry = snapshot.renewsAt {
                         renewalRow(expiry)
                     }
-                    Text(snapshot.routes == "full" ? "All IPv4 traffic through KVPN"
-                         : snapshot.routes == "split" ? "KAIST traffic only" : "Routing information unavailable")
+                    Text(snapshot.routes == .full ? "All IPv4 traffic through KVPN"
+                         : snapshot.routes == .split ? "KAIST traffic only" : "Routing information unavailable")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
                     Text(snapshot.installationComplete && snapshot.connection == .off ? "Choose Connect when you’re ready." : snapshot.message)
