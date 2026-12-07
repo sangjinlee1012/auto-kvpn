@@ -99,7 +99,7 @@ Start from a clean installation. Setup opens with its readiness list, and **Save
 
 ### SMS codes
 
-Sign in with Full Disk Access (automatic codes), without it (typed codes), and with **Automatic SMS** off, which asks for the code at once and shows three Setup items Off by choice. Leave a requested text undelivered to this Mac until the deadline, for example with Text Message Forwarding off, and confirm that **KAIST texts** turns red and turns ready again after the next text arrives. Cancel and stop during every sign-in stage, and confirm that a late reply cannot restart a stopped connection. Record, from Activity, when each code arrived and when it was accepted or rejected, to measure how long a code stays valid.
+Sign in with Full Disk Access (automatic codes), without it (typed codes), and with **Automatic SMS** off, which asks for the code at once and shows three Setup items Off by choice. Leave a requested text undelivered to this Mac until the deadline, for example with Text Message Forwarding off, and confirm that **KAIST texts** turns red with both causes named and turns ready again after the next text arrives. Cancel and stop during every sign-in stage, and confirm that a late reply cannot restart a stopped connection. Record, from Activity, when each code arrived and when it was accepted or rejected, to measure how long a code stays valid. Record **KAIST's Reply to the Code Request** of a sign-in whose text came and of one whose text reached neither this Mac nor the iPhone, to learn what KAIST answers in each case.
 
 ### Routes and DNS
 

@@ -129,20 +129,19 @@ What the app needs from the Mac and the iPhone is one value, `Readiness` in [`Re
 
 ## Sign-in
 
-The sign-in worker follows KAIST's web sign-in in [`kvpn_gateway.py`](../kvpn_gateway.py) and reports each step to the app. Before it asks KAIST to send the SMS, it announces the request, because the text may be delivered even if the reply is lost. From that moment every failure pauses automatic sign-in instead of retrying, so that one problem cannot send many texts, and no control may start another sign-in.
+The sign-in worker follows KAIST's web sign-in in [`kvpn_gateway.py`](../kvpn_gateway.py) and reports each step to the app. Before it asks KAIST to send the SMS, it announces the request, because the text may be delivered even if the reply is lost. From that moment every failure pauses automatic sign-in instead of retrying, so that one problem cannot send many texts, and no control may start another sign-in. It then sends KAIST's redacted reply (`CodeRequestReply`) in `code-requested`, which the app saves with the sign-in's Activity row. A reply that refuses unambiguously ends the sign-in with the error kind `code-refused`.
 
 The code comes from Messages when the app has Full Disk Access: [`kvpn_sms.py`](../kvpn_sms.py) reads the Messages database read-only every two seconds and takes the newest code from the KVPN sender that arrived after the request. Without access, when the sender is not known, or with **Automatic SMS** off, the app asks the person to type it. A typed code is accepted during the whole wait, also while Messages is read: the worker takes whichever code comes first and announces a code it read with `code-read`, so the app sends no typed code after it. When no text has reached the Mac 20 s after the request (`SignIn.textExpected`), the machine marks the wait late on its one timer, and the panel asks for the code from the iPhone. Automatic reading and typing share one deadline, the end of the whole attempt, five minutes after it started.
 
 When KAIST reports another active session, the worker stops inside its verified exchange and asks for consent. **Replace Other Session** sends an explicit confirmation through the worker's input and the same sign-in continues without a second SMS. Consent is never given at worker start, saved, or inferred.
 
-The worker reports only codes: an error kind and reason, an HTTP status, a Python exception type, or why Messages could not be read (`permission`, `no-messages`, `no-sender`, `database`). The app turns them into a [`Problem`](#problems).
+Apart from that reply, the worker reports only codes: an error kind and reason, an HTTP status, a Python exception type, or why Messages could not be read (`permission`, `no-messages`, `no-sender`, `database`). The app turns them into a [`Problem`](#problems).
 
 ## Recovery and renewal
 
 - **Path check.** Before a sign-in or resume, [`PathCheck.swift`](../macos/App/PathCheck.swift) checks the links Network › Internet › KVPN server in order, bound to the physical interface, and reports the first broken one. No SMS is requested before the server answers. Apple's captive check is supporting evidence only and cannot block a reachable server.
 - **Resume first.** After wake or a network change, the helper's held session is resumed before any new sign-in is considered, so a move costs no SMS while KAIST accepts the session.
-- **KAIST probe.** While connected, the app asks KAIST's DNS through the tunnel once a minute. One unanswered check is repeated after ten seconds, and only the second in a row rebuilds the transport, because one UDP reply can be lost.
-- **Retries.** Automatic retries wait 2, 5, 10, 20, then 30 seconds ([`macos/Shared/Recovery.swift`](../macos/Shared/Recovery.swift)). A network change and a verified connection reset the delay.
+- **Retries and the KAIST probe** follow the [failure and recovery model](recovery.md#retries-and-the-kaist-check), with the delays in [`Recovery.swift`](../macos/Shared/Recovery.swift).
 - **Renewal at expiry.** A working session is never ended early. Past the session's expiry, the app waits until KAIST ends the session and the transport closes, then signs in again without a logout, because the session is already gone. The helper refuses to restart an expired session, so a tunnel that stops answering after expiry also leads to a sign-in.
 - **Requested renewal.** **Renew Session…** acts only on the session the person saw. It reads the password first and keeps the tunnel if that fails, then stops the transport, removes routes and DNS, logs out and signs in.
 - **Counting.** A renewal or recovery counts once its new tunnel answers KAIST, with whether it needed the person, the same in History, Activity and `status --json`.
@@ -220,7 +219,7 @@ This is a single-user trust model. Any program running as the installing user ca
 | Location | Owner | Holds |
 | --- | --- | --- |
 | `~/Library/Application Support/auto-kvpn/preferences.json` | App | Account name, realm, the saved Connect choice, the **Automatic SMS** setting and its format version, 2.1. Formats 1 and 2.0 are read. Another major version is refused by name, and unknown or damaged files are kept and reported, never overwritten. |
-| `~/Library/Application Support/auto-kvpn/activity.sqlite3` | App | Saved Activity: problems and renewals with their stages and outcomes, for 30 days or 1,000 entries, unresolved entries kept first. One writer on a background queue. A storage error leaves the connection working. |
+| `~/Library/Application Support/auto-kvpn/activity.sqlite3` | App | Saved Activity: problems and renewals with their stages, outcomes and KAIST's redacted reply to the code request, for 30 days or 1,000 entries, unresolved entries kept first. One writer on a background queue. A storage error leaves the connection working. |
 | `~/Library/Preferences/local.auto-kvpn.app.plist` | App | Icon style and the panel's refresh interval |
 | Login Keychain | App | The KAIST password |
 | `/var/run/auto-kvpn-helper/routes.json` | Helper | The route journal. Under `/var/run`, so a restart of the Mac clears it with the routes. |

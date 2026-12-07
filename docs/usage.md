@@ -11,7 +11,7 @@ The first time Auto KVPN runs, and after each installation, it opens **Settings 
 | **System helper** | The helper is installed, answers, and is the app's version. |
 | **KAIST password** | Your account is saved and the password reads from Keychain without a prompt. |
 | **Messages access** | Auto KVPN has Full Disk Access. |
-| **KAIST texts** | KVPN texts reach this Mac: "Last KVPN text received 9 h ago" is normal between renewals. Red when a requested text missed the sign-in's deadline, until a later one arrives, or when Messages here has no texts. |
+| **KAIST texts** | KVPN texts reach this Mac: "Last KVPN text received 9 h ago" is normal between renewals. Red when a requested text missed the sign-in's deadline, because it was not forwarded or KAIST did not send it, until a later one arrives, or when Messages here has no texts. |
 | **Notifications** | macOS allows Auto KVPN's alerts. |
 | **Automatic SMS** | The switch is on. |
 
@@ -45,9 +45,10 @@ The panel shows the path to KAIST as **Network › Internet › KVPN server › 
 | No network, unavailable server or tunnel recovery | Wait, or fix the named network problem. | Auto KVPN checks again. When a retry is scheduled, its countdown is shown. |
 | Network sign-in or DNS settings needed | Use the offered network action. | The next path check detects recovery. No VPN code is requested before the path works. |
 | Waiting for an automatic SMS code | Wait for Messages forwarding. Keep the panel open or enable alerts in case a confirmation follows. If the text is already on your iPhone, you can choose **Enter Verification Code…** and type it. | The panel shows the deadline, such as "Waiting for the KVPN text until 14:32:10", and counts down. The attempt reads a fresh code until then, at most five minutes after it started. The first code sent, read or typed, is used. |
-| The KVPN text has not reached this Mac | If the text is on your iPhone, choose **Enter Verification Code…** and type it by the time shown. Otherwise keep waiting. | Shown 20 s after the request when Messages has not supplied the code. Messages is still read until the deadline. |
+| The KVPN text has not reached this Mac | If the text is on your iPhone, choose **Enter Verification Code…** and type it by the time shown. If it is not on your iPhone either, KAIST did not send it. | Shown 20 s after the request when Messages has not supplied the code. Messages is still read until the deadline. |
 | Messages permission or forwarding missing | Use the named settings action. You can type the current code while the attempt is open. The code dialog says until when, such as "Enter by 14:32:10". | Restored Messages access is detected without requesting another SMS. |
-| No KVPN text reached this Mac, or no SMS code was received | Fix any named permission problem, then choose **Retry Now**. | The code dialog closes. A new attempt requests a new code, which invalidates the earlier one. |
+| No KVPN text reached this Mac, or no SMS code was received | Fix any named permission problem, then choose **Retry Now**. If the text is not on your iPhone either, KAIST did not send it. Activity shows KAIST's reply to the request. | The code dialog closes. A new attempt requests a new code, which invalidates the earlier one. |
+| KAIST did not accept the request for an SMS code | Choose **Retry Now**, or check the KAIST VPN web page. | The sign-in ends at once instead of waiting for a text that will not come. |
 | Another KVPN session is active | Choose **Replace Other Session** only if that session may be disconnected. Otherwise choose **Disconnect**. | The same verified sign-in continues. No second SMS is needed. |
 | Session confirmation expired | Choose **Sign In Again** or **Disconnect**. | A new sign-in may request another SMS, and asks again if KAIST still reports an active session. |
 | Sign-in failed or was interrupted after an SMS request | Choose **Retry Now** when ready. | Automatic sign-in pauses so that codes are not requested again and again. Retry is available at once. |
@@ -94,7 +95,9 @@ Choose **Recent Problems** beside History for up to three problems. Choose **Act
 
 A problem records the first observed cause. Retries for the same problem update one entry when the connection returns or the request ends. A failed first connection is a problem even if it never recovers.
 
-Choose **Renewals** to see renewals at expiry and requested renewals, including interrupted ones. A row shows the logout result of a requested renewal, whether action was needed, and the time the new tunnel took to reach KAIST. **Renewal Details** shows the app build, when each stage began (password check, stopping the previous session, sign-in, SMS request, tunnel setup), and the first and latest distinct issues. When observed, it also shows how the transport stopped, fixed network failure codes, whether a failed network hook belonged to setup or teardown, the logout's HTTP status or URL error, and a Keychain error number. A restart marks an unfinished renewal **Outcome unknown** and keeps any need for action already observed.
+Choose **Renewals** to see renewals at expiry and requested renewals, including interrupted ones. A row shows the logout result of a requested renewal, whether action was needed, and the time the new tunnel took to reach KAIST. **Renewal Details** shows when each stage began and what went wrong. A restart marks an unfinished renewal **Outcome unknown** and keeps any need for action already observed.
+
+A problem or renewal whose sign-in requested a text also shows **KAIST's Reply to the Code Request**, such as `HTTP 200 · JSON, 41 characters · {"result": true, "phone": <13 characters>}`. A phone number, code or token keeps only its length.
 
 Activity keeps up to 30 days and 1,000 entries on this Mac, unresolved entries first. The oldest saved date is shown beneath the list. Entries hold times, categories, fixed outcomes and durations, and no account IDs, network names, IP addresses, cookies, passwords, SMS codes or probe samples. **Clear Activity…** removes the saved entries without changing the connection or account.
 
@@ -128,10 +131,6 @@ Units scale with the value: bytes to GB, ms or seconds. **Connection Details** g
 The app does not keep the Mac awake. On wake or a network change, it rebuilds the transport with the existing session when possible. A working session is never ended early. The panel shows the session's estimated expiry as its renewal time. After that time, the app waits until KAIST ends the session and the tunnel closes, then signs in again, without a logout because the session has already ended. A renewal missed during sleep runs after wake once the network is available.
 
 **Renew Session…** replaces a working session at once. The app first checks that it can read the password without a prompt, and keeps the current tunnel open if access needs attention. It then closes the transport, removes its routes and logs out before signing in again. A failed logout is recorded and may lead to a session confirmation. Every renewal can interrupt SSH or transfers and can require a fresh code.
-
-Automatic retries wait 2, 5, 10, 20 and then at most 30 seconds. Wrong credentials, conflicting sessions and unexpected sign-in pages pause automatic sign-in until corrected.
-
-While the tunnel is configured, the app checks KAIST through it about once a minute. One unanswered check is repeated after ten seconds and changes nothing on its own, because a single reply can be lost. Two in a row rebuild the transport, without a new SMS while the session is usable.
 
 With alerts enabled, Auto KVPN notifies you when action is required or an outage lasts. A renewal is announced once: "Renewing the KVPN session. About a minute offline." A second alert about the renewal comes only when it needs your action, and the announcement clears when the connection is back. Click a notification to review current status. Time known to be offline or asleep does not count toward an outage alert. **Recent Diagnostic Messages** records whether macOS accepted each alert.
 
