@@ -228,16 +228,18 @@ struct Readiness: Equatable {
     }
 
     /// RDY-2: an old last text is normal between renewals. The item fails when a requested text did not arrive
-    /// while Messages was read, and while Messages holds no texts at all, which only Text Message Forwarding fixes.
+    /// while Messages was read, which forwarding or KAIST may cause, and while Messages holds no texts at all,
+    /// which only Text Message Forwarding fixes.
     private static func kaistTexts(_ check: MessagesCheck?, requested: RequestedText?, now: Date) -> State {
         var lastText: Date?
         if case .read(let checked)? = check { lastText = checked }
         if case .arrived(let arrived)? = requested { lastText = max(lastText ?? arrived, arrived) }
         // A text that arrived after the missed one shows that forwarding works again.
         if case .missing(let since)? = requested, lastText.map({ $0 <= since }) ?? true {
-            return .problem(Shortfall(label: "KAIST texts not reaching this Mac",
-                detail: "The last requested KVPN text did not reach this Mac before the sign-in's deadline. On your iPhone, "
-                    + "check Settings > Apps > Messages > Text Message Forwarding for this Mac.", fix: .messages))
+            return .problem(Shortfall(label: "Requested KVPN text not received",
+                detail: "The last requested KVPN text did not reach this Mac before the sign-in's deadline. If it is on your "
+                    + "iPhone, check Settings > Apps > Messages > Text Message Forwarding for this Mac."
+                    + SignInFailure.notSentByKAIST, fix: .messages))
         }
         switch check {
         case nil:

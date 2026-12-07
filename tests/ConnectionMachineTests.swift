@@ -239,7 +239,7 @@ struct ConnectionMachineTests {
     /// pauses with Retry Now. While Messages was read, the pause says no KVPN text reached this Mac, and the
     /// machine keeps that for the KAIST-texts readiness item (RDY-2). With Automatic SMS off no text was
     /// expected, so the pause says only that no code was entered.
-    /// Checks SGN-9 and RDY-2.
+    /// Checks SGN-9, SGN-12 and RDY-2.
     @Test(arguments: [true, false])
     func theAttemptDeadlinePausesWithTheNoTextProblem(automatic: Bool) {
         var bench = MachineBench()
@@ -258,8 +258,8 @@ struct ConnectionMachineTests {
         if automatic {
             #expect(bench.phase?.problem == .signIn(.codeTimedOut(unreadable: nil)))
             #expect(bench.display.sentence == "No KVPN text reached this Mac, and no code was typed before the sign-in's deadline. "
-                    + "This sign-in has ended. Choose Retry Now to request a new code, which invalidates the earlier one, or "
-                    + "Disconnect to stop.")
+                    + "This sign-in has ended. If the KVPN text is not on your iPhone either, KAIST did not send it. Choose "
+                    + "Retry Now to request a new code, which invalidates the earlier one, or Disconnect to stop.")
             #expect(bench.machine.requestedText == .missing(since: signIn.deadline))
         } else {
             #expect(bench.phase?.problem == .signIn(.codeNotEntered))
@@ -345,7 +345,7 @@ struct ConnectionMachineTests {
 
     /// SGN-1: when no text has reached this Mac 20 s after the request, the person is asked for the code from the
     /// iPhone, with the one deadline. The timer wakes once for it, and Messages is still read.
-    /// Checks SGN-1 and SGN-9.
+    /// Checks SGN-1, SGN-9 and SGN-12.
     @Test func aLateTextAsksForTheCodeFromTheIPhone() throws {
         var bench = MachineBench()
         bench.startSignIn()
@@ -368,7 +368,8 @@ struct ConnectionMachineTests {
         #expect(display.connection == .actionRequired)
         #expect(display.problem == .signIn(.textNotArrived(deadline: signIn.deadline)))
         #expect(display.sentence == "The KVPN text has not reached this Mac. If it is on your iPhone, choose Enter "
-                + "Verification Code… and type it by \(formatter.string(from: signIn.deadline)).")
+                + "Verification Code… and type it by \(formatter.string(from: signIn.deadline)). If the KVPN text is not on "
+                + "your iPhone either, KAIST did not send it.")
         #expect(display.fix == .enterCode)
         #expect(display.codePrompt != nil)
         #expect(display.deadline == Deadline(kind: .typedCode, date: signIn.deadline))

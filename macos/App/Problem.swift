@@ -363,6 +363,9 @@ extension Problem {
 }
 
 extension SignInFailure {
+    /// A text that is missing on this Mac is either not forwarded or never sent. The person tells the two apart
+    /// on the iPhone, so every sentence about a missing text says both (SGN-12).
+    static let notSentByKAIST = " If the KVPN text is not on your iPhone either, KAIST did not send it."
     private static let restart = " Start a new sign-in to continue. KAIST may send another text and ask for confirmation again."
     private static let retry = " Choose Retry Now. If it repeats, report it or use Ivanti."
 
@@ -371,7 +374,8 @@ extension SignInFailure {
         case .codeNeeded(let reason): return reason?.sentence ?? "Enter the SMS code sent to your phone."
         case .textNotArrived(let deadline):
             let time = ReadingFormat.time(deadline, relativeTo: deadline, seconds: true)
-            return "The KVPN text has not reached this Mac. If it is on your iPhone, choose Enter Verification Code… and type it by \(time)."
+            return "The KVPN text has not reached this Mac. If it is on your iPhone, choose Enter Verification Code… and type it by "
+                + "\(time)." + Self.notSentByKAIST
         case .consentNeeded: return "Your SMS was verified. Replacing the active session ends that connection."
         case .serviceUnreachable(let status, let afterSMS):
             let cause = status.map { "The sign-in service returned HTTP \($0)." } ?? "The sign-in service could not be reached."
@@ -386,6 +390,7 @@ extension SignInFailure {
             var sentence = reason == nil
                 ? "No KVPN text reached this Mac, and no code was typed before the sign-in's deadline. This sign-in has ended."
                 : "No SMS code was received before the sign-in's deadline. This sign-in has ended."
+            sentence += Self.notSentByKAIST
             if reason == .permission { sentence += " For automatic SMS entry, allow Auto KVPN in Full Disk Access." }
             if reason == .noMessages { sentence += " For automatic SMS entry, enable Text Message Forwarding to this Mac." }
             return sentence + " Choose Retry Now to request a new code, which invalidates the earlier one, or Disconnect to stop."
