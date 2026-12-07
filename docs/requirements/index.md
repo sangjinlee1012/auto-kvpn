@@ -31,13 +31,15 @@ In the tables, "Not yet" marks a requirement that 0.4.0 must implement. In "Chec
 | INS | [Installation](installation.md) | Installation, upgrade and removal. |
 | CLI | [Command line and agents](command-line.md) | The `auto-kvpn` command used by agents and scripts. |
 
-## Open questions for the owner
+## Facts still to measure live
 
-1. **Replacing its own session before expiry.** Can the app sign in shortly before expiry and replace only its own session, to avoid the minute offline at renewal? Recommendation: research first, without building. Observe at one real expiry whether KAIST reports the app's own session as a conflict, and whether the conflict page identifies the session. Build it only if the app can prove the session is its own. [RNW-1](renewal.md) stays as written until then.
-2. **Does KAIST ask to replace an ended session?** At a renewal after expiry, KAIST might still list the ended session. Recommendation: observe it at the first real expiry on 0.4.0. If KAIST asks, show Action required with the replace button, as today. Do not auto-confirm, because [SGN-7](sign-in.md) forbids silent replacement.
-3. **How long a code is valid.** [SGN-6](sign-in.md) needs the measured validity of a KVPN code. Recommendation: record the arrival time and the accepted or rejected submission time of each code in Activity during the next manual entries. Until measured, show the end of the sign-in attempt (five minutes) as the deadline, labelled as the attempt's deadline.
-4. **KAIST's idle limit.** [REC-2](recovery.md) is based on one observation (2 h 45 min of sleep). Recommendation: record the sleep length and resume outcome for each wake in Activity, and state the limit in the guide only once measured.
-5. **Which readiness items count as problems.** Today automatic SMS and notifications are optional. The decision of 7 Dec makes them readiness items. Recommendation: all six items count toward "N problems", because unattended renewal ([PRG-2](program.md)) and announced renewal ([RNW-2](renewal.md)) depend on them. A person who chooses manual codes can turn automatic SMS off, and then the item shows "Off by choice" and is not a problem.
-6. **Renewing as its own state.** [RNW-2](renewal.md) adds Renewing to the five states. Recommendation: make it a separate state of the 0.4.0 state machine, shown in the icon, panel and `status --json` (`"connection": "renewing"`). This changes the JSON values that agents read, so it needs your agreement as an interface change.
-7. **Activity retention as a setting.** You asked that limits be "possibly configurable". Recommendation: keep 30 days and 1,000 entries fixed and visible. No use case has needed longer, and a setting adds a choice that every user must understand.
-8. **Windows and lab members.** You asked about a Windows version to share with lab members. Recommendation: state it as out of scope for 0.4.0 and 1.0.0, and keep it as a separate backlog item after 1.0.0.
+These shape requirements but are not known yet. Each is measured on 0.4.0 during normal use, and the requirement that depends on it is changed only once it is measured.
+
+1. **Does KAIST ask to replace an ended session?** At a renewal after expiry, KAIST might still list the ended session. If it asks, the app shows Action required with the replace button, never an automatic confirmation ([SGN-7](sign-in.md)).
+2. **Can the app replace only its own session before expiry?** If KAIST's conflict page identifies the app's own session, renewal could avoid the minute offline. Nothing is built for this until it is observed. [RNW-1](renewal.md) holds until then.
+3. **How long a KVPN code is valid, and whether a new request invalidates the earlier code.** Activity records when each code arrived and when it was accepted or rejected. Until measured, the deadline shown is the end of the sign-in attempt ([SGN-6](sign-in.md), [SGN-9](sign-in.md)).
+4. **KAIST's idle limit during sleep.** Activity records each sleep's length and whether the session survived it. [REC-2](recovery.md) rests on one observation (2 h 45 min) until then.
+
+## Out of scope
+
+A Windows version, for example to share with lab members, is out of scope for 0.4.0 and 1.0.0.
