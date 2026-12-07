@@ -36,8 +36,8 @@ The panel shows the path to KAIST as **Network › Internet › KVPN server › 
 | --- | --- | --- |
 | No network, unavailable server or tunnel recovery | Wait, or fix the named network problem. | Auto KVPN checks again. When a retry is scheduled, its countdown is shown. |
 | Network sign-in or DNS settings needed | Use the offered network action. | The next path check detects recovery. No VPN code is requested before the path works. |
-| Waiting for an automatic SMS code | Wait for Messages forwarding. Keep the panel open or enable alerts in case a confirmation follows. | The attempt reads a fresh code until the sign-in ends, at most five minutes after it started. |
-| Messages permission or forwarding missing | Use the named settings action. You can type the current code while the attempt is open. | Restored Messages access is detected without requesting another SMS. |
+| Waiting for an automatic SMS code | Wait for Messages forwarding. Keep the panel open or enable alerts in case a confirmation follows. | The panel shows the deadline, such as "Waiting for the KVPN text until 14:32:10", and counts down. The attempt reads a fresh code until then, at most five minutes after it started. |
+| Messages permission or forwarding missing | Use the named settings action. You can type the current code while the attempt is open. The code dialog says until when, such as "Enter by 14:32:10". | Restored Messages access is detected without requesting another SMS. |
 | No SMS code was received | Fix any named permission problem, then choose **Retry Now**. | The code dialog closes. A new attempt requests a new code. |
 | Another KVPN session is active | Choose **Replace Other Session** only if that session may be disconnected. Otherwise choose **Disconnect**. | The same verified sign-in continues. No second SMS is needed. |
 | Session confirmation expired | Choose **Sign In Again** or **Disconnect**. | A new sign-in may request another SMS, and asks again if KAIST still reports an active session. |
@@ -45,6 +45,8 @@ The panel shows the path to KAIST as **Network › Internet › KVPN server › 
 | Account, installation or unexpected error | Follow the named action. For a repeated unexpected error, inspect **Settings → Activity → Recent Diagnostic Messages** and report it. | Account errors pause automatic sign-in. Retry is available once the attempt ends. |
 
 **Replace Other Session** confirms the pending sign-in and may end a connection on another device. It uses the time left in the five-minute sign-in attempt, and the panel counts down to that deadline. If it expires, the other session stays active and **Sign In Again** starts a fresh sign-in. Disconnect, account changes, sleep, a network change or an app restart ends the pending confirmation.
+
+While a code is awaited, saving the same account or choosing **Allow Keychain Access** leaves the attempt and its code dialog as they are, and no control requests another text.
 
 There is no hourly sign-in quota. Network and tunnel recovery stay automatic, with retries at most 30 seconds apart. Once an SMS has been requested, a failed or interrupted sign-in pauses instead, and **Retry Now** starts a new attempt at once. The pause lasts through network changes and sleep while the app runs. Connect, an account change or restarting the app also start a new attempt. KAIST can still reject or limit requests itself.
 

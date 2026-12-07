@@ -107,6 +107,7 @@ class CodeWaitTests(unittest.TestCase):
                                                   "deadline": EXPIRES_AT})
 
     def test_code_typed_after_two_minutes_is_accepted_until_the_attempts_end(self):
+        """Checks SGN-6: the code event carries the attempt's end, which the app shows."""
         # A code was once refused after 120 s although the sign-in had 300 s. It is now accepted until
         # the attempt's end, which the code event reports.
         reader = Mock()

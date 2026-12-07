@@ -1162,14 +1162,18 @@ struct ControllerTests {
         }
     }
 
-    /// SGN-4: Save of the same account and Allow Keychain Access during an outstanding SMS request neither
-    /// cancel the sign-in nor start another one.
+    /// SGN-4: Save of the same account and Allow Keychain Access while a typed code is awaited neither cancel
+    /// the sign-in nor start another one, and the code prompt stays the one the person sees.
     /// Checks SGN-4.
     @Test(arguments: ["save", "allow"])
     func savingTheAccountDuringAnSMSRequestStartsNoSignIn(control: String) throws {
         let fixture = ControllerFixture()
         fixture.controller.connect()
         fixture.authentication.event?(["event": "sms-requested"])
+        fixture.authentication.event?(["event": "code", "automatic": false,
+                                       "deadline": fixture.now.addingTimeInterval(300).timeIntervalSince1970])
+        let before = fixture.controller.display
+        let prompt = try #require(before.codePrompt)
         let cancellations = fixture.authentication.cancellations
         if control == "save" {
             try fixture.controller.updateAccount(username: "synthetic", realm: "KAIST Members", savedPassword: "again")
@@ -1181,7 +1185,9 @@ struct ControllerTests {
         }
         #expect(fixture.authentication.starts == 1)
         #expect(fixture.authentication.cancellations == cancellations)
-        #expect(fixture.controller.display.sentence.contains("Signing in"))
+        #expect(fixture.controller.display.codePrompt == prompt)
+        #expect(fixture.controller.display.problem == .signIn(.codeNeeded(unreadable: nil)))
+        #expect(fixture.controller.display.deadline == before.deadline)
     }
 
     /// D4: Save of another account during an outstanding SMS request is refused with its reason.

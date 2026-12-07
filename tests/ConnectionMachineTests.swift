@@ -134,25 +134,74 @@ struct ConnectionMachineTests {
         guard case .verifying? = bench.phase else { Issue.record("the running tunnel was not adopted"); return }
     }
 
-    /// SGN-4: no control, and no repeated event, starts or cancels a sign-in once its SMS was requested.
-    /// Checks SGN-4.
-    @Test(arguments: [
-        Event.connect(.saved), .retryNow, .refresh, .keychainAccessAllowed,
+    /// Each step of a sign-in after its SMS request, reached through the machine's own events.
+    enum OutstandingStep: CaseIterable, CustomTestStringConvertible {
+        case requestingSMS, automaticCode, typedCode, consent, finishingCode, finishingConsent
+
+        var testDescription: String { "\(self)" }
+
+        func reach(_ bench: inout MachineBench) {
+            switch self {
+            case .requestingSMS:
+                bench.startSignIn()
+                if let signIn = bench.signIn { bench.send(.worker(signIn.id, .smsRequested)) }
+            case .automaticCode: bench.awaitCode(automatic: true)
+            case .typedCode: bench.awaitCode(automatic: false)
+            case .consent: bench.awaitConsent(until: bench.now.addingTimeInterval(120))
+            case .finishingCode:
+                bench.awaitCode(automatic: false)
+                if let prompt = bench.display.codePrompt, let code = SMSCode("123456") { bench.send(.submitCode(prompt, code)) }
+            case .finishingConsent:
+                bench.awaitConsent(until: bench.now.addingTimeInterval(120))
+                if let signIn = bench.signIn { bench.send(.replaceOtherSession(signIn.id)) }
+            }
+        }
+    }
+
+    /// The controls that act on an outstanding sign-in without ending it.
+    static let controls: [Event] = [
+        .connect(.saved), .retryNow, .refresh, .keychainAccessAllowed,
         .accountSaved(MachineBench.account, passwordGiven: true),
         .accountSaved(MachineBench.account, passwordGiven: false),
         .renewSession(SessionTimes(startedAt: MachineBench.start, expiresAt: MachineBench.start.addingTimeInterval(36_000))),
         .compareRoutes,
-    ])
-    func nothingStartsAnotherSignInWhileItsSMSIsOutstanding(_ event: Event) {
-        for automatic in [true, false] {
+    ]
+
+    /// Every other event that does not come from the sign-in's worker: a control, a stale or unrelated result,
+    /// macOS and the timer.
+    static let otherEvents: [Event] = [
+        .disconnect(.saved), .accountSaved(Account(username: "other", realm: "KAIST Members"), passwordGiven: true),
+        .replaceOtherSession(WorkID(value: 999)), .submitCode(WorkID(value: 999), SMSCode("654321")!),
+        .helperReplied(WorkID(value: 999), .status(.stopped)), .helperReplied(WorkID(value: 999), .unanswered),
+        .pathReported(WorkID(value: 999), MachineBench.goodPath), .kaistProbed(WorkID(value: 999), milliseconds: 12),
+        .routesCompared(WorkID(value: 999), viaVPN: 10, direct: 20),
+        .passwordRead(.read), .passwordRead(.failed(.missing)),
+        .networkChanged(.online), .networkChanged(.offline), .networkChanged(.unknown),
+        .willSleep, .didWake, .clock,
+    ]
+
+    /// SGN-4: once the SMS was requested, no event other than the worker's starts another sign-in, at any step.
+    /// The controls neither cancel nor change the sign-in.
+    /// Checks SGN-4.
+    @Test(arguments: OutstandingStep.allCases)
+    func nothingStartsAnotherSignInWhileItsSMSIsOutstanding(_ step: OutstandingStep) {
+        for event in Self.controls + Self.otherEvents {
             var bench = MachineBench()
-            bench.awaitCode(automatic: automatic)
+            step.reach(&bench)
             let before = bench.signIn
-            #expect(before != nil)
+            #expect(before?.smsRequested == true, "\(step)")
             let effects = bench.send(event)
-            #expect(!effects.startsSignIn)
-            #expect(!effects.cancelsSignIn)
-            #expect(bench.signIn == before)
+            #expect(!effects.startsSignIn, "\(step), \(event)")
+            if Self.controls.contains(event) {
+                #expect(!effects.cancelsSignIn, "\(step), \(event)")
+                #expect(bench.signIn == before, "\(step), \(event)")
+            }
+        }
+        // The helper's status answering a poll starts nothing either, stopped or running.
+        for status in [HelperStatus.stopped, .connected(startedAt: MachineBench.start, expiresAt: MachineBench.start.addingTimeInterval(36_000))] {
+            var bench = MachineBench()
+            step.reach(&bench)
+            #expect(!bench.answerPoll(status).startsSignIn, "\(step), \(status)")
         }
     }
 

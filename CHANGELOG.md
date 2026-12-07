@@ -4,6 +4,7 @@
 
 - `auto-kvpn status --json` carries `"format": "1.0"`, reports a renewal as `"connection": "renewing"`, and gives the code or consent deadline in `"deadline"`. Every earlier field keeps its name and meaning. The report is one declared type, `StatusReport` (`macos/App/StatusReport.swift`).
 - A renewal shows **Renewing**, with its own shield, an outlined lock, in the menu bar, the panel and `auto-kvpn status`, instead of Connecting.
+- The panel shows until when the KVPN text is awaited, and the code dialog says until when a typed code is accepted, such as "Enter by 14:32:10".
 - A renewal is announced by one alert, "Renewing the KVPN session. About a minute offline.", which clears when the connection is back. A second alert comes only when the renewal needs your action, and a long renewal never raises the five-minute outage alert.
 - While a sign-in waits for its SMS code, **Save** of another account in Settings is disabled and shows why, instead of failing after the click.
 - Developers: everything shown of the connection, the state, sentence, problem, fix, deadline and enabled controls, is derived once by `Display` (`macos/App/ConnectionDisplay.swift`). The panel, Settings and the runner read it, and each control acts only while the current display still offers the action the person saw.
