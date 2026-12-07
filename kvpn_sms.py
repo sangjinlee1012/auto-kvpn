@@ -6,7 +6,9 @@ read-only and accepts a code only when all of these hold:
   - the message arrived after the code was requested (newer row and timestamp);
   - it came from the exact sender that sends KAIST VPN codes;
   - it mentions KAIST and verification, and contains exactly one six-digit number.
-Anything ambiguous is refused rather than guessed. Message text is never
+When several such codes arrived, the newest is used, because a text for an
+earlier, cancelled request can arrive late. A sender that cannot be told
+apart from another is refused rather than guessed. Message text is never
 printed or saved.
 
 macOS protects chat.db: the Auto KVPN app needs Full Disk
@@ -30,7 +32,7 @@ SENDER_SEARCH_DAYS = 30
 
 class SMSError(Exception):
     """Why codes cannot be read. `reason` names the cause for the app, which offers the matching
-    action: permission, no-messages, no-sender, ambiguous or database. The message says what to do."""
+    action: permission, no-messages, no-sender or database. The message says what to do."""
 
     def __init__(self, reason, message):
         super().__init__(message)
@@ -117,6 +119,9 @@ class SMSReader:
                 if sender is not None:
                     query += " AND handle.id = ?"
                     parameters.append(sender)
+
+                # Arrival order on this Mac, so that the last row is the newest text.
+                query += " ORDER BY message.ROWID"
                 yield from database.execute(query, parameters)
         except sqlite3.Error:
             raise SMSError("database", "Messages is busy or the lookup could not finish. Enter this code by hand.") from None
@@ -137,17 +142,14 @@ class SMSReader:
         return next(iter(senders))
 
     def fresh_code(self, sender, mark):
-        """Return one fresh incoming code, or None. Refuse ambiguous messages."""
+        """Return the newest code that arrived after `mark`, or None."""
         after_row, requested_at = mark
-        found = None
+        newest = None
         for _, text, body in self._incoming(requested_at, after_row, sender):
             code = extract_code(_message_text(text, body))
             if code is not None:
-                if found is not None and found != code:
-                    raise SMSError("ambiguous", "More than one fresh KAIST code arrived. Enter the code from the "
-                                   "latest text by hand.")
-                found = code
-        return found
+                newest = code
+        return newest
 
 
 def readiness(reader=None):

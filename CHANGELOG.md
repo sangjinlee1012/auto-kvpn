@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- When several KVPN codes arrive during one sign-in, the newest is used. Earlier versions refused them as ambiguous and asked for the code by hand, although a text from an earlier, cancelled request can arrive late. Activity entries saved with the old "KVPN sender ambiguous" reason still load.
+
 ## 0.3.17 — 2026-12-07 (installation candidate)
 
 - The VPN server's own route stays on the physical network. Earlier versions skipped it when macOS held a cached copy of the default route for the server, and KAIST's 143.248.0.0/16 route then carried the transport's own packets into the tunnel. Before each reconnection attempt the route now follows the current network, as vpnc-script does.

@@ -57,13 +57,14 @@ class SMSTests(unittest.TestCase):
         mark = self.reader.mark()
         self.assertIsNone(self.reader.fresh_code("KAIST-SENDER", mark))
 
-    def test_two_fresh_codes_are_refused(self):
+    def test_the_newest_of_several_fresh_codes_is_used(self):
+        # SGN-3: a text for an earlier, cancelled request can arrive late, and the newest belongs to
+        # the current request.
         mark = self.reader.mark()
-        self.add()
-        self.add("KAIST 인증 654321")
-        with self.assertRaises(SMSError) as caught:
-            self.reader.fresh_code("KAIST-SENDER", mark)
-        self.assertEqual(caught.exception.reason, "ambiguous")
+        self.add("KVPN OTP number : [111111]")
+        self.add("KVPN OTP number : [222222]")
+        self.add("KVPN OTP number : [333333]")
+        self.assertEqual(self.reader.fresh_code("KAIST-SENDER", mark), "333333")
 
     def test_sender_is_found_only_when_unique(self):
         self.add("KVPN OTP number : [123456]")
