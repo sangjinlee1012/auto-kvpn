@@ -78,6 +78,13 @@ class ExistingSessionError(GatewayError):
     allowed), not-accepted (the gateway refused it), cancelled (the app closed the confirmation)."""
 
 
+class CodeRequestRefused(GatewayError):
+    """KAIST's reply to the code request says unambiguously that it sends no code (CodeRequestReply.refused)."""
+
+    def __init__(self):
+        super().__init__("code-refused")
+
+
 # How much of KAIST's reply to a code request is kept. The reply is kept so that a text that never came can
 # be traced to what KAIST answered, but KAIST's replies are not documented and may hold the phone number,
 # the code or a token, which never leave the worker (PRG-5). So only the reply's shape is kept: key names,
@@ -89,6 +96,10 @@ REPLY_DIGIT_RUN = re.compile(r"[0-9]{4}")
 # Values kept at most, and nesting depth, so that the event stays far below the 16 KiB the app reads per line.
 REPLY_SHAPE_VALUES = 64
 REPLY_SHAPE_DEPTH = 6
+# What KAIST answers when it sends no code has not been observed, so only these unambiguous signs count as a
+# refusal: one of the flags with the value false, or one of the error keys with a value.
+REFUSAL_FLAGS = ("result", "success", "ok")
+REFUSAL_ERRORS = ("error", "errorCode", "error_code")
 
 
 @dataclass(frozen=True)
@@ -96,24 +107,35 @@ class CodeRequestReply:
     """KAIST's reply to a code request (step 4), redacted. The body itself is never kept or logged.
 
     http_status is below 400, because _request raises on an HTTP error. length is the body's length in
-    characters. shape is the redacted body (redact_reply) when it parsed as JSON, else None.
+    characters. shape is the redacted body (redact_reply) when it parsed as JSON, else None. refused says
+    whether the body is an unambiguous refusal, read from the body before redaction.
     """
     http_status: int
     json: bool
     length: int
     shape: object
+    refused: bool
 
     @classmethod
     def read(cls, status, body):
         try:
             value = json.loads(body)
         except ValueError:
-            return cls(status, False, len(body), None)
-        return cls(status, True, len(body), redact_reply(value))
+            return cls(status, False, len(body), None, False)
+        return cls(status, True, len(body), redact_reply(value), _refuses(value))
 
     def event(self):
-        """The reply as the worker reports it to the app."""
+        """The reply as the worker reports it to the app. A refusal is reported by the error that follows."""
         return {"http_status": self.http_status, "json": self.json, "length": self.length, "shape": self.shape}
+
+
+def _refuses(value):
+    if not isinstance(value, dict):
+        return False
+    if any(value.get(key) is False for key in REFUSAL_FLAGS):
+        return True
+    # An empty value is no error, and neither is zero, which many services send as the code of success.
+    return any(value.get(key) not in (None, "", [], {}, False, 0, "0") for key in REFUSAL_ERRORS)
 
 
 def redact_reply(value):

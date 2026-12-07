@@ -123,6 +123,7 @@ enum RenewalIssue: Equatable, Codable {
     case signInStartFailed
     case signInNetwork
     case signInAccount
+    case codeRequestRefused
     case signInCode(SMSReason?)
     case signInSession
     case signInVerification
@@ -153,6 +154,7 @@ enum RenewalIssue: Equatable, Codable {
         case .signInStartFailed: return "Could not start sign-in"
         case .signInNetwork: return "Sign-in service did not answer"
         case .signInAccount: return "Sign-in reported an account error"
+        case .codeRequestRefused: return "KAIST refused the SMS code request"
         case .signInCode(let reason):
             return "SMS verification timed out" + (reason.map { " (\($0.title))" } ?? "")
         case .signInSession: return "Sign-in reported a session conflict"

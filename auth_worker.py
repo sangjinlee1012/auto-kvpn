@@ -8,14 +8,14 @@ import time
 import urllib.error
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from kvpn_gateway import (Account, AccountRejected, ExistingSessionError, GatewayError,
+from kvpn_gateway import (Account, AccountRejected, CodeRequestRefused, ExistingSessionError, GatewayError,
                           GatewaySecurityError, REALMS, VerificationRejected, sign_in)
 from kvpn_sms import SMSReader, SMSError
 
 # The kinds of the worker's error event. The app's WorkerErrorKind has the same set, which WorkerCodeTests
 # in tests/WorkerCodeTests.swift checks in both directions.
-ERROR_KINDS = ("replacement-expired", "session", "code", "account", "verification", "security", "protocol",
-               "network", "unexpected")
+ERROR_KINDS = ("replacement-expired", "session", "code", "code-refused", "account", "verification", "security",
+               "protocol", "network", "unexpected")
 
 # Causes the person can fix while a code is pending. The others need a code typed by hand.
 RECOVERABLE = {"permission", "no-messages"}
@@ -54,6 +54,8 @@ def obtain_code(send, expires_at, automatic=True):
     reply = send("sms")
     # KAIST's reply, redacted, so that the app keeps it with the sign-in's Activity row.
     emit({"event": "code-requested", "delivery": "sms", "reply": reply.event()})
+    if reply.refused:
+        raise CodeRequestRefused()
     emit(code_event(problem, expires_at) if automatic else typed_code_event(expires_at))
     # The wait uses the remaining sign-in budget, like the replacement confirmation.
     deadline = time.monotonic() + (expires_at - time.time())
@@ -169,6 +171,8 @@ def main():
         emit({"event": "error", "kind": "replacement-expired"})
     except ExistingSessionError as error:
         emit({"event": "error", "kind": "session", "reason": str(error)})
+    except CodeRequestRefused:
+        emit({"event": "error", "kind": "code-refused"})
     except CodeTimeout as error:
         emit({"event": "error", "kind": "code", "reason": error.reason})
     except AccountRejected as error:

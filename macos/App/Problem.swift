@@ -56,6 +56,8 @@ enum SignInFailure: Equatable {
     /// The sign-in service answered with an HTTP status that a retry does not change.
     case serviceRejected(httpStatus: Int)
     case accountRejected
+    /// KAIST's reply to the code request was an unambiguous refusal, so no text comes (SGN-11).
+    case codeRequestRefused
     /// The attempt ended while waiting for the code. The reason Messages could not be read, if any.
     case codeTimedOut(unreadable: SMSReason?)
     case codeNotEntered
@@ -192,8 +194,8 @@ extension Problem {
             case .consentNeeded: return .replaceSession
             case .accountRejected: return .account
             case .otherSessionNotReplaced, .consentExpired, .consentInterrupted: return .restartReplacement
-            case .serviceUnreachable, .serviceRejected, .codeNotEntered, .interruptedAfterSMS, .certificateRejected,
-                 .unsafeRedirect, .pageChanged, .unexpected, .timedOut, .endedWithoutSession, .invalidSession, .couldNotStart:
+            case .serviceUnreachable, .serviceRejected, .codeRequestRefused, .codeNotEntered, .interruptedAfterSMS,
+                 .certificateRejected, .unsafeRedirect, .pageChanged, .unexpected, .timedOut, .endedWithoutSession, .invalidSession, .couldNotStart:
                 return nil
             }
         }
@@ -342,6 +344,7 @@ extension Problem {
             case .serviceUnreachable: return .signInNetwork
             case .serviceRejected, .pageChanged: return .signInProtocol
             case .accountRejected: return .signInAccount
+            case .codeRequestRefused: return .codeRequestRefused
             case .codeTimedOut(let reason): return .signInCode(reason.map(RenewalIssue.SMSReason.init))
             case .codeNotEntered: return .signInVerification
             case .otherSessionNotReplaced: return .signInSession
@@ -377,6 +380,8 @@ extension SignInFailure {
         case .serviceRejected(let status): return "The sign-in service returned HTTP \(status)."
         case .accountRejected:
             return "The gateway rejected the login: wrong password, a locked account, or the sign-in took too long."
+        case .codeRequestRefused:
+            return "KAIST did not accept the request for an SMS code. Choose Retry Now to request again, or check the KAIST VPN web page."
         case .codeTimedOut(let reason):
             var sentence = reason == nil
                 ? "No KVPN text reached this Mac, and no code was typed before the sign-in's deadline. This sign-in has ended."
@@ -503,7 +508,9 @@ extension NetworkFailure {
 /// two sets.
 enum WorkerErrorKind: String, CaseIterable {
     case replacementExpired = "replacement-expired"
-    case session, code, account, verification, security
+    case session, code
+    case codeRefused = "code-refused"
+    case account, verification, security
     case `protocol`
     case network, unexpected
 }
@@ -519,6 +526,7 @@ extension SignInFailure {
         case .network?: self = .serviceUnreachable(httpStatus: status, afterSMS: false)
         case .account?: self = .accountRejected
         case .code?: self = .codeTimedOut(unreadable: reason.flatMap(SMSReason.init))
+        case .codeRefused?: self = .codeRequestRefused
         case .verification?: self = .codeNotEntered
         case .session?: self = .otherSessionNotReplaced
         case .security?: self = reason == "certificate" ? .certificateRejected : .unsafeRedirect

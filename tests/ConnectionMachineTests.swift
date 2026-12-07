@@ -408,6 +408,31 @@ struct ConnectionMachineTests {
         #expect(bench.phase == paused)
     }
 
+    /// A refused code request ends the sign-in at once and pauses: no automatic attempt requests another text,
+    /// and Retry Now does.
+    /// Checks SGN-5 and SGN-11.
+    @Test func aRefusedCodeRequestPausesAtOnceWithRetryNow() throws {
+        var bench = MachineBench()
+        bench.startSignIn()
+        let signIn = try #require(bench.signIn)
+        bench.send(.worker(signIn.id, .smsRequested))
+        let reply = try #require(CodeRequestReply(worker: ["http_status": 200, "json": true, "length": 16,
+            "shape": ["object": [["key": ["string": "result"], "value": ["boolean": false]]]]]))
+        #expect(bench.send(.worker(signIn.id, .codeRequested(reply))).isEmpty)
+        let refused = SignInFailure(workerError: ["kind": "code-refused"])
+        #expect(refused == .codeRequestRefused)
+        #expect(bench.send(.worker(signIn.id, .failed(refused))) == [.cancelSignIn(signIn.id)])
+        #expect(bench.phase == .paused(Pause(problem: .signIn(.codeRequestRefused), since: bench.now)))
+        #expect(bench.display.connection == .actionRequired)
+        #expect(bench.display.actions.contains(.retryNow))
+        #expect(bench.display.sentence == "KAIST did not accept the request for an SMS code. Choose Retry Now to request "
+            + "again, or check the KAIST VPN web page.")
+        #expect(!bench.advance(to: bench.now.addingTimeInterval(3600)).startsSignIn)
+        #expect(!bench.send(.networkChanged(.online)).startsSignIn)
+        #expect(bench.phase == .paused(Pause(problem: .signIn(.codeRequestRefused), since: MachineBench.start)))
+        #expect(bench.send(.retryNow).contains { if case .checkPath = $0 { return true }; return false })
+    }
+
     /// Before the SMS request a lost network waits and retries by itself.
     @Test func aLostNetworkBeforeTheSMSWaitsWithoutPausing() throws {
         var bench = MachineBench()

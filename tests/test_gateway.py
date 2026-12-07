@@ -201,6 +201,18 @@ class CodeRequestReplyTests(unittest.TestCase):
         self.assertIn('{"key": {"hidden": 11}, "value": {"boolean": true}}', shape)
         self.assertIn('{"key": {"string": "pin"}, "value": {"number": true}}', shape)
 
+    def test_only_an_unambiguous_reply_is_a_refusal(self):
+        """Checks SGN-11: an explicit false flag or a present error refuses. Every other reply proceeds."""
+        for body, refused in [('{"result": false}', True), ('{"success": false, "message": "synthetic"}', True),
+                              ('{"ok": false}', True), ('{"error": "synthetic"}', True), ('{"errorCode": "E01"}', True),
+                              ('{"error_code": 7}', True), ('{"result": true}', False), ('{"result": "fail"}', False),
+                              ('{"errorCode": 0}', False), ('{"errorCode": "0"}', False), ('{"error": ""}', False),
+                              ('{"error": null}', False), ('{"data": {"result": false}}', False), ("[false]", False),
+                              ("", False), ("<html>synthetic</html>", False)]:
+            with self.subTest(body=body):
+                self.assertEqual(self.request_code(body).refused, refused)
+                self.assertNotIn("refused", self.request_code(body).event())
+
     def test_a_large_reply_is_bounded(self):
         shape = gateway.redact_reply({"items": list(range(500)), "more": True})
         self.assertLess(len(json.dumps(shape)), 4096)

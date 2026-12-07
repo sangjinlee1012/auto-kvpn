@@ -45,6 +45,7 @@ struct ActivityTests {
             (.signIn(.consentNeeded), .otherSession, .replacementConfirmation),
             (.signIn(.consentExpired), .otherSession, .confirmationExpired),
             (.signIn(.accountRejected), .account, .signInAccount),
+            (.signIn(.codeRequestRefused), .signIn, .codeRequestRefused),
             (.signIn(.serviceUnreachable(httpStatus: nil, afterSMS: false)), .signIn, .signInNetwork),
             (.signIn(.timedOut), .signIn, .signInTimeout),
             (.sessionExpiredBeforeStart, .signIn, .expiredSession),
