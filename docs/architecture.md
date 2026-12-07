@@ -22,7 +22,7 @@ flowchart LR
 
 | Program | Runs as | Lifetime | Source | Does |
 | --- | --- | --- | --- | --- |
-| Menu app `AutoKVPN` | The logged-in user | A LaunchAgent: started at login, restarted after any exit except **Quit** | [`macos/App/`](../macos/App/) | Holds the connection machine, the status panel, Settings, Activity and the Keychain password. Decides everything. |
+| Menu app `AutoKVPN` | The logged-in user | A LaunchAgent: started at login, restarted after any exit except **Quit** | [`macos/App/`](../macos/App/) | Holds the connection machine, the status panel and window, Settings, Activity and the Keychain password. Decides everything. |
 | Root helper `AutoKVPNHelper` | root | A LaunchDaemon that launchd keeps alive | [`macos/Helper/`](../macos/Helper/) | Owns the one OpenConnect process, the tunnel's routes and DNS, and the logout. Decides nothing about when to connect. |
 | Command `auto-kvpn` | The calling user | One request | [`macos/Client/`](../macos/Client/) | Sends a fixed operation to the app and prints the reply. |
 | Sign-in worker `auth_worker.py` | The logged-in user | One sign-in attempt | [`auth_worker.py`](../auth_worker.py), [`kvpn_gateway.py`](../kvpn_gateway.py), [`kvpn_sms.py`](../kvpn_sms.py) | Signs in to KAIST over HTTPS, reads the SMS code from Messages or receives a typed one, and returns a session cookie. |
@@ -127,6 +127,12 @@ The status panel, the menu bar icon, Settings, notifications and `auto-kvpn stat
 
 What the app needs from the Mac and the iPhone is one value, `Readiness` in [`Readiness.swift`](../macos/App/Readiness.swift). Setup shows its six items and the panel its summary line, so the two cannot disagree. It is derived from the machine's helper link and credential, kept current by the machine's own status poll, and one check round: a silent Keychain check, one `kvpn_sms.py --check`, which reports the newest KVPN text's time and never its words, and one read of the notification settings. With **Automatic SMS** off the round skips Messages and the worker accepts only a typed code. `Machine.requestedText` records whether the text of the last automatic code wait arrived.
 
+## Presence and the status view
+
+Where the app appears is one preference, `AppPresence` in [`AppPresence.swift`](../macos/App/AppPresence.swift): **Menu Bar**, **Dock and Window** or **Both**. Its decisions are pure functions of the choice: the activation policy (an accessory app without a Dock icon, or a regular app), whether the menu bar shield shows, and whether changing the choice opens or closes the status window. `PresenceApplier` applies them to AppKit and draws the state into the menu bar shield and the Dock icon. The bundle starts as an accessory (`LSUIElement`), so the menu bar choice never shows a Dock icon, and the applier turns the app regular at launch for the other two.
+
+The panel and the window are two hosts of one SwiftUI view, `StatusView` in [`StatusPresenter.swift`](../macos/App/StatusPresenter.swift), with one model. `StatusPresenter` reads one `StatusSnapshot` for both, carries out the clicks of both through the same check of what the person saw, and runs the statistics refresh only while one of them is visible. The panel has a fixed width. The window can be made wider, keeps its frame under the name `StatusWindow`, and is hidden, not released, when closed.
+
 ## Sign-in
 
 The sign-in worker follows KAIST's web sign-in in [`kvpn_gateway.py`](../kvpn_gateway.py) and reports each step to the app. Before it asks KAIST to send the SMS, it announces the request, because the text may be delivered even if the reply is lost. From that moment every failure pauses automatic sign-in instead of retrying, so that one problem cannot send many texts, and no control may start another sign-in. It then sends KAIST's redacted reply (`CodeRequestReply`) in `code-requested`, which the app saves with the sign-in's Activity row. A reply that refuses unambiguously ends the sign-in with the error kind `code-refused`.
@@ -190,7 +196,7 @@ This is a single-user trust model. Any program running as the installing user ca
 | --- | --- | --- |
 | `~/Library/Application Support/auto-kvpn/preferences.json` | App | Account name, realm, the saved Connect choice, the **Automatic SMS** setting and its format version, 2.1. Formats 1 and 2.0 are read. Another major version is refused by name, and unknown or damaged files are kept and reported, never overwritten. |
 | `~/Library/Application Support/auto-kvpn/activity.sqlite3` | App | Saved Activity: problems and renewals with their stages, outcomes and KAIST's redacted reply to the code request, for 30 days or 1,000 entries, unresolved entries kept first. One writer on a background queue. A storage error leaves the connection working. |
-| `~/Library/Preferences/local.auto-kvpn.app.plist` | App | Icon style and the panel's refresh interval |
+| `~/Library/Preferences/local.auto-kvpn.app.plist` | App | Where the app is shown, the icon style, the statistics refresh interval and the status window's frame |
 | Login Keychain | App | The KAIST password |
 | `/var/run/auto-kvpn-helper/routes.json` | Helper | The route journal. Under `/var/run`, so a restart of the Mac clears it with the routes. |
 | `/var/run/auto-kvpn-helper/session.json` | Helper | The session during an upgrade only |

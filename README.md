@@ -1,6 +1,6 @@
 # auto-kvpn
 
-Auto KVPN is a small macOS menu bar app for KAIST KVPN. Choose **Connect** once. It keeps trying to restore and renew the connection until you choose **Disconnect**. It uses OpenConnect and KAIST's web sign-in, and can read verification codes from Messages.
+Auto KVPN is a small macOS app for KAIST KVPN that lives in the menu bar, in the Dock with a status window, or both. Choose **Connect** once. It keeps trying to restore and renew the connection until you choose **Disconnect**. It uses OpenConnect and KAIST's web sign-in, and can read verification codes from Messages.
 
 **The current version, 0.3.17, is an installation candidate on `main`.** Version 1.0.0 follows the [live checks](docs/development.md#live-checks): requested and unattended renewals, sleep and network moves on the installed app. See the [changelog](CHANGELOG.md) and [releases](https://github.com/sangjinlee1012/auto-kvpn/releases). Auto KVPN is an independent project.
 
@@ -28,7 +28,7 @@ Installation builds and signs the app locally. It needs Apple's Swift Command Li
 - A working session is never ended early. When KAIST ends it at expiry, Auto KVPN signs in again without a logout. **Renew Session…** in the status panel replaces a working session at once, with a logout first. An upgrade or reinstall keeps the session, so no new SMS code is needed. Saved Activity records renewal and logout outcomes. Recovery reuses a valid session before requesting a fresh SMS code. A failed or interrupted sign-in after an SMS request pauses with an immediate Retry Now action.
 - The KAIST password lives in your login Keychain. Auto KVPN never receives or stores your Mac administrator password. Automatic SMS requires Text Message Forwarding and Full Disk Access.
 - The helper changes connection-owned routes and temporary DNS. It never rewrites saved Wi-Fi or Ethernet DNS. The gateway decides split versus full routing.
-- The live status panel updates connection changes immediately. Statistics refresh every five seconds while open, configurable in Settings.
+- The live status panel and status window update connection changes immediately. Statistics refresh every five seconds while open, configurable in Settings.
 - History covers 15 minutes, 1 hour, 6 hours or 24 hours. Click the bar to inspect a time. Performance includes an optional comparison of VPN and direct route delay. No traffic capture or telemetry.
 - After initial setup, agents running as your Mac user use the same installed controller through the `auto-kvpn` command.
 

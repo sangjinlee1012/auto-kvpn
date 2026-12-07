@@ -1,4 +1,4 @@
-// The connection summary, actions and history in the live status panel.
+// The connection summary, actions and history of the status view, in the menu bar panel and the window.
 import AppKit
 import SwiftUI
 
@@ -36,11 +36,13 @@ struct ShieldStatus {
     var needsSetup: Bool { connection == .off && missingSetup }
     private var displayedConnection: Connection { needsSetup ? .actionRequired : connection }
     var title: String { needsSetup ? "Setup required" : connection.title }
+    /// "Auto KVPN: Connected": the shield's accessibility label and the status window's title (STA-11).
+    var label: String { "Auto KVPN: \(title)" }
     var symbol: String { displayedConnection.symbol }
     var tint: Color { displayedConnection.tint }
 
-    func menuBarImage(style: MenuBarIconStyle) -> NSImage? {
-        guard let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Auto KVPN: \(title)") else { return nil }
+    func menuBarImage(style: StatusIconStyle) -> NSImage? {
+        guard let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label) else { return nil }
         if style == .color, let color = displayedConnection.statusColor {
             // The filled shield and lock occupy separate symbol layers. Keep the lock legible on green.
             let palette: [NSColor] = displayedConnection == .connected ? [.black, color] : [color]
@@ -50,6 +52,38 @@ struct ShieldStatus {
             }
         }
         image.isTemplate = true
+        return image
+    }
+
+    /// The app icon with the state's shield on a round badge in its lower right corner (STA-1). The badge is
+    /// white, so the shield keeps one look on any Dock background. Monochrome draws the shield in black.
+    func dockImage(base: NSImage, style: StatusIconStyle) -> NSImage {
+        let color = style == .color ? displayedConnection.statusColor : nil
+        // The filled shield's lock stays white on green, as the menu bar keeps it legible.
+        let palette: [NSColor] = color.map { displayedConnection == .connected ? [.white, $0] : [$0] } ?? [.black]
+        let symbol = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 200, weight: .semibold)
+                .applying(NSImage.SymbolConfiguration(paletteColors: palette)))
+        let size = NSSize(width: 512, height: 512)
+        let image = NSImage(size: size, flipped: false) { bounds in
+            base.draw(in: bounds)
+            let badge = NSRect(x: bounds.width * 0.5, y: bounds.height * 0.02, width: bounds.width * 0.48, height: bounds.height * 0.48)
+            NSColor.white.setFill()
+            NSBezierPath(ovalIn: badge).fill()
+            NSColor.black.withAlphaComponent(0.15).setStroke()
+            let outline = NSBezierPath(ovalIn: badge.insetBy(dx: 2, dy: 2))
+            outline.lineWidth = 4
+            outline.stroke()
+            if let symbol {
+                // Fit the symbol in 60 % of the badge, keeping its proportions.
+                let scale = min(badge.width * 0.6 / symbol.size.width, badge.height * 0.6 / symbol.size.height)
+                let drawn = NSSize(width: symbol.size.width * scale, height: symbol.size.height * scale)
+                symbol.draw(in: NSRect(x: badge.midX - drawn.width / 2, y: badge.midY - drawn.height / 2,
+                                       width: drawn.width, height: drawn.height))
+            }
+            return true
+        }
+        image.accessibilityDescription = label
         return image
     }
 }
@@ -147,7 +181,7 @@ struct StatusCard: View {
                     Text(snapshot.installationComplete && display.connection == .off ? "Choose Connect when you’re ready." : display.sentence)
                         .font(.callout).fixedSize(horizontal: false, vertical: true)
                     if snapshot.installationComplete && display.connection == .connecting {
-                        Text("This panel will show any confirmation you need to complete.")
+                        Text("Any confirmation you need to complete appears here.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if let retry = display.retryAt {

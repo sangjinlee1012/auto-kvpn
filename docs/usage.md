@@ -1,6 +1,6 @@
 # Using Auto KVPN
 
-Choose **Connect** once. Auto KVPN restores and renews the requested connection until **Disconnect** or **Quit and Disconnect**. Closing the menu or Settings does not stop it. For installation, updates and removal, read the [installation guide](installation.md).
+Choose **Connect** once. Auto KVPN restores and renews the requested connection until **Disconnect** or **Quit and Disconnect**. Closing the status panel, the status window or Settings does not stop it. For installation, updates and removal, read the [installation guide](installation.md).
 
 ## First connection
 
@@ -16,7 +16,7 @@ The first time Auto KVPN runs, and after each installation, it opens **Settings 
 | **Automatic SMS** | The switch is on. |
 
 1. Under **KAIST password**, choose **Open Account Settings…**. Enter your KAIST ID, KAIST password and realm, then choose **Save**. The password stays in your login Keychain. If Setup shows your account is saved, the password field still stays blank. Credentials of the older `kvpn` terminal tool are not imported.
-2. Back in **Setup**, choose **Connect**. The status panel opens at the menu bar shield and shows sign-in progress and any required action. If **System helper** has a problem, follow its repair or installation instructions first.
+2. Back in **Setup**, choose **Connect**. The status opens, in the panel at the menu bar shield or in the status window, and shows sign-in progress and any required action. If **System helper** has a problem, follow its repair or installation instructions first.
 3. If the app asks for the SMS code, choose **Enter Verification Code…** and type the current code. Once connected, Auto KVPN renews and restores the connection until you disconnect.
 
 For automatic SMS codes, turn on **Text Message Forwarding** for this Mac in the iPhone's Messages settings. Under **System Settings → Privacy & Security → Full Disk Access**, enable Auto KVPN, adding `/Applications/AutoKVPN.app` if needed. Choose **Quit & Reopen** if offered, then **Check Again** in Setup. If Setup cannot identify the KVPN sender, enter the next code manually. To type every code, turn **Automatic SMS** off: Messages is then never read, and the three Messages items show **Off by choice**, which is not a problem.
@@ -27,7 +27,19 @@ If a saved account needs permission, choose **Settings → Account → Allow Key
 
 The app keeps the KAIST password in memory while a connection is requested, including through sleep and renewal. After an upgrade or an app restart it reads the password once, without a dialog, as soon as it finds the existing session. Disconnect, changing accounts, a rejected password or app exit clears that copy. It is never written outside Keychain. Saving a password for the same account keeps a working tunnel. Changing the KAIST ID or realm restarts the connection. While a sign-in waits for its SMS code, **Save** of another account is disabled and says why, because a new sign-in would request another code.
 
-## Reading the status panel
+## Menu bar, Dock or both
+
+**Settings → General → Show Auto KVPN in**, also offered at the end of **Setup**, chooses where the app appears. The choice applies at once.
+
+| Choice | Menu bar | Dock and window |
+| --- | --- | --- |
+| **Menu Bar** (the default) | The shield, which opens the status panel | None |
+| **Dock and Window** | None | The Dock icon and the status window |
+| **Both** | The shield and its panel | The Dock icon and the status window |
+
+The status window shows the same status as the panel, with the same controls. Its title names the state, such as "Auto KVPN: Connected", and the Dock icon carries the state's shield on a badge in the same colors as the menu bar. The window stays open while you work in other apps, keeps its place and size between launches, and can be made wider for a wider history bar. A notification click shows the status in the window when there is one, otherwise in the panel.
+
+## Reading the status
 
 | Shield | State | Meaning |
 | --- | --- | --- |
@@ -60,7 +72,7 @@ While a code is awaited, saving the same account or choosing **Allow Keychain Ac
 
 There is no hourly sign-in quota. Network and tunnel recovery stay automatic, with retries at most 30 seconds apart. Once an SMS has been requested, a failed or interrupted sign-in pauses instead, and **Retry Now** starts a new attempt at once. The pause lasts through network changes and sleep while the app runs. Connect, an account change or restarting the app also start a new attempt. KAIST can still reject or limit requests itself.
 
-Click the shield to open the live status panel. Connected is green, and Action required is amber with an exclamation mark. Choose **Settings → General → Menu Bar Icon → Monochrome** for the system appearance, which keeps the exclamation mark. Connection changes appear at once while the panel is open. Statistics, connection duration and the history axis refresh every five seconds by default. Choose **Settings → General → Statistics refresh** for 2, 5, 10 or 30 seconds. This changes only the display, not how often the network is checked.
+Click the shield to open the live status panel, or open the status window. Connected is green, and Action required is amber with an exclamation mark. Choose **Settings → General → Status Icon → Monochrome** for the system appearance, which keeps the exclamation mark. Connection changes appear at once while the panel or window is open. Statistics, connection duration and the history axis refresh every five seconds by default. Choose **Settings → General → Statistics refresh** for 2, 5, 10 or 30 seconds. This changes only the display, not how often the network is checked.
 
 The action for a problem appears beside its explanation. Click the **Performance** or **Connection Details** heading to expand it. **Help**, **Settings** and the **More actions** menu stay at the bottom.
 

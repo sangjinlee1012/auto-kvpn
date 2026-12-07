@@ -1,4 +1,5 @@
-// The menu bar item, its menu and the windows it opens. Closing the menu does not stop renewal.
+// The app delegate: the menu bar shield, the Dock icon, the status panel and window, and the windows they open.
+// Closing the panel or the window does not stop renewal.
 //
 // launchd owns the running app: the login item `local.auto-kvpn.app` restarts it after any exit that the
 // person did not choose, such as a crash or the "Quit & Reopen" that System Settings sends after a privacy
@@ -20,12 +21,14 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     private var instanceLock: Int32 = -1
     private var settingsWindow: NSWindow?
     private var setup: SetupModel!
-    private var statusPopover: StatusPopover!
+    private var status: StatusPresenter!
+    private var presence: PresenceApplier!
     private var codeEntry: (prompt: WorkID<PromptWork>, alert: NSAlert)?
     private let displayPreferences = DisplayPreferences()
     private let activityStore = ActivityStore()
     private var activityUpdates: AnyCancellable?
     private var iconStyleUpdates: AnyCancellable?
+    private var presenceUpdates: AnyCancellable?
     private var administratorError = "The administrator operation could not be completed."
 
     static let loginItem = "local.auto-kvpn.app"
@@ -53,7 +56,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             setup.remove = { [weak self] in self?.remove() }
             setup.checked = { [weak self] in self?.setupChecked() }
             item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-            statusPopover = StatusPopover(preferences: displayPreferences, readSnapshot: { [unowned self] in
+            presence = PresenceApplier(item: item)
+            presence.apply(displayPreferences.presence)
+            status = StatusPresenter(preferences: displayPreferences, readSnapshot: { [unowned self] in
                 readStatus()
             }, perform: { [weak self] command in self?.performMenuCommand(command) }, staleAction: { [weak self] in
                 DispatchQueue.main.async { self?.show("The connection changed. Choose the current action.") }
@@ -66,11 +71,15 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             })
             activityUpdates = activityStore.$recentProblems.dropFirst().sink { [weak self] _ in
                 // The publisher fires before its value is assigned.
-                DispatchQueue.main.async { self?.statusPopover.update() }
+                DispatchQueue.main.async { self?.status.update() }
             }
             iconStyleUpdates = displayPreferences.$iconStyle.dropFirst().sink { [weak self] style in
                 guard let self, item != nil else { return }
                 updateShield(style: style)
+            }
+            // The choice applies at once, without a restart (STA-10).
+            presenceUpdates = displayPreferences.$presence.dropFirst().sink { [weak self] choice in
+                self?.applyPresence(choice)
             }
             item.button?.target = self
             item.button?.action = #selector(toggleStatus)
@@ -147,19 +156,26 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         return snapshot
     }
 
-    private func updateShield(style: MenuBarIconStyle) {
+    private func updateShield(style: StatusIconStyle) {
         let blocker = setup.readiness.connectBlocker
         let display = controller.display
         let shield = ShieldStatus(connection: display.connection, missingSetup: blocker != nil)
-        item.button?.image = shield.menuBarImage(style: style)
-        let detail = shield.needsSetup ? blocker?.detail ?? "" : display.sentence
-        item.button?.toolTip = "Auto KVPN: \(shield.title). \(detail)"
-        item.button?.setAccessibilityLabel("Auto KVPN: \(shield.title)")
+        presence.show(shield, detail: shield.needsSetup ? blocker?.detail ?? "" : display.sentence, style: style)
+    }
+
+    /// Applies a new Show Auto KVPN in choice: the policy and the shield, then the window and the Dock icon.
+    private func applyPresence(_ choice: AppPresence) {
+        switch presence.apply(choice) {
+        case .show: status.showWindow()
+        case .close: status.closeWindow()
+        case .keep: break
+        }
+        updateShield(style: displayPreferences.iconStyle)
     }
 
     private func update() {
         guard item != nil else { return }
-        statusPopover?.update()
+        status?.update()
         updateShield(style: displayPreferences.iconStyle)
         let display = controller.display
         let alert = notificationPolicy.alert(display, requested: controller.settings.desired, now: Date())
@@ -179,7 +195,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
 
     @objc private func toggleStatus() {
         guard let button = item.button else { return }
-        statusPopover.toggle(from: button)
+        status.toggle(from: button)
     }
 
     private func performMenuCommand(_ command: StatusCommand) {
@@ -207,7 +223,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         case .renewSession(let times): controller.renewSession(times)
         case .replaceOtherSession(let signIn): controller.replaceOtherSession(signIn)
         case .enterCode(let prompt): enterCode(prompt)
-        case .compareRoutes: controller.compareRoutes { [weak self] in self?.statusPopover.update() }
+        case .compareRoutes: controller.compareRoutes { [weak self] in self?.status.update() }
         case .changeAccount: showSettings(tab: "account")
         }
     }
@@ -318,10 +334,15 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         else { showConnectionStatus() }
     }
 
+    /// The current status in the window when the app has one, otherwise in the panel at the shield (STA-4).
     private func showConnectionStatus() {
         guard let button = item?.button else { return }
-        NSApp.activate(ignoringOtherApps: true)
-        if !statusPopover.show(from: button) { showSettings(tab: "setup") }
+        switch displayPreferences.presence.statusSurface {
+        case .window: status.showWindow()
+        case .panel:
+            NSApp.activate(ignoringOtherApps: true)
+            if !status.show(from: button) { showSettings(tab: "setup") }
+        }
     }
 
     private func showStatusFromSettings() {
@@ -380,7 +401,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         codeEntry = nil
         code.stringValue = ""
         alert.window.orderOut(nil)
-        if !cancelled, !statusPopover.popover.isShown { toggleStatus() }
+        if !cancelled, !status.isOpen { showConnectionStatus() }
     }
 
     @objc private func about() {

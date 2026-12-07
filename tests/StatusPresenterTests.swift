@@ -1,12 +1,14 @@
-// Live popover ownership, visible-only refresh and action semantics. Fixtures never start a VPN or read personal settings.
+// The status view in the panel and the window: one model, visible-only refresh and action semantics. Fixtures never
+// start a VPN or read personal settings.
 import AppKit
+import SwiftUI
 import Testing
 @testable import KVPNCore
 
 @MainActor @Suite(.serialized)
-struct PopoverTests {
+struct StatusPresenterTests {
     private func preferences() -> DisplayPreferences {
-        DisplayPreferences(defaults: UserDefaults(suiteName: "AutoKVPN.PopoverTests")!)
+        DisplayPreferences(defaults: UserDefaults(suiteName: "AutoKVPN.StatusPresenterTests")!)
     }
 
     /// A snapshot of a machine that `prepare` brings into a state.
@@ -21,10 +23,10 @@ struct PopoverTests {
         _ = NSApplication.shared
         let preferences = preferences()
         preferences.refreshInterval = .twoSeconds
-        defer { UserDefaults.standard.removePersistentDomain(forName: "AutoKVPN.PopoverTests") }
+        defer { UserDefaults.standard.removePersistentDomain(forName: "AutoKVPN.StatusPresenterTests") }
         var current = snapshot()
         #expect(current.display.connection == .connecting)
-        let panel = StatusPopover(preferences: preferences, readSnapshot: { current }, perform: { _ in }, staleAction: {})
+        let panel = StatusPresenter(preferences: preferences, readSnapshot: { current }, perform: { _ in }, staleAction: {})
         let view = try #require(panel.popover.contentViewController?.view)
         #expect(panel.refreshTimerInterval == nil)
         panel.popoverWillShow(Notification(name: NSPopover.willShowNotification))
@@ -55,12 +57,48 @@ struct PopoverTests {
         panel.popoverWillClose(Notification(name: NSPopover.willCloseNotification))
     }
 
+    /// The window hosts the same view as the panel: one model, so both show the same snapshot, and a click in
+    /// either goes through the same check of what the person saw. The window can be made wider, keeps its place,
+    /// stays open behind other apps, refreshes while visible, and its title shows the state.
+    /// Checks STA-11.
+    @Test func theWindowAndThePanelShowOneViewOfOneSnapshot() throws {
+        _ = NSApplication.shared
+        var current = snapshot()
+        var commands: [StatusCommand] = []
+        let presenter = StatusPresenter(preferences: preferences(), readSnapshot: { current },
+                                        perform: { commands.append($0) }, staleAction: {})
+        let window = presenter.makeWindow()
+        let panelView = try #require((presenter.popover.contentViewController as? NSHostingController<StatusView>)?.rootView)
+        let windowView = try #require((window.contentView as? NSHostingView<StatusView>)?.rootView)
+        #expect(panelView.model === windowView.model)
+        #expect(panelView.layout == .panel)
+        #expect(windowView.layout == .window)
+        #expect(window.styleMask.contains(.resizable))
+        #expect(!window.hidesOnDeactivate)
+        #expect(window.frameAutosaveName == StatusPresenter.windowFrameName)
+        #expect(presenter.refreshTimerInterval == nil)
+        presenter.windowDidShow()
+        #expect(presenter.refreshTimerInterval != nil)
+        current = snapshot { $0.awaitConsent(until: MachineBench.start.addingTimeInterval(120)) }
+        presenter.update()
+        #expect(window.title == "Auto KVPN: Action required")
+        #expect(panelView.model.snapshot.display == current.display)
+        let shown = windowView.model.snapshot
+        let consent = try #require(shown.display.action(for: .replaceSession))
+        windowView.perform(.act(consent), shown)
+        panelView.perform(.act(consent), shown)
+        #expect(commands == [.act(consent), .act(consent)])
+        window.close()
+        #expect(presenter.refreshTimerInterval == nil)
+        #expect(commands.count == 2)
+    }
+
     /// Checks STA-3.
     @Test func aDisplayedDisconnectNeverTurnsIntoConnect() {
         _ = NSApplication.shared
         var current = snapshot()
         var commands: [StatusCommand] = []
-        let panel = StatusPopover(preferences: preferences(), readSnapshot: { current }, perform: { commands.append($0) }, staleAction: {})
+        let panel = StatusPresenter(preferences: preferences(), readSnapshot: { current }, perform: { commands.append($0) }, staleAction: {})
         let shown = panel.snapshot
         #expect(shown.display.actions.contains(.disconnect))
         var off = MachineBench(requested: false)
@@ -82,7 +120,7 @@ struct PopoverTests {
         var stale = 0
         var accept = false
         var replaceWhileConfirming = false
-        let panel = StatusPopover(preferences: preferences(), readSnapshot: { current }, perform: { commands.append($0) },
+        let panel = StatusPresenter(preferences: preferences(), readSnapshot: { current }, perform: { commands.append($0) },
                                   staleAction: { stale += 1 }, confirmRenewal: { alert in
             confirmations += 1
             #expect(alert.buttons.map(\.title) == ["Cancel", "Renew Session"])
@@ -112,7 +150,7 @@ struct PopoverTests {
         var current = snapshot { $0.awaitConsent(until: deadline) }
         var commands: [StatusCommand] = []
         var stale = false
-        let panel = StatusPopover(preferences: preferences(), readSnapshot: { current }, perform: { commands.append($0) }, staleAction: { stale = true })
+        let panel = StatusPresenter(preferences: preferences(), readSnapshot: { current }, perform: { commands.append($0) }, staleAction: { stale = true })
         let shown = panel.snapshot
         let action = try #require(shown.display.action(for: .replaceSession))
         // A later sign-in asks the same question. Consent applies only to the verified sign-in shown (SGN-7).
@@ -135,7 +173,7 @@ struct PopoverTests {
         current.readiness = Readiness(states: [.notifications: .problem(off)])
         var commands: [StatusCommand] = []
         var stale = false
-        let panel = StatusPopover(preferences: preferences(), readSnapshot: { current }, perform: { commands.append($0) },
+        let panel = StatusPresenter(preferences: preferences(), readSnapshot: { current }, perform: { commands.append($0) },
                                   staleAction: { stale = true })
         let shown = panel.snapshot
         #expect(shown.readiness?.lineAction == .fix(.notifications, .allowNotifications))
@@ -175,6 +213,10 @@ struct PopoverTests {
         #expect(renewing.title == "Renewing")
         #expect(renewing.menuBarImage(style: .color)?.isTemplate == true)
         #expect(renewing.menuBarImage(style: .monochrome)?.isTemplate == true)
+        // The Dock icon carries the same state and says it to VoiceOver.
+        let dock = connected.dockImage(base: NSImage(size: NSSize(width: 512, height: 512)), style: .color)
+        #expect(dock.accessibilityDescription == "Auto KVPN: Connected")
+        #expect(blocked.dockImage(base: NSImage(), style: .monochrome).accessibilityDescription == "Auto KVPN: Setup required")
     }
 
     @Test func controllerDeadlinesRunDuringMenuTrackingAndCanBeCancelled() {

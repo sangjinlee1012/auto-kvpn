@@ -11,7 +11,7 @@ struct SettingsView: View {
         TabView(selection: $model.tab) {
             SettingsPage { GeneralView(preferences: preferences) }
                 .tabItem { Label("General", systemImage: "gearshape") }.tag("general")
-            SettingsPage { SetupView(model: model) }
+            SettingsPage { SetupView(model: model, preferences: preferences) }
                 .tabItem { Label("Setup", systemImage: "checklist") }.tag("setup")
             SettingsPage { AccountView(model: model) }
                 .tabItem { Label("Account", systemImage: "person.crop.circle") }.tag("account")
@@ -19,7 +19,7 @@ struct SettingsView: View {
                 .tabItem { Label("Activity", systemImage: "clock") }.tag("activity")
         }
         .padding(20)
-        .frame(width: 520, height: 420)
+        .frame(width: 520, height: 460)
     }
 }
 
@@ -38,14 +38,16 @@ struct GeneralView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            PresencePicker(preferences: preferences)
+            Divider()
             HStack {
-                Text("Menu Bar Icon")
+                Text("Status Icon")
                 Spacer()
-                Picker("Menu Bar Icon", selection: $preferences.iconStyle) {
-                    ForEach(MenuBarIconStyle.allCases) { style in Text(style.rawValue).tag(style) }
+                Picker("Status Icon", selection: $preferences.iconStyle) {
+                    ForEach(StatusIconStyle.allCases) { style in Text(style.rawValue).tag(style) }
                 }.labelsHidden().frame(width: 180)
             }
-            Text("Color uses green when connected and amber when action is required. Monochrome follows the macOS menu bar appearance.")
+            Text("Color uses green when connected and amber when action is required, in the menu bar and on the Dock icon. Monochrome follows the macOS menu bar appearance.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             HStack {
@@ -55,7 +57,7 @@ struct GeneralView: View {
                     ForEach(DisplayRefreshInterval.allCases) { interval in Text(interval.title).tag(interval) }
                 }.labelsHidden().frame(width: 180)
             }
-            Text("While the status panel is open. Connection status and actions update immediately.")
+            Text("While the status panel or window is open. Connection status and actions update immediately.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Text("Network checks still run about once per minute. A faster display refresh does not send extra probes or sign-in requests.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -63,9 +65,29 @@ struct GeneralView: View {
     }
 }
 
-/// The one readiness list (RDY-1): every item with its state and its fix, then Connect.
+/// Show Auto KVPN in (STA-10), in General and on the Setup page. It applies at once.
+struct PresencePicker: View {
+    @ObservedObject var preferences: DisplayPreferences
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Show Auto KVPN in")
+                Spacer()
+                Picker("Show Auto KVPN in", selection: $preferences.presence) {
+                    ForEach(AppPresence.allCases) { presence in Text(presence.title).tag(presence) }
+                }.labelsHidden().frame(width: 180)
+            }
+            Text("Menu Bar shows a shield that opens the status panel. Dock and Window shows a Dock icon and a status window instead. Both shows all of them.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// The one readiness list (RDY-1): every item with its state and its fix, then where the app is shown and Connect.
 struct SetupView: View {
     @ObservedObject var model: SetupModel
+    @ObservedObject var preferences: DisplayPreferences
 
     var body: some View {
         let readiness = model.readiness
@@ -80,6 +102,8 @@ struct SetupView: View {
                     ForEach(Readiness.Item.allCases, id: \.self) { item in
                         row(item, readiness)
                     }
+                    Divider()
+                    PresencePicker(preferences: preferences)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.trailing, 8)
