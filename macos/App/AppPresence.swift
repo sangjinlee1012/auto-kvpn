@@ -2,6 +2,7 @@
 // the person's choice, and its decisions are pure functions of it. `PresenceApplier` is the thin layer that
 // applies them to AppKit: the activation policy, the status item and the Dock icon.
 import AppKit
+import Darwin
 
 /// The **Show Auto KVPN in** choice. There is no choice with neither, so the app is always reachable.
 enum AppPresence: String, CaseIterable, Identifiable {
@@ -49,6 +50,15 @@ enum AppPresence: String, CaseIterable, Identifiable {
     /// Where a notification click shows the current status (STA-4): the window when the app has one, otherwise
     /// the panel at the menu bar shield.
     var statusSurface: StatusSurface { showsDock ? .window : .panel }
+
+    /// Whether the window opens once the first check round has answered after a launch (STA-13). A launch the
+    /// person asked for, from Finder or Spotlight, shows it. A login launch, and launchd's restart after an
+    /// exit nobody chose, show it only when action is required or Setup has a problem, so a connection that
+    /// simply comes up shows only the Dock icon.
+    func showsWindowAtLaunch(openedByPerson: Bool, connection: Connection, readiness: Readiness) -> Bool {
+        guard showsDock else { return false }
+        return openedByPerson || connection == .actionRequired || !readiness.problems.isEmpty
+    }
 
     // MARK: Closing, reopening and quitting (STA-12)
 
@@ -109,6 +119,19 @@ struct DockMenuItem: Equatable {
         return [request,
                 DockMenuItem(title: "Renew Session…", command: display.renewableSession.map { .act(.renewSession($0)) }),
                 DockMenuItem(title: "Settings…", command: .settings)]
+    }
+}
+
+/// A copy opened from Finder or Spotlight hands over to launchd, which starts the app as at login. This empty,
+/// user-owned directory tells the started app that the person opened it, so it shows its window (STA-13).
+enum OpenRequest {
+    static func mark(in directory: String = AccountSettings.directory) {
+        mkdir(directory + "/open-requested", 0o700)
+    }
+
+    /// Whether the person opened the app, once: the mark is removed as it is read.
+    static func consume(in directory: String = AccountSettings.directory) -> Bool {
+        rmdir(directory + "/open-requested") == 0
     }
 }
 

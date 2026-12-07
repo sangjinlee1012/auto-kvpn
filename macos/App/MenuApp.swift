@@ -29,6 +29,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     private var activityUpdates: AnyCancellable?
     private var iconStyleUpdates: AnyCancellable?
     private var presenceUpdates: AnyCancellable?
+    /// Whether this launch is the person's, from Finder or Spotlight, rather than a login or launchd's restart.
+    private var openedByPerson = false
     private var administratorError = "The administrator operation could not be completed."
 
     static let loginItem = "local.auto-kvpn.app"
@@ -45,7 +47,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
                 account.desired = false
                 try account.save()
             }
-            if ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] != Self.loginItem, try handOverToLaunchd() { exit(0) }
+            if ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] != Self.loginItem {
+                OpenRequest.mark()
+                if try handOverToLaunchd() { exit(0) }
+            }
+            // Started by launchd for this person's open, or a copy that runs by itself without a login item.
+            openedByPerson = OpenRequest.consume()
             controller = Controller(settings: account, recordActivity: activityStore.record)
             let notificationSender = Notifier(delegate: self)
             notifier = notificationSender
@@ -236,13 +243,18 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
 
     @objc private func showStatusWindow() { showConnectionStatus() }
 
-    /// The first run and each installation open Setup once its first check round has answered (RDY-3).
-    /// Login and renewal update the shield.
+    /// The first run and each installation open Setup once its first check round has answered (RDY-3). In the
+    /// Dock, a login launch opens the window only when something needs the person (STA-13). Login and renewal
+    /// update the shield.
     private var checkedOnce = false
     private func setupChecked() {
         update()
         guard !checkedOnce else { return }
         checkedOnce = true
+        if displayPreferences.presence.showsWindowAtLaunch(openedByPerson: openedByPerson, connection: controller.display.connection,
+                                                           readiness: setup.readiness) {
+            status.showWindow()
+        }
         if setup.opensAtLaunch { showSettings(tab: "setup") }
     }
 

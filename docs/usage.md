@@ -41,6 +41,8 @@ The status window shows the same status as the panel, with the same controls. It
 
 Closing the window keeps the app and the connection running, and the Dock icon keeps showing the state. Click the Dock icon, or open Auto KVPN from Finder or Spotlight, to show the window again. The Dock icon's menu offers **Connect** or **Disconnect**, **Renew Session…** and **Settings…**, enabled as in the status. **Quit** from the Dock or ⌘Q asks "Quit Auto KVPN and disconnect KVPN?", because quitting disconnects: choose **Cancel** to keep the connection, or **Quit and Disconnect**. Logging out or shutting down the Mac does not ask.
 
+At login, with the Dock icon shown, the window opens only when action is required or Setup has a problem. Otherwise only the Dock icon appears, and it turns green when the connection comes up. Opening the app from Finder or Spotlight always shows the window.
+
 ## Reading the status
 
 | Shield | State | Meaning |

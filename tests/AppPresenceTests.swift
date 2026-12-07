@@ -84,4 +84,33 @@ struct AppPresenceTests {
         let blocked = Readiness(states: [.helper: .ready(""), .password: .problem(missing)])
         #expect(DockMenuItem.items(off.display, readiness: blocked).first == DockMenuItem(title: "Connect", command: nil))
     }
+
+    /// A login launch in the Dock shows the window only when action is required or Setup has a problem. A
+    /// launch the person asked for shows it, and the menu bar alone never opens one. The open mark is read once.
+    /// Checks STA-13.
+    @Test func aLoginLaunchShowsTheWindowOnlyWhenNeeded() throws {
+        let ready = Readiness(states: Dictionary(uniqueKeysWithValues: Readiness.Item.allCases.map { ($0, .ready("")) }))
+        let off = Readiness.Shortfall(label: "Notifications off", detail: "", fix: .allowNotifications)
+        let problem = Readiness(states: ready.states.merging([.notifications: .problem(off)]) { $1 })
+        let connections: [Connection] = [.off, .connecting, .renewing, .waiting, .actionRequired, .connected]
+        for presence in [AppPresence.dockAndWindow, .both] {
+            for connection in connections {
+                #expect(presence.showsWindowAtLaunch(openedByPerson: false, connection: connection, readiness: ready)
+                        == (connection == .actionRequired), "\(presence), \(connection)")
+                #expect(presence.showsWindowAtLaunch(openedByPerson: false, connection: connection, readiness: problem))
+                #expect(presence.showsWindowAtLaunch(openedByPerson: true, connection: connection, readiness: ready))
+            }
+        }
+        for connection in connections {
+            #expect(!AppPresence.menuBar.showsWindowAtLaunch(openedByPerson: true, connection: connection, readiness: problem))
+        }
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: folder) }
+        #expect(!OpenRequest.consume(in: folder))
+        OpenRequest.mark(in: folder)
+        #expect(OpenRequest.consume(in: folder))
+        #expect(!OpenRequest.consume(in: folder))
+    }
 }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- At login in **Dock and Window** or **Both**, the window opens only when action is required or Setup has a problem. Otherwise only the Dock icon appears. Opening the app from Finder or Spotlight shows the window.
 - Closing the status window keeps the app and the connection running. The Dock icon, or opening the app from Finder or Spotlight, shows the window again. The Dock icon's menu offers **Connect** or **Disconnect**, **Renew Session…** and **Settings…**. **Quit** from the Dock and ⌘Q ask "Quit Auto KVPN and disconnect KVPN?" before disconnecting, also from the menu bar panel, where ⌘Q earlier quit at once. The app has a menu bar of its own while it is in the Dock, with Edit and Window menus.
 - **Settings → General → Show Auto KVPN in**, also at the end of **Setup**, puts the app in the **Menu Bar** (the default), in the **Dock and Window**, or **Both**. The choice applies at once. The status window shows the same status as the panel, with the same controls, can be made wider for a wider history bar, keeps its place between launches and names the state in its title. The Dock icon shows the state on a badge. A notification click opens the window when there is one.
 - **Menu Bar Icon** in General is now **Status Icon**, because it also colors the Dock icon's badge. The status line "This panel will show any confirmation you need to complete." now reads "Any confirmation you need to complete appears here.", because it also appears in the window.
