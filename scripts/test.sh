@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
+python3 scripts/check-docs.py
 python3 -m unittest discover -s tests -v
 frameworks="$(xcode-select -p)/Library/Developer/Frameworks"
 swift test --disable-xctest --scratch-path build/swift-tests -Xswiftc -F -Xswiftc "$frameworks"

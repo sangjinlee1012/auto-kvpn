@@ -10,9 +10,11 @@ root would stop Claude Code from reading nested AGENTS.md files.
   system. A change is accepted against these pages, and an agreed decision changes them in the
   same commit.
 - How it is built: `docs/architecture.md`. How it is checked: `docs/development.md`, which also
-  lists the live checks.
+  lists the project's tools and the live checks.
 - Users' guides: `docs/installation.md`, `docs/usage.md`, `docs/recovery.md`.
-- Work in progress: the working-state store (`working-state` skill).
+- Work in progress: the working-state store (`working-state` skill). The design and plan of a
+  change in progress live there, not in `docs/`, because the pages describe only the system as
+  it is.
 
 ## Invariants
 
