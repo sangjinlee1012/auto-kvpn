@@ -614,6 +614,21 @@ struct ControllerTests {
         })
     }
 
+    /// The command's four operations reach the controller, and any other request is refused.
+    /// Checks CLI-1.
+    @Test func theCommandOffersOnlyItsFourOperations() {
+        let fixture = ControllerFixture()
+        guard case .status = fixture.controller.handle(["operation": "connect"]) else { Issue.record("connect refused"); return }
+        #expect(fixture.controller.settings.desired)
+        guard case .status = fixture.controller.handle(["operation": "status"]) else { Issue.record("status refused"); return }
+        guard case .activity = fixture.controller.handle(["operation": "activity"]) else { Issue.record("activity refused"); return }
+        guard case .status = fixture.controller.handle(["operation": "disconnect"]) else { Issue.record("disconnect refused"); return }
+        #expect(!fixture.controller.settings.desired)
+        #expect(fixture.controller.handle(["operation": "submitCode"]) == .error("Unsupported operation."))
+        #expect(fixture.controller.handle(["operation": "connect", "password": "synthetic"]) == .error("Invalid request."))
+        #expect(fixture.controller.handle([:]) == .error("Invalid request."))
+    }
+
     @Test func aFailedSaveIsNotReportedAsAnAcceptedCommand() {
         let fixture = ControllerFixture()
         fixture.saveError = KVPNError.message("Disk unavailable.")
