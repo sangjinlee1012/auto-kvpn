@@ -225,7 +225,7 @@ struct ControllerTests {
         fixture.endSessionAtExpiry()
         #expect(fixture.authentication.starts == 2)
         #expect(fixture.passwordReads == 1)
-        fixture.authentication.event?(["event": "error", "kind": "account", "message": "Password rejected."])
+        fixture.authentication.event?(["event": "error", "kind": "account", "reason": "rejected"])
         fixture.controller.retryNow()
         #expect(fixture.passwordReads == 2)
         #expect(fixture.controller.connection == .actionRequired)
@@ -241,7 +241,7 @@ struct ControllerTests {
         fixture.deliverSession()
         fixture.advance(2)
         fixture.endSessionAtExpiry()
-        fixture.authentication.event?(["event": "error", "kind": "account", "message": "Credential repair required."])
+        fixture.authentication.event?(["event": "error", "kind": "account", "reason": "rejected"])
         try fixture.controller.updateAccount(username: "synthetic", realm: "KAIST Members", savedPassword: "repaired")
         fixture.authentication.event?(["event": "replacement", "expires_at": fixture.now.timeIntervalSince1970 + 300])
         fixture.controller.replaceOtherSession()
@@ -277,7 +277,7 @@ struct ControllerTests {
         fixture.adoptConnectedSession()
         #expect(fixture.passwordReads == 1)
         #expect(fixture.controller.connection == .actionRequired)
-        #expect(fixture.controller.finding?.fix == .account)
+        #expect(fixture.controller.problem?.fix == .account)
         #expect(fixture.controller.message.contains("-25293"))
         #expect(fixture.controller.renewalContext == nil)
         fixture.controller.measure()
@@ -311,7 +311,7 @@ struct ControllerTests {
         fixture.endSessionAtExpiry()
         #expect(fixture.authentication.starts == 0)
         #expect(fixture.controller.connection == .actionRequired)
-        #expect(fixture.controller.finding?.fix == .account)
+        #expect(fixture.controller.problem?.fix == .account)
         let database = try ActivityDatabase(path: ":memory:", now: fixture.now)
         for change in fixture.activityChanges { try database.record(change, at: fixture.now) }
         let page = try database.page(since: fixture.now.addingTimeInterval(-1), through: fixture.now, filter: .renewals, index: 0)
@@ -426,7 +426,7 @@ struct ControllerTests {
     @Test func aPausedAuthenticationRemainsObservedWhileHeartbeatRepliesArrive() throws {
         let fixture = ControllerFixture()
         fixture.controller.connect()
-        fixture.authentication.event?(["event": "error", "kind": "account", "message": "Correct the password."])
+        fixture.authentication.event?(["event": "error", "kind": "account", "reason": "rejected"])
         let start = fixture.now
         for _ in 0..<12 { fixture.advance(10) }
         let interval = try #require(fixture.controller.statistics.intervals(at: fixture.now).last)
@@ -599,7 +599,7 @@ struct ControllerTests {
         fixture.server = .unreachable
         fixture.controller.connect()
         #expect(fixture.controller.connection == .waiting)
-        #expect(fixture.controller.finding?.link == .server)
+        #expect(fixture.controller.problem?.link == .server)
         #expect(fixture.authentication.starts == 0)
         for _ in 0..<8 { fixture.advance(30) }
         #expect(fixture.authentication.starts == 0)
@@ -623,7 +623,7 @@ struct ControllerTests {
         fixture.controller.connect()
         fixture.authentication.event?(["event": "replacement", "expires_at": fixture.now.addingTimeInterval(120).timeIntervalSince1970])
         #expect(fixture.controller.connection == .actionRequired)
-        #expect(fixture.controller.finding?.fix == .replaceSession)
+        #expect(fixture.controller.problem?.fix == .replaceSession)
         #expect(!fixture.controller.retryAvailable)
         #expect(fixture.controller.links[.signIn] != false)
         fixture.controller.retryNow()
@@ -642,7 +642,7 @@ struct ControllerTests {
         let fixture = ControllerFixture()
         fixture.initial.desired = true
         fixture.controller.refresh()
-        fixture.authentication.event?(["event": "error", "kind": "network", "message": "No answer."])
+        fixture.authentication.event?(["event": "error", "kind": "network", "reason": "unreachable"])
         fixture.advance(30)
         #expect(fixture.authentication.starts == 2)
         #expect(fixture.authentication.confirmations == 0)
@@ -676,7 +676,7 @@ struct ControllerTests {
         fixture.advance(121)
         fixture.controller.replaceOtherSession()
         #expect(fixture.authentication.confirmations == 0)
-        #expect(fixture.controller.finding?.fix == .restartReplacement)
+        #expect(fixture.controller.problem?.fix == .restartReplacement)
         #expect(fixture.controller.message.contains("Confirmation expired"))
         #expect(fixture.controller.confirmationExpiresAt == nil)
         #expect(!fixture.controller.retryAvailable)
@@ -692,7 +692,7 @@ struct ControllerTests {
         fixture.authentication.event?(["event": "replacement", "expires_at": fixture.now.addingTimeInterval(300).timeIntervalSince1970])
         fixture.authentication.event?(["event": "error", "kind": "replacement-expired"])
         fixture.advance(3600)
-        #expect(fixture.controller.finding?.fix == .restartReplacement)
+        #expect(fixture.controller.problem?.fix == .restartReplacement)
         #expect(fixture.authentication.starts == 1)
         fixture.controller.replaceOtherSession()
         #expect(fixture.authentication.starts == 2)
@@ -704,7 +704,7 @@ struct ControllerTests {
         fixture.controller.connect()
         fixture.authentication.event?(["event": "code", "automatic": false])
         let expired = try #require(fixture.controller.codePrompt)
-        fixture.authentication.event?(["event": "error", "kind": "code", "message": "This sign-in has ended. Choose Retry Now."])
+        fixture.authentication.event?(["event": "error", "kind": "code"])
         #expect(fixture.controller.codePrompt == nil)
         #expect(fixture.controller.retryAvailable)
         fixture.controller.retryNow()
@@ -723,7 +723,7 @@ struct ControllerTests {
         fixture.server = .unreachable
         fixture.controller.connect()
         #expect(fixture.controller.connection == .actionRequired)
-        #expect(fixture.controller.finding?.fix == .signInPage)
+        #expect(fixture.controller.problem?.fix == .signInPage)
         #expect(fixture.controller.status()["fix"] as? String == "sign-in-page")
         // Signing in to the portal is noticed by the next check, without Retry Now.
         fixture.internet = .reachable(milliseconds: 9)
@@ -736,21 +736,40 @@ struct ControllerTests {
         let fixture = ControllerFixture()
         fixture.controller.connect()
         fixture.authentication.event?(["event": "code", "automatic": false, "reason": "permission",
-                                       "message": "Turn on Auto KVPN in Full Disk Access."])
+                                       "deadline": fixture.now.timeIntervalSince1970 + 300])
         #expect(fixture.controller.connection == .actionRequired)
         #expect(fixture.controller.awaitingCode)
         #expect(!fixture.controller.retryAvailable)
         let cancellations = fixture.authentication.cancellations
         fixture.controller.retryNow()
         #expect(fixture.authentication.cancellations == cancellations)
-        #expect(fixture.controller.message == "Turn on Auto KVPN in Full Disk Access.")
+        // The app owns the sentence: the worker sends only the reason.
+        #expect(fixture.controller.message.contains("Turn on Auto KVPN in Full Disk Access"))
         #expect(fixture.controller.status()["fix"] as? String == "full-disk-access")
-        fixture.authentication.event?(["event": "error", "kind": "code", "reason": "permission",
-                                       "message": "No verification code arrived within two minutes."])
+        fixture.authentication.event?(["event": "error", "kind": "code", "reason": "permission"])
         #expect(fixture.controller.connection == .actionRequired)
-        #expect(fixture.controller.finding?.fix == .fullDiskAccess)
+        #expect(fixture.controller.message.contains("allow Auto KVPN in Full Disk Access"))
+        #expect(fixture.controller.problem?.fix == .fullDiskAccess)
         #expect(!fixture.controller.awaitingCode)
         #expect(fixture.controller.retryAvailable)
+    }
+
+    @Test func theAppWritesEverySignInSentenceFromTheWorkersCodes() {
+        let cases: [([String: Any], String)] = [
+            (["kind": "protocol", "reason": "login-form"], "did not show a login form"),
+            (["kind": "protocol", "reason": "http", "http_status": 404], "returned HTTP 404"),
+            (["kind": "security", "reason": "certificate"], "certificate could not be verified"),
+            (["kind": "session", "reason": "kept"], "was not replaced"),
+            // Only an identifier survives, so page content cannot reach the menu or a notification.
+            (["kind": "unexpected", "error_type": "<b>page text</b>"], "unexpected error."),
+        ]
+        for (event, sentence) in cases {
+            let fixture = ControllerFixture()
+            fixture.controller.connect()
+            fixture.authentication.event?(["event": "error"].merging(event) { $1 })
+            #expect(fixture.controller.connection == .actionRequired)
+            #expect(fixture.controller.message.contains(sentence), "\(fixture.controller.message)")
+        }
     }
 
     @Test func automaticCodeWaitKeepsConnecting() {
@@ -758,7 +777,7 @@ struct ControllerTests {
         fixture.controller.connect()
         fixture.authentication.event?(["event": "code", "automatic": true])
         #expect(fixture.controller.connection == .connecting)
-        #expect(fixture.controller.finding == nil)
+        #expect(fixture.controller.problem == nil)
     }
 
     @Test func missingPasswordPointsToAccountSettings() {
@@ -766,7 +785,7 @@ struct ControllerTests {
         fixture.passwordError = KVPNError.message("No KAIST password is saved.")
         fixture.controller.connect()
         #expect(fixture.controller.connection == .actionRequired)
-        #expect(fixture.controller.finding?.fix == .account)
+        #expect(fixture.controller.problem?.fix == .account)
         #expect(fixture.authentication.starts == 0)
     }
 
@@ -866,10 +885,10 @@ struct ControllerTests {
     @Test func accountFailurePausesWithoutClearingIntentOrAutomaticallyRetrying() {
         let fixture = ControllerFixture()
         fixture.controller.connect()
-        fixture.authentication.event?(["event": "error", "kind": "account", "message": "Correct the password."])
+        fixture.authentication.event?(["event": "error", "kind": "account", "reason": "rejected"])
         fixture.advance(30)
         #expect(fixture.controller.connection == .actionRequired)
-        #expect(fixture.controller.finding?.fix == .account)
+        #expect(fixture.controller.problem?.fix == .account)
         #expect(fixture.saved.desired)
         #expect(fixture.authentication.starts == 1)
     }
@@ -878,7 +897,7 @@ struct ControllerTests {
         let fixture = ControllerFixture()
         fixture.controller.connect()
         fixture.authentication.event?(["event": "sms-requested"])
-        fixture.authentication.event?(["event": "error", "kind": "network", "message": "No answer."])
+        fixture.authentication.event?(["event": "error", "kind": "network", "reason": "unreachable"])
         #expect(fixture.controller.connection == .actionRequired)
         #expect(fixture.controller.retryAvailable)
         fixture.controller.networkChanged(false)
@@ -891,7 +910,7 @@ struct ControllerTests {
         for _ in 0..<4 {
             fixture.controller.retryNow()
             fixture.authentication.event?(["event": "sms-requested"])
-            fixture.authentication.event?(["event": "error", "kind": "network", "message": "No answer."])
+            fixture.authentication.event?(["event": "error", "kind": "network", "reason": "unreachable"])
         }
         #expect(fixture.authentication.starts == 5)
         #expect(fixture.controller.retryAvailable)
@@ -994,7 +1013,7 @@ struct ControllerTests {
         #expect(fixture.controller.connection == .connected)
         fixture.advance(10)
         #expect(fixture.controller.connection == .actionRequired)
-        #expect(fixture.controller.finding?.fix == .repairHelper)
+        #expect(fixture.controller.problem?.fix == .repairHelper)
         fixture.advance(10)
         #expect(fixture.controller.connection == .connected)
     }
@@ -1010,7 +1029,7 @@ struct ControllerTests {
         fixture.advance(10)
         fixture.probeReplies[0](12)
         #expect(fixture.controller.connection == .waiting)
-        #expect(fixture.controller.finding?.link == .network)
+        #expect(fixture.controller.problem?.link == .network)
         #expect(fixture.controller.links[.kaist] != true)
     }
 
@@ -1076,13 +1095,13 @@ struct ControllerTests {
         fixture.incompatibleHelper = ProtocolVersion(major: 999, minor: 0)
         fixture.controller.connect()
         #expect(fixture.controller.connection == .actionRequired)
-        #expect(fixture.controller.finding?.fix == .reinstall)
+        #expect(fixture.controller.problem?.fix == .reinstall)
         #expect(fixture.authentication.starts == 0)
         fixture.deferredHelpers = true
         fixture.controller.disconnect()
         fixture.helperReplies.last?.2(.incompatible(found: ProtocolVersion(major: 999, minor: 0)))
         #expect(!fixture.controller.disconnectConfirmed)
-        #expect(fixture.controller.finding?.fix == .reinstall)
+        #expect(fixture.controller.problem?.fix == .reinstall)
     }
 
     @Test func sleepDiscardsPathResultsAndWakeResumesRequestedWork() {

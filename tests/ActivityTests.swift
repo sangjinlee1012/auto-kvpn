@@ -8,18 +8,58 @@ struct ActivityTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
     @Test func authenticationFailuresRetainTheirMeaningInSavedRenewals() throws {
-        for (kind, expected) in [("verification", RenewalIssue.signInVerification),
-                                 ("security", RenewalIssue.signInSecurity),
-                                 ("protocol", RenewalIssue.signInProtocol)] {
+        for (event, expected) in [(["kind": "verification", "reason": "missing"], RenewalIssue.signInVerification),
+                                  (["kind": "security", "reason": "redirect"], RenewalIssue.signInSecurity),
+                                  (["kind": "protocol", "reason": "login-form"], RenewalIssue.signInProtocol),
+                                  (["kind": "code", "reason": "no-messages"], RenewalIssue.signInCode(.noMessages))] {
             let database = try ActivityDatabase(path: ":memory:", now: now)
             var evidence = RenewalEvidence(trigger: .scheduled, build: "fixture")
-            _ = evidence.note(RenewalIssue(workerErrorKind: kind, smsReason: nil), at: now)
+            let problem = try #require(Problem(workerError: event, afterSMS: true))
+            _ = evidence.note(problem.renewalIssue, at: now)
             let entry = ActivityEntry(id: UUID(), startedAt: now, cause: nil, outcome: .renewalNeedsAction,
                                       recoverySeconds: nil, renewalEvidence: evidence)
             try database.record(.add(entry), at: now)
             let saved = try database.page(since: now.addingTimeInterval(-1), through: now, filter: .renewals, index: 0)
             #expect(saved.entries.first?.renewalEvidence?.firstIssue?.issue == expected)
         }
+    }
+
+    @Test func problemsAreStoredUnderTheNames03Saved() {
+        // Activity rows outlive the app, so each problem keeps the cause and issue 0.3.x wrote for it.
+        let expected: [(Problem, ActivityCause, RenewalIssue)] = [
+            (.noNetwork, .network, .path(.network)),
+            (.noAddress(service: "Wi-Fi", savedOn: nil), .network, .path(.network)),
+            (.captivePortal(service: "Wi-Fi"), .portal, .path(.portal)),
+            (.dnsNotAnswering(service: "Wi-Fi", servers: []), .internet, .path(.internet)),
+            (.serverUnreachable, .server, .path(.server)),
+            (.keychain(.denied(-25293)), .account, .credentialsUnavailable(keychainStatus: -25293)),
+            (.keychain(.missing), .account, .credentialsUnavailable(keychainStatus: errSecItemNotFound)),
+            (.noAccount, .account, .credentialsUnavailable(keychainStatus: nil)),
+            (.helperUnanswered, .installation, .helperUnavailable),
+            (.helperIncompatible(found: ProtocolVersion(major: 1, minor: 0)), .installation, .helperIncompatible),
+            (.network(.routeConflict), .tunnel, .networkConfiguration),
+            (.network(.runtimeUnavailable), .installation, .networkConfiguration),
+            (.kaistSilent, .kaist, .kaistUnanswered),
+            (.signIn(.codeNeeded(unreadable: .permission)), .signIn, .verificationCodeRequired(.permission)),
+            (.signIn(.consentNeeded), .otherSession, .replacementConfirmation),
+            (.signIn(.consentExpired), .otherSession, .confirmationExpired),
+            (.signIn(.accountRejected), .account, .signInAccount),
+            (.signIn(.serviceUnreachable(httpStatus: nil, afterSMS: false)), .signIn, .signInNetwork),
+            (.signIn(.timedOut), .signIn, .signInTimeout),
+            (.sessionExpiredBeforeStart, .signIn, .expiredSession),
+        ]
+        for (problem, cause, issue) in expected {
+            #expect(problem.activityCause == cause, "\(problem)")
+            #expect(problem.renewalIssue == issue, "\(problem)")
+        }
+    }
+
+    @Test func aRenewalIssueSavedBy03StillReads() throws {
+        // 0.3.x saved "ambiguous" when Messages held codes from several senders. 0.4 no longer produces it.
+        let saved = Data(#"{"signInCode":{"_0":"ambiguous"}}"#.utf8)
+        let issue = try JSONDecoder().decode(RenewalIssue.self, from: saved)
+        #expect(issue == .signInCode(.ambiguous))
+        #expect(issue.title == "SMS verification timed out (KVPN sender ambiguous)")
     }
 
     @Test func reopeningPreservesEntriesAndMarksAnUnobservedOutcomeUnknown() throws {

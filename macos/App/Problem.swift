@@ -1,0 +1,494 @@
+// The one classification of what stops, interrupts or holds the requested connection. Every problem sentence,
+// fix, notification delay, Activity cause and renewal issue is derived here, so a new cause is a new case and
+// the compiler lists each derivation to complete.
+import Foundation
+import Security
+
+/// Everything that stops, interrupts or holds the requested connection. Closed: a new cause is a new case.
+enum Problem: Equatable {
+    // The path before sign-in (REC-5). `service` is the network service name as System Settings shows it.
+    case noNetwork
+    /// The network gave no usable address. `savedOn` names another service of the same port that holds the
+    /// settings this one lacks, as when a dock is plugged into a different port.
+    case noAddress(service: String, savedOn: String?)
+    case captivePortal(service: String)
+    case noDNSServer(service: String, savedOn: String?, savedDNS: [String])
+    case dnsNotAnswering(service: String, servers: [String])
+    case internetUnreachable(service: String)
+    case serverUnreachable
+    case serverUnconfirmed
+    /// This Mac is asleep. The requested connection is held until wake.
+    case asleep
+
+    // The account and the saved choice.
+    case noAccount
+    case keychain(KeychainProblem)
+    /// The preferences file could not be read. It is preserved at `path`.
+    case settingsUnreadable(path: String)
+
+    // The sign-in, from the worker's codes or the controller's deadlines.
+    case signIn(SignInFailure)
+
+    // The helper and the tunnel.
+    case helperUnanswered
+    case helperIncompatible(found: ProtocolVersion?)
+    case helperRefused(HelperRefusal)
+    case network(NetworkFailure)
+    /// KAIST's DNS did not answer through a configured tunnel twice in a row.
+    case kaistSilent
+    case sessionExpiredBeforeStart
+}
+
+enum SignInFailure: Equatable {
+    /// The code must be typed, because Messages cannot be read for the given reason, or nil when only
+    /// automatic reading was not set up.
+    case codeNeeded(unreadable: SMSReason?)
+    /// The SMS was verified and KAIST asks whether to replace another session of this account.
+    case consentNeeded
+    /// Retried automatically before the SMS request, paused after it so no second code is sent.
+    case serviceUnreachable(httpStatus: Int?, afterSMS: Bool)
+    /// The sign-in service answered with an HTTP status that a retry does not change.
+    case serviceRejected(httpStatus: Int)
+    case accountRejected
+    /// The attempt ended while waiting for the code. The reason Messages could not be read, if any.
+    case codeTimedOut(unreadable: SMSReason?)
+    case codeNotEntered
+    case otherSessionNotReplaced
+    case consentExpired
+    case consentInterrupted
+    case interruptedAfterSMS
+    case certificateRejected
+    case unsafeRedirect
+    case pageChanged(GatewayStep)
+    /// Only the Python exception type, never its text.
+    case unexpected(errorType: String)
+    case timedOut
+    case endedWithoutSession
+    case invalidSession
+    case couldNotStart
+}
+
+/// Why Messages cannot supply the code (`kvpn_sms.SMSError.reason`).
+enum SMSReason: String, Codable {
+    case permission
+    case noMessages = "no-messages"
+    case noSender = "no-sender"
+    case database
+}
+
+/// Where the sign-in stopped on a page it did not recognize (`kvpn_gateway.GatewayError.reason`).
+enum GatewayStep: String {
+    case noticeAmbiguous = "notice-ambiguous"
+    case noticeDestination = "notice-destination"
+    case noticeRedirect = "notice-redirect"
+    case loginForm = "login-form"
+    case loginDestination = "login-destination"
+    case sessionCookie = "session-cookie"
+    case portalCode = "portal-code"
+    case verificationResponse = "verification-response"
+    case oauthStatus = "oauth-status"
+    case oauthToken = "oauth-token"
+    case largePage = "large-page"
+    case cancelled
+    /// A reason this build does not know. Worker and app ship together, so this marks a defect.
+    case unrecognized
+}
+
+enum KeychainProblem: Equatable {
+    case missing
+    case denied(OSStatus)
+    case unreadable
+    case interactionPolicy(OSStatus)
+
+    /// The Keychain result kept as renewal evidence.
+    var status: OSStatus? {
+        switch self {
+        case .missing: return errSecItemNotFound
+        case .denied(let status), .interactionPolicy(let status): return status
+        case .unreadable: return nil
+        }
+    }
+}
+
+/// What the person can do about a problem. The status panel offers the action and CLI status names it.
+enum Fix: String {
+    case enterCode = "enter-code"
+    case fullDiskAccess = "full-disk-access"
+    case messages
+    case account
+    case signInPage = "sign-in-page"
+    case networkSettings = "network-settings"
+    case repairHelper = "repair-helper"
+    case reinstall
+    case replaceSession = "replace-session"
+    case restartReplacement = "restart-replacement"
+
+    var title: String {
+        switch self {
+        case .enterCode: return "Enter Verification Code…"
+        case .fullDiskAccess: return "Open Full Disk Access Settings…"
+        case .messages: return "Open Messages"
+        case .account: return "Open Account Settings…"
+        case .signInPage: return "Open Network Sign-in Page"
+        case .networkSettings: return "Open Network Settings…"
+        case .repairHelper: return "Repair Installation…"
+        case .reinstall: return "Open Installation Help"
+        case .replaceSession: return "Replace Other Session"
+        case .restartReplacement: return "Sign In Again"
+        }
+    }
+}
+
+extension Problem {
+    /// The first link of the path to KAIST that this problem breaks.
+    var link: PathLink {
+        switch self {
+        case .noNetwork, .noAddress, .asleep: return .network
+        case .captivePortal, .noDNSServer, .dnsNotAnswering, .internetUnreachable: return .internet
+        case .serverUnreachable, .serverUnconfirmed: return .server
+        case .noAccount, .keychain, .settingsUnreadable, .signIn, .sessionExpiredBeforeStart: return .signIn
+        case .helperUnanswered, .helperIncompatible, .helperRefused, .network: return .tunnel
+        case .kaistSilent: return .kaist
+        }
+    }
+
+    /// The one action the status panel offers. Nil when only waiting or Retry Now helps.
+    var fix: Fix? {
+        switch self {
+        case .noNetwork, .asleep, .serverUnreachable, .serverUnconfirmed, .kaistSilent, .sessionExpiredBeforeStart:
+            return nil
+        case .noAddress, .noDNSServer, .dnsNotAnswering, .internetUnreachable: return .networkSettings
+        case .captivePortal: return .signInPage
+        case .noAccount, .keychain, .settingsUnreadable: return .account
+        case .helperUnanswered: return .repairHelper
+        case .helperIncompatible: return .reinstall
+        case .helperRefused(let refusal): return refusal == .sessionRequired ? nil : .repairHelper
+        case .network(let failure): return failure == .runtimeUnavailable ? .reinstall : nil
+        case .signIn(let failure):
+            switch failure {
+            case .codeNeeded(let reason): return reason?.fix ?? .enterCode
+            case .codeTimedOut(let reason): return reason?.fix
+            case .consentNeeded: return .replaceSession
+            case .accountRejected: return .account
+            case .otherSessionNotReplaced, .consentExpired, .consentInterrupted: return .restartReplacement
+            case .serviceUnreachable, .serviceRejected, .codeNotEntered, .interruptedAfterSMS, .certificateRejected,
+                 .unsafeRedirect, .pageChanged, .unexpected, .timedOut, .endedWithoutSession, .invalidSession, .couldNotStart:
+                return nil
+            }
+        }
+    }
+
+    /// Whether only the person can continue (Action required), or Auto KVPN keeps trying (Waiting).
+    var needsPerson: Bool {
+        switch self {
+        case .noNetwork, .internetUnreachable, .serverUnreachable, .serverUnconfirmed, .asleep, .kaistSilent: return false
+        case .noAddress(_, let savedOn): return savedOn != nil
+        case .captivePortal, .noDNSServer, .dnsNotAnswering: return true
+        case .network(let failure): return !failure.retryable
+        case .signIn(.serviceUnreachable(_, let afterSMS)): return afterSMS
+        case .noAccount, .keychain, .settingsUnreadable, .signIn, .helperUnanswered, .helperIncompatible, .helperRefused,
+             .sessionExpiredBeforeStart:
+            return true
+        }
+    }
+
+    /// How long, in seconds, the problem lasts before a notification. Nil: never notify, because the menu already
+    /// says it and no action helps (no network, sleep).
+    var notifyAfter: TimeInterval? {
+        switch self {
+        case .noNetwork, .asleep: return nil
+        // A dock or Wi-Fi often settles within a minute.
+        case .noAddress, .noDNSServer, .dnsNotAnswering, .internetUnreachable, .kaistSilent: return 60
+        case .signIn(.serviceUnreachable(_, afterSMS: false)): return 60
+        case .network(let failure): return failure.retryable ? 60 : 0
+        // KAIST's server is down for maintenance for minutes at a time.
+        case .serverUnreachable, .serverUnconfirmed: return 180
+        case .captivePortal, .noAccount, .keychain, .settingsUnreadable, .signIn, .helperUnanswered, .helperIncompatible,
+             .helperRefused, .sessionExpiredBeforeStart:
+            return 0
+        }
+    }
+
+    /// The one sentence that names the problem and what happens next.
+    var sentence: String {
+        switch self {
+        case .noNetwork: return "No network. Auto KVPN connects when this Mac joins Wi-Fi or Ethernet."
+        case .noAddress(let service, let savedOn?):
+            return "“\(service)” got no address. Its saved settings are on “\(savedOn)”, which happens when a dock is "
+                + "plugged into a different port of the Mac. Use the port used before, or give “\(service)” the same settings."
+        case .noAddress(let service, nil): return "“\(service)” is connected but got no address from the network."
+        case .captivePortal(let service): return "“\(service)” asks you to sign in to it before it allows internet access."
+        case .noDNSServer(let service, let savedOn, let savedDNS):
+            var sentence = "“\(service)” has no DNS server, so no name can be looked up."
+            if let savedOn, !savedDNS.isEmpty {
+                sentence += " “\(savedOn)” has \(savedDNS.joined(separator: " and ")) saved, which happens when "
+                    + "a dock is plugged into a different port of the Mac."
+            }
+            return sentence
+        case .dnsNotAnswering(let service, let servers):
+            let listed = servers.isEmpty ? "" : " (\(servers.joined(separator: ", ")))"
+            return "The connectivity-check name could not be resolved on “\(service)”\(listed), and KVPN is not reachable yet."
+        case .internetUnreachable(let service):
+            return "Neither the connectivity check nor KVPN answered on “\(service)”. Auto KVPN keeps trying. You can also choose another network."
+        case .serverUnreachable:
+            return "The KVPN server does not answer from this network. KAIST may be down, or this network may block VPNs. Auto KVPN keeps trying."
+        case .serverUnconfirmed: return "KVPN reachability has not been confirmed yet. Auto KVPN keeps checking."
+        case .asleep: return "This Mac is asleep. Auto KVPN reconnects after wake."
+        case .noAccount: return "No KAIST account is saved. Save it in Settings."
+        case .keychain(let problem):
+            switch problem {
+            case .interactionPolicy: return "Keychain access could not be prepared. Open Account Settings and try again."
+            case .missing: return "No KAIST password is saved. Save it in Account Settings."
+            case .denied(let status):
+                return "The saved KAIST password is unavailable (Keychain error \(status)). Open Account Settings and choose "
+                    + "Allow Keychain Access. In the macOS dialog, choose Always Allow for future app launches. You do not "
+                    + "need to re-enter the KAIST password."
+            case .unreadable: return "The saved KAIST password could not be read. Save it again in Account Settings."
+            }
+        case .settingsUnreadable(let path):
+            return "Saved settings could not be read. They have not been overwritten. Restore \(path) from a backup, or "
+                + "move it aside and reopen Auto KVPN to set up again. If you installed an older version, reinstall the newer version first."
+        case .signIn(let failure): return failure.sentence
+        case .helperUnanswered:
+            return "The Auto KVPN system helper did not answer. If it keeps not answering, repair the installation."
+        case .helperIncompatible(let found):
+            let helper = found.map { "speaks protocol \($0)" } ?? "does not state its protocol"
+            return "The system helper \(helper) and this app speaks \(ProtocolVersion.helper). Run the installer to update both together."
+        case .helperRefused(let refusal):
+            switch refusal {
+            case .sessionRequired: return "A new sign-in is required."
+            case .invalidRequest, .unsupportedOperation:
+                return "The system helper refused the app's request. Run the installer to update both together."
+            case .notPermitted: return "The system helper refused the app's request. Repair the installation."
+            case .operationFailed:
+                return "The system helper could not complete the request. If this keeps happening, repair the installation."
+            }
+        case .network(let failure): return failure.sentence
+        case .kaistSilent:
+            return "The tunnel is configured, but KAIST's DNS did not answer through it twice in a row. Auto KVPN keeps checking."
+        case .sessionExpiredBeforeStart: return "The session expired before the tunnel could start. Choose Retry Now."
+        }
+    }
+
+    /// The stored Activity cause. A projection for the saved format, never decided elsewhere.
+    var activityCause: ActivityCause {
+        switch self {
+        case .noNetwork, .noAddress, .asleep: return .network
+        case .captivePortal: return .portal
+        case .noDNSServer, .dnsNotAnswering, .internetUnreachable: return .internet
+        case .serverUnreachable, .serverUnconfirmed: return .server
+        case .noAccount, .keychain, .settingsUnreadable: return .account
+        case .helperUnanswered, .helperIncompatible, .helperRefused: return .installation
+        case .network(let failure): return failure == .runtimeUnavailable ? .installation : .tunnel
+        case .kaistSilent: return .kaist
+        case .sessionExpiredBeforeStart: return .signIn
+        case .signIn(let failure):
+            switch failure {
+            case .accountRejected: return .account
+            case .consentNeeded, .otherSessionNotReplaced, .consentExpired, .consentInterrupted: return .otherSession
+            default: return .signIn
+            }
+        }
+    }
+
+    /// The stored renewal issue. A projection for the saved format, never decided elsewhere.
+    var renewalIssue: RenewalIssue {
+        switch self {
+        case .noNetwork, .noAddress, .captivePortal, .noDNSServer, .dnsNotAnswering, .internetUnreachable,
+             .serverUnreachable, .serverUnconfirmed, .asleep:
+            return .path(activityCause)
+        case .noAccount, .settingsUnreadable: return .credentialsUnavailable(keychainStatus: nil)
+        case .keychain(let problem): return .credentialsUnavailable(keychainStatus: problem.status)
+        case .helperUnanswered: return .helperUnavailable
+        case .helperIncompatible: return .helperIncompatible
+        case .helperRefused: return .tunnelStart
+        case .network: return .networkConfiguration
+        case .kaistSilent: return .kaistUnanswered
+        case .sessionExpiredBeforeStart: return .expiredSession
+        case .signIn(let failure):
+            switch failure {
+            case .codeNeeded(let reason): return .verificationCodeRequired(reason.map(RenewalIssue.SMSReason.init))
+            case .consentNeeded: return .replacementConfirmation
+            case .serviceUnreachable: return .signInNetwork
+            case .serviceRejected, .pageChanged: return .signInProtocol
+            case .accountRejected: return .signInAccount
+            case .codeTimedOut(let reason): return .signInCode(reason.map(RenewalIssue.SMSReason.init))
+            case .codeNotEntered: return .signInVerification
+            case .otherSessionNotReplaced: return .signInSession
+            case .consentExpired: return .confirmationExpired
+            case .consentInterrupted: return .confirmationInterrupted
+            case .interruptedAfterSMS: return .signInInterrupted
+            case .certificateRejected, .unsafeRedirect: return .signInSecurity
+            case .unexpected: return .signInUnexpected
+            case .timedOut: return .signInTimeout
+            case .endedWithoutSession: return .signInEnded
+            case .invalidSession: return .invalidSession
+            case .couldNotStart: return .signInStartFailed
+            }
+        }
+    }
+}
+
+extension SignInFailure {
+    private static let restart = " Start a new sign-in to continue. KAIST may send another text and ask for confirmation again."
+    private static let retry = " Choose Retry Now. If it repeats, report it or use Ivanti."
+
+    var sentence: String {
+        switch self {
+        case .codeNeeded(let reason): return reason?.sentence ?? "Enter the SMS code sent to your phone."
+        case .consentNeeded: return "Your SMS was verified. Replacing the active session ends that connection."
+        case .serviceUnreachable(let status, let afterSMS):
+            let cause = status.map { "The sign-in service returned HTTP \($0)." } ?? "The sign-in service could not be reached."
+            guard afterSMS else { return cause }
+            return cause + " An SMS was already requested. Automatic sign-in is paused to avoid repeated codes. Choose Retry Now to try again."
+        case .serviceRejected(let status): return "The sign-in service returned HTTP \(status)."
+        case .accountRejected:
+            return "The gateway rejected the login: wrong password, a locked account, or the sign-in took too long."
+        case .codeTimedOut(let reason):
+            var sentence = "No SMS code was received before the sign-in's deadline. This sign-in has ended."
+            if reason == .permission { sentence += " For automatic SMS entry, allow Auto KVPN in Full Disk Access." }
+            if reason == .noMessages { sentence += " For automatic SMS entry, enable Text Message Forwarding to this Mac." }
+            return sentence + " Choose Retry Now to request a new code, or Disconnect to stop."
+        case .codeNotEntered: return "No verification code was entered. Choose Retry Now to request a new code."
+        case .otherSessionNotReplaced: return "The other session of this account was not replaced." + Self.restart
+        case .consentExpired: return "Confirmation expired." + Self.restart
+        case .consentInterrupted: return "Confirmation was interrupted." + Self.restart
+        case .interruptedAfterSMS:
+            return "Sign-in was interrupted after an SMS was requested. Choose Retry Now for a new attempt. Automatic sign-in is paused to avoid repeated codes."
+        case .certificateRejected:
+            return "The sign-in server certificate could not be verified. Check this Mac's date and network. Certificate "
+                + "verification stays enabled. Choose Retry Now after correcting the problem."
+        case .unsafeRedirect: return "The sign-in service pointed to an unexpected address. Sign-in was stopped safely."
+        case .pageChanged(let step): return step.sentence + Self.retry
+        case .unexpected(let type):
+            return "Sign-in stopped on an unexpected \(type). Choose Retry Now. If it repeats, the KAIST sign-in page may have changed."
+        case .timedOut: return "Sign-in timed out after five minutes. Choose Retry Now to start a new sign-in."
+        case .endedWithoutSession: return "Sign-in ended without a session. Choose Retry Now."
+        case .invalidSession: return "Sign-in returned invalid session data. Choose Retry Now."
+        case .couldNotStart: return "The sign-in could not start. Choose Retry Now. If it repeats, reinstall Auto KVPN."
+        }
+    }
+}
+
+extension GatewayStep {
+    var sentence: String {
+        switch self {
+        case .noticeAmbiguous: return "Ambiguous gateway notice page. Stopped before sign-in."
+        case .noticeDestination: return "Unexpected gateway notice destination. Stopped before sign-in."
+        case .noticeRedirect: return "Unexpected redirect after the gateway notice. Stopped before sign-in."
+        case .loginForm:
+            return "The gateway did not show a login form (maintenance, a notice, or a changed page). No code was requested."
+        case .loginDestination: return "Unexpected login form destination. Stopped before sign-in."
+        case .sessionCookie: return "The login did not return a session cookie. The sign-in page may have changed."
+        case .portalCode:
+            return "The 2-factor portal returned no correlation code. Check that this KAIST ID is registered for 2-factor sign-in."
+        case .verificationResponse: return "The verification service did not return the expected sign-in response."
+        case .oauthStatus: return "The verification result page returned an error."
+        case .oauthToken: return "The code was accepted, but the verification result page held no second-factor token."
+        case .largePage: return "The sign-in service returned an unexpectedly large page. Sign-in was stopped."
+        case .cancelled: return "Sign-in cancelled."
+        case .unrecognized: return "The sign-in stopped at a step this version does not recognize."
+        }
+    }
+}
+
+extension SMSReason {
+    /// Why the code cannot be read automatically, and what to do. Shared by the code prompt and Setup.
+    var sentence: String {
+        switch self {
+        case .permission:
+            return "macOS does not let Auto KVPN read Messages, so the SMS code cannot be read automatically. Turn on Auto "
+                + "KVPN in Full Disk Access, and the code is read as soon as macOS allows it. Or enter the code by hand."
+        case .noMessages:
+            return "Messages on this Mac has no texts, so the SMS code cannot be read automatically. On your iPhone, turn on "
+                + "Settings > Apps > Messages > Text Message Forwarding for this Mac, and the code is read when it arrives. "
+                + "Or enter the code by hand."
+        case .noSender:
+            return "Auto KVPN could not tell which sender sends KVPN codes: Messages holds no KVPN code text from the last "
+                + "30 days, or texts from more than one sender. Type the next code by hand. Later codes are then read automatically."
+        case .database: return "Messages is busy or could not be read, so enter the code by hand."
+        }
+    }
+
+    /// The setting that lets codes be read again. Nil when typing the code is the only way.
+    var fix: Fix? {
+        switch self {
+        case .permission: return .fullDiskAccess
+        case .noMessages: return .messages
+        case .noSender, .database: return nil
+        }
+    }
+}
+
+extension RenewalIssue.SMSReason {
+    init(_ reason: SMSReason) {
+        switch reason {
+        case .permission: self = .permission
+        case .noMessages: self = .noMessages
+        case .noSender: self = .noSender
+        case .database: self = .database
+        }
+    }
+}
+
+extension NetworkFailure {
+    var sentence: String {
+        switch self {
+        case .ownershipUnreadable:
+            return "Saved VPN route ownership is unreadable. It has been preserved. Restart this Mac to clear temporary routes before connecting again."
+        case .journalUnavailable:
+            return "VPN route ownership could not be saved. Auto KVPN retries cleanup. Check free disk space if this continues."
+        case .cleanupPending:
+            return "Previous VPN routes or DNS could not be removed yet. Auto KVPN retries cleanup before continuing."
+        case .routeObservationFailed:
+            return "macOS did not return a readable routing table. Auto KVPN retries without discarding route ownership."
+        case .routeConflict:
+            return "A required VPN route already exists. Disconnect other VPN clients, then choose Retry Now."
+        case .routeInstallFailed:
+            return "A VPN route could not be installed. Auto KVPN retries automatically."
+        case .interfaceUnavailable:
+            return "The VPN interface could not be configured. Auto KVPN rebuilds the tunnel automatically."
+        case .dnsUnavailable:
+            return "Temporary VPN DNS could not be configured. Auto KVPN retries automatically."
+        case .hookFailed:
+            return "The VPN network hook failed. Auto KVPN cleans up and rebuilds the tunnel automatically."
+        case .unsupportedConfiguration:
+            return "KVPN supplied an unsupported network configuration. Choose Retry Now to try again. If it repeats, report the failure or use Ivanti."
+        case .runtimeUnavailable:
+            return "The installed VPN runtime could not be launched. Run the installer to repair the app and helper, then choose Retry Now."
+        case .unclassified:
+            return "The VPN network operation failed without a recognized diagnosis. Choose Retry Now. If it repeats, report the failure with Activity and the installed version."
+        }
+    }
+}
+
+// MARK: The worker's codes
+
+extension Problem {
+    /// The sign-in worker's `error` event, which carries a kind, a reason and typed numbers, never a sentence.
+    /// `afterSMS` says whether this attempt already requested a text. Nil for `replacement-expired`, which the
+    /// controller handles as an expired confirmation.
+    init?(workerError value: [String: Any], afterSMS: Bool) {
+        let reason = value["reason"] as? String
+        let status = (value["http_status"] as? Int).flatMap { (100...599).contains($0) ? $0 : nil }
+        let failure: SignInFailure
+        switch value["kind"] as? String {
+        case "replacement-expired": return nil
+        case "network": failure = .serviceUnreachable(httpStatus: status, afterSMS: afterSMS)
+        case "account": failure = .accountRejected
+        case "code": failure = .codeTimedOut(unreadable: reason.flatMap(SMSReason.init))
+        case "verification": failure = .codeNotEntered
+        case "session": failure = .otherSessionNotReplaced
+        case "security": failure = reason == "certificate" ? .certificateRejected : .unsafeRedirect
+        case "protocol":
+            if reason == "http", let status { failure = .serviceRejected(httpStatus: status) }
+            else { failure = .pageChanged(reason.flatMap(GatewayStep.init) ?? .unrecognized) }
+        default:
+            // Only an identifier is kept, so no page content can reach the status or a notification.
+            let type = value["error_type"] as? String ?? ""
+            let identifier = type.range(of: "^[A-Za-z_][A-Za-z0-9_]{0,63}$", options: .regularExpression) != nil
+            failure = .unexpected(errorType: identifier ? type : "error")
+        }
+        self = .signIn(failure)
+    }
+}

@@ -41,7 +41,7 @@ class SignInPageTests(unittest.TestCase):
 
     def test_unknown_page_stops_before_any_post(self):
         with patch.object(gateway, "_request", return_value=page(WELCOME, "<h1>Maintenance</h1>")) as request:
-            with self.assertRaisesRegex(GatewayError, "No code was requested"):
+            with self.assertRaisesRegex(GatewayError, "^login-form$"):
                 gateway._Gateway().open_sign_in_page()
         self.assertEqual(request.call_count, 1)
 
@@ -56,13 +56,13 @@ class SignInPageTests(unittest.TestCase):
             with self.subTest(action=action):
                 body = NOTICE.replace('action="welcome.cgi"', 'action="%s"' % action)
                 with patch.object(gateway, "_request", return_value=page(WELCOME, body)) as request:
-                    with self.assertRaisesRegex(GatewayError, "destination"):
+                    with self.assertRaisesRegex(GatewayError, "^notice-destination$"):
                         gateway._Gateway().open_sign_in_page()
                 self.assertEqual(request.call_count, 1)
 
     def test_cross_origin_login_form_is_rejected(self):
         with patch.object(gateway, "_request", return_value=page(WELCOME, '<form action="https://other.test/login.cgi">')):
-            with self.assertRaisesRegex(GatewayError, "login form destination"):
+            with self.assertRaisesRegex(GatewayError, "^login-destination$"):
                 gateway._Gateway().open_sign_in_page()
 
 
@@ -92,7 +92,7 @@ class ExistingSessionTests(unittest.TestCase):
         confirm_page = (gateway.GATEWAY + "/?p=user-confirm", "")
         with patch.object(gateway, "_request", return_value=page(*confirm_page)), \
              patch.object(session, "_confirm_replacement", return_value=confirm_page) as confirm:
-            with self.assertRaisesRegex(ExistingSessionError, "did not accept"):
+            with self.assertRaisesRegex(ExistingSessionError, "^not-accepted$"):
                 session.submit_login(ACCOUNT, "token", allow_replacement=lambda: True)
         confirm.assert_called_once()
 
@@ -146,7 +146,7 @@ class RequestDestinationTests(unittest.TestCase):
         response.headers = {}
         opener = Mock()
         opener.open.return_value = response
-        with self.assertRaisesRegex(GatewayError, "large page"):
+        with self.assertRaisesRegex(GatewayError, "^large-page$"):
             gateway._request(opener, gateway.GATEWAY)
 
     def test_untrusted_destination_is_rejected_before_the_request(self):

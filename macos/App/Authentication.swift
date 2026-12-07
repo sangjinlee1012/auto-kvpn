@@ -7,7 +7,7 @@ struct AccountSettings: Codable {
     var desired = false
     var formatVersion = 2
     /// A failed load is retained and prevents overwriting the original file. It is never serialized.
-    var loadFailure: String?
+    var loadFailure: Problem?
 
     enum CodingKeys: String, CodingKey { case username, realm, desired, formatVersion }
 
@@ -37,15 +37,13 @@ struct AccountSettings: Codable {
             return AccountSettings()
         } catch {
             var settings = AccountSettings()
-            settings.loadFailure = "Saved settings could not be read. They have not been overwritten. Restore "
-                + location.path + " from a backup, or move it aside and reopen Auto KVPN to set up again. "
-                + "If you installed an older version, reinstall the newer version first."
+            settings.loadFailure = .settingsUnreadable(path: location.path)
             return settings
         }
     }
 
     func save(to location: URL = URL(fileURLWithPath: path)) throws {
-        if let loadFailure { throw KVPNError.message(loadFailure) }
+        if let loadFailure { throw KVPNError.message(loadFailure.sentence) }
         try FileManager.default.createDirectory(at: location.deletingLastPathComponent(), withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         let data = try JSONEncoder().encode(self)

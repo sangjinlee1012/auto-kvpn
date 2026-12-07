@@ -83,19 +83,19 @@ struct PathTests {
     let time = Date(timeIntervalSince1970: 10_000)
     let wifi = NetworkObservation(service: "Wi-Fi", interface: "en0", address: "192.0.2.10", dnsServers: ["192.0.2.1"])
 
-    @Test func aWorkingPathHasNoFinding() {
+    @Test func aWorkingPathHasNoProblem() {
         let report = PathReport(network: wifi, internet: .reachable(milliseconds: 9), server: .reachable(milliseconds: 8))
-        #expect(report.finding == nil)
+        #expect(report.problem == nil)
     }
 
     @Test(arguments: [InternetObservation.unreachable, .dnsNotAnswering, .captivePortal, .noDNSServer])
     func aReachableGatewayIsNotBlockedByAnAuxiliaryCheck(internet: InternetObservation) {
         let report = PathReport(network: wifi, internet: internet, server: .reachable(milliseconds: 8))
-        #expect(report.finding == nil)
+        #expect(report.problem == nil)
     }
 
     @Test func anUnobservedGatewayIsNotReportedAsReadyForSignIn() {
-        #expect(PathReport(network: wifi, internet: .reachable(milliseconds: 9)).finding?.link == .server)
+        #expect(PathReport(network: wifi, internet: .reachable(milliseconds: 9)).problem == .serverUnconfirmed)
     }
 
     @Test func gatewayProbeStillRunsWhenTheAppleEndpointFails() {
@@ -107,7 +107,7 @@ struct PathTests {
         #expect(checked)
         #expect(report.internet == .unreachable)
         #expect(report.server == .reachable(milliseconds: 12))
-        #expect(report.finding == nil)
+        #expect(report.problem == nil)
     }
 
     @Test @MainActor func aNewNetworkCheckDoesNotReuseAnInFlightResult() async {
@@ -130,17 +130,18 @@ struct PathTests {
             checker.check { continuation.resume(returning: $0) }
             release.signal()
         }
-        #expect(report.finding == nil)
+        #expect(report.problem == nil)
         #expect(calls == 2)
     }
 
     @Test func theFirstBrokenLinkIsNamed() {
-        #expect(PathReport(network: nil).finding?.link == .network)
-        #expect(PathReport(network: wifi, internet: .captivePortal).finding?.fix == .signInPage)
-        #expect(PathReport(network: wifi, internet: .unreachable).finding?.waiting == true)
+        #expect(PathReport(network: nil).problem == .noNetwork)
+        #expect(PathReport(network: wifi, internet: .captivePortal).problem?.fix == .signInPage)
+        #expect(PathReport(network: wifi, internet: .unreachable).problem?.needsPerson == false)
         let blocked = PathReport(network: wifi, internet: .reachable(milliseconds: 9), server: .unreachable)
-        #expect(blocked.finding?.link == .server)
-        #expect(blocked.finding?.waiting == true)
+        #expect(blocked.problem == .serverUnreachable)
+        #expect(blocked.problem?.link == .server)
+        #expect(blocked.problem?.needsPerson == false)
     }
 
     @Test func aDockOnAnotherPortIsExplainedByTheServiceThatHoldsTheSettings() {
@@ -148,12 +149,15 @@ struct PathTests {
         var dock = NetworkObservation(service: "Thunderbolt Ethernet Slot 0 2", interface: "en7", address: "192.0.2.20")
         dock.siblingWithSettings = "Thunderbolt Ethernet Slot 0"
         dock.siblingDNS = ["198.51.100.1", "198.51.100.2"]
-        let finding = PathReport(network: dock, internet: .noDNSServer).finding
-        #expect(finding?.link == .internet)
-        #expect(finding?.fix == .networkSettings)
-        #expect(finding?.sentence.contains("“Thunderbolt Ethernet Slot 0” has 198.51.100.1 and 198.51.100.2 saved") == true)
+        let problem = PathReport(network: dock, internet: .noDNSServer).problem
+        #expect(problem?.link == .internet)
+        #expect(problem?.fix == .networkSettings)
+        #expect(problem?.sentence.contains("“Thunderbolt Ethernet Slot 0” has 198.51.100.1 and 198.51.100.2 saved") == true)
         dock.address = nil
-        #expect(PathReport(network: dock).finding?.sentence.contains("Its saved settings are on") == true)
+        let moved = PathReport(network: dock).problem
+        #expect(moved?.sentence.contains("Its saved settings are on") == true)
+        // Only the person can choose the port, so this is not a wait.
+        #expect(moved?.needsPerson == true)
     }
 
 }

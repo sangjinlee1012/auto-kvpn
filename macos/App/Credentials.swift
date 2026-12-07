@@ -11,27 +11,16 @@ enum CredentialAccessError: LocalizedError {
     case passwordUnavailable(OSStatus)
     case unreadablePassword
 
-    var keychainStatus: OSStatus? {
+    var problem: KeychainProblem {
         switch self {
-        case .interactionPolicy(let status), .passwordUnavailable(let status): return status
-        case .passwordMissing: return errSecItemNotFound
-        case .unreadablePassword: return nil
+        case .interactionPolicy(let status): return .interactionPolicy(status)
+        case .passwordMissing: return .missing
+        case .passwordUnavailable(let status): return .denied(status)
+        case .unreadablePassword: return .unreadable
         }
     }
 
-    var errorDescription: String? {
-        switch self {
-        case .interactionPolicy:
-            return "Keychain access could not be prepared. Open Account Settings and try again."
-        case .passwordMissing:
-            return "No KAIST password is saved. Save it in Account Settings."
-        case .passwordUnavailable(let status):
-            return "The saved KAIST password is unavailable (Keychain error \(status)). "
-                + "Open Account Settings and choose Allow Keychain Access. In the macOS dialog, choose Always Allow for future app launches. You do not need to re-enter the KAIST password."
-        case .unreadablePassword:
-            return "The saved KAIST password could not be read. Save it again in Account Settings."
-        }
-    }
+    var errorDescription: String? { Problem.keychain(problem).sentence }
 }
 
 /// File-based Keychain interaction is process-wide. Serialize every credential operation and restore

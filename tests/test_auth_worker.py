@@ -11,31 +11,56 @@ import auth_worker
 from kvpn_gateway import AccountRejected, ExistingSessionError, GatewayError, GatewaySecurityError, VerificationRejected
 from kvpn_sms import SMSError
 
+# The attempt's end in these tests: 300 s after the patched wall clock.
+NOW = 1000.0
+EXPIRES_AT = NOW + 300
 
-class CodeWaitTests(unittest.TestCase):
-    def test_failure_kind_preserves_the_required_recovery(self):
+
+def clock(*values):
+    """A monotonic clock that returns `values` in turn, then keeps the last."""
+    remaining = list(values)
+    return lambda: remaining.pop(0) if len(remaining) > 1 else remaining[0]
+
+
+def failure_event(error):
+    """Run the worker until `error` stops its sign-in, and return the error event it emits."""
+    request = {"username": "u", "password": "p", "realm": "KAIST Members", "expires_at": time.time() + 300}
+    with patch.object(auth_worker.sys, "stdin", io.StringIO(json.dumps(request) + "\n")), \
+         patch.object(auth_worker, "emit") as emit, patch.object(auth_worker, "sign_in", side_effect=error):
+        auth_worker.main()
+    return emit.call_args.args[0]
+
+
+class FailureEventTests(unittest.TestCase):
+    def test_each_failure_is_a_kind_and_a_reason_code_without_a_sentence(self):
         import ssl
         import urllib.error
-        for error, expected in [(AccountRejected("Rejected"), "account"),
-                                (VerificationRejected("Expired"), "verification"),
-                                (GatewaySecurityError("Unsafe redirect"), "security"),
-                                (urllib.error.URLError(ssl.SSLCertVerificationError()), "security"),
-                                (OSError("private exception content"), "network")]:
+
+        def http(status):
+            return urllib.error.HTTPError("https://example.invalid", status, "private exception content", {}, None)
+
+        for error, expected in [
+                (AccountRejected("rejected"), {"kind": "account", "reason": "rejected"}),
+                (VerificationRejected("missing"), {"kind": "verification", "reason": "missing"}),
+                (GatewaySecurityError("redirect"), {"kind": "security", "reason": "redirect"}),
+                (urllib.error.URLError(ssl.SSLCertVerificationError()), {"kind": "security", "reason": "certificate"}),
+                (urllib.error.URLError("private exception content"), {"kind": "network", "reason": "unreachable"}),
+                (OSError("private exception content"), {"kind": "network", "reason": "unreachable"}),
+                (http(503), {"kind": "network", "reason": "http", "http_status": 503}),
+                (http(404), {"kind": "protocol", "reason": "http", "http_status": 404}),
+                (ExistingSessionError("kept"), {"kind": "session", "reason": "kept"}),
+                (auth_worker.ReplacementExpired("expired"), {"kind": "replacement-expired"}),
+                (auth_worker.CodeTimeout(SMSError("permission")), {"kind": "code", "reason": "permission"}),
+                (ValueError("private exception content"), {"kind": "unexpected", "error_type": "ValueError"})]:
             with self.subTest(expected=expected):
-                request = {"username": "u", "password": "p", "realm": "KAIST Members", "expires_at": time.time() + 300}
-                with patch.object(auth_worker.sys, "stdin", io.StringIO(json.dumps(request) + "\n")), \
-                     patch.object(auth_worker, "emit") as emit, patch.object(auth_worker, "sign_in", side_effect=error):
-                    auth_worker.main()
-                self.assertEqual(emit.call_args.args[0]["kind"], expected)
-                self.assertNotIn("private exception content", str(emit.call_args.args[0]))
+                self.assertEqual(failure_event(error), {"event": "error", **expected})
 
     def test_changed_page_is_not_reported_as_bad_credentials(self):
-        request = {"username": "u", "password": "p", "realm": "KAIST Members", "expires_at": time.time() + 300}
-        incoming = io.StringIO(json.dumps(request) + "\n")
-        with patch.object(auth_worker.sys, "stdin", incoming), patch.object(auth_worker, "emit") as emit, \
-             patch.object(auth_worker, "sign_in", side_effect=GatewayError("No login form. No code was requested.")):
-            auth_worker.main()
-        self.assertEqual(emit.call_args.args[0]["kind"], "protocol")
+        self.assertEqual(failure_event(GatewayError("login-form")),
+                         {"event": "error", "kind": "protocol", "reason": "login-form"})
+
+
+class CodeWaitTests(unittest.TestCase):
 
     def test_automatic_code_uses_the_mark_before_requesting_sms(self):
         reader = Mock()
@@ -45,12 +70,13 @@ class CodeWaitTests(unittest.TestCase):
         sender = Mock()
         with patch.object(auth_worker, "SMSReader", return_value=reader), \
              patch.object(auth_worker, "emit") as emit, \
+             patch.object(auth_worker.time, "time", return_value=NOW), \
              patch.object(auth_worker.select, "select", return_value=([], [], [])):
-            code = auth_worker.obtain_code(sender)
+            code = auth_worker.obtain_code(sender, EXPIRES_AT)
         self.assertEqual(code, "123456")
         reader.fresh_code.assert_called_once_with("KAIST-SENDER", (42, 100))
         sender.assert_called_once_with("sms")
-        self.assertEqual(emit.call_args.args[0], {"event": "code", "automatic": True})
+        self.assertEqual(emit.call_args.args[0], {"event": "code", "automatic": True, "deadline": EXPIRES_AT})
 
     def test_uncertain_sms_delivery_is_reported_before_the_request_fails(self):
         events = []
@@ -63,58 +89,77 @@ class CodeWaitTests(unittest.TestCase):
         with patch.object(auth_worker, "SMSReader"), \
              patch.object(auth_worker, "emit", side_effect=events.append):
             with self.assertRaises(OSError):
-                auth_worker.obtain_code(send)
+                auth_worker.obtain_code(send, EXPIRES_AT)
 
     def test_manual_code_works_without_messages_permission(self):
         reader = Mock()
-        reader.find_sender.side_effect = SMSError("permission", "Turn on Auto KVPN in Full Disk Access.")
+        reader.find_sender.side_effect = SMSError("permission")
         incoming = io.StringIO('{"code":"654321"}\n')
         with patch.object(auth_worker, "SMSReader", return_value=reader), \
              patch.object(auth_worker, "emit") as emit, patch.object(auth_worker.sys, "stdin", incoming), \
+             patch.object(auth_worker.time, "time", return_value=NOW), \
              patch.object(auth_worker.select, "select", return_value=([incoming], [], [])):
-            self.assertEqual(auth_worker.obtain_code(Mock()), "654321")
-        # The app is told why reading failed, so it can offer the matching setting.
+            self.assertEqual(auth_worker.obtain_code(Mock(), EXPIRES_AT), "654321")
+        # The app is told why reading failed, and until when a code is accepted, so it can offer the
+        # matching setting. The app owns the sentence.
         self.assertEqual(emit.call_args.args[0], {"event": "code", "automatic": False, "reason": "permission",
-                                                  "message": "Turn on Auto KVPN in Full Disk Access."})
+                                                  "deadline": EXPIRES_AT})
+
+    def test_code_typed_after_two_minutes_is_accepted_until_the_attempts_end(self):
+        # A code was once refused after 120 s although the sign-in had 300 s. It is now accepted until
+        # the attempt's end, which the code event reports.
+        reader = Mock()
+        reader.find_sender.side_effect = SMSError("no-sender")
+        incoming = io.StringIO('{"code":"654321"}\n')
+        with patch.object(auth_worker, "SMSReader", return_value=reader), \
+             patch.object(auth_worker, "emit") as emit, patch.object(auth_worker.sys, "stdin", incoming), \
+             patch.object(auth_worker.time, "time", return_value=NOW), \
+             patch.object(auth_worker.time, "monotonic", side_effect=clock(0, 250)), \
+             patch.object(auth_worker.select, "select", return_value=([incoming], [], [])):
+            self.assertEqual(auth_worker.obtain_code(Mock(), EXPIRES_AT), "654321")
+        self.assertEqual(emit.call_args.args[0]["deadline"], EXPIRES_AT)
+
+    def test_no_code_is_accepted_after_the_attempts_end(self):
+        incoming = io.StringIO('{"code":"654321"}\n')
+        with patch.object(auth_worker, "SMSReader"), patch.object(auth_worker, "emit"), \
+             patch.object(auth_worker.sys, "stdin", incoming), \
+             patch.object(auth_worker.time, "time", return_value=NOW), \
+             patch.object(auth_worker.time, "monotonic", side_effect=clock(0, 299, 300)), \
+             patch.object(auth_worker.select, "select", return_value=([incoming], [], [])):
+            with self.assertRaises(auth_worker.CodeTimeout):
+                auth_worker.obtain_code(Mock(), EXPIRES_AT)
 
     def test_code_is_read_once_access_is_granted_while_waiting(self):
         reader = Mock()
-        reader.find_sender.side_effect = [SMSError("permission", "Turn on Full Disk Access."), "KAIST-SENDER"]
+        reader.find_sender.side_effect = [SMSError("permission"), "KAIST-SENDER"]
         reader.fresh_code.return_value = "123456"
         with patch.object(auth_worker, "SMSReader", return_value=reader), \
              patch.object(auth_worker, "emit") as emit, \
              patch.object(auth_worker.time, "time", return_value=500.0), \
              patch.object(auth_worker.select, "select", return_value=([], [], [])):
-            self.assertEqual(auth_worker.obtain_code(Mock()), "123456")
+            self.assertEqual(auth_worker.obtain_code(Mock(), 800.0), "123456")
         # Texts older than the request cannot supply the code, although the mark came late.
         reader.fresh_code.assert_called_once_with("KAIST-SENDER", (0, 500))
-        self.assertEqual(emit.call_args.args[0], {"event": "code", "automatic": True})
+        self.assertEqual(emit.call_args.args[0], {"event": "code", "automatic": True, "deadline": 800.0})
 
     def test_timeout_keeps_the_reason_codes_were_not_read(self):
         reader = Mock()
-        reader.find_sender.side_effect = SMSError("no-sender", "Enter this code by hand once.")
+        reader.find_sender.side_effect = SMSError("no-sender")
         with patch.object(auth_worker, "SMSReader", return_value=reader), patch.object(auth_worker, "emit"), \
-             patch.object(auth_worker.time, "monotonic", side_effect=[0, 121]):
+             patch.object(auth_worker.time, "time", return_value=NOW), \
+             patch.object(auth_worker.time, "monotonic", side_effect=clock(0, 301)):
             with self.assertRaises(auth_worker.CodeTimeout) as caught:
-                auth_worker.obtain_code(Mock())
+                auth_worker.obtain_code(Mock(), EXPIRES_AT)
         self.assertEqual(caught.exception.reason, "no-sender")
-        self.assertNotIn("Enter this code by hand once.", str(caught.exception))
-        self.assertIn("This sign-in has ended", str(caught.exception))
-        self.assertIn("Retry Now", str(caught.exception))
 
     def test_timeout_does_not_request_another_sms(self):
         sender = Mock()
         with patch.object(auth_worker, "SMSReader"), patch.object(auth_worker, "emit"), \
-             patch.object(auth_worker.time, "monotonic", side_effect=[0, 121]):
-            with self.assertRaisesRegex(GatewayError, "two minutes"):
-                auth_worker.obtain_code(sender)
+             patch.object(auth_worker.time, "time", return_value=NOW), \
+             patch.object(auth_worker.time, "monotonic", side_effect=clock(0, 301)):
+            with self.assertRaises(auth_worker.CodeTimeout):
+                auth_worker.obtain_code(sender, EXPIRES_AT)
         sender.assert_called_once_with("sms")
-
-    def test_expired_code_keeps_the_permission_fix_without_inviting_stale_entry(self):
-        error = auth_worker.CodeTimeout(SMSError("permission", "Turn on Full Disk Access or enter the code by hand."))
-        self.assertIn("Full Disk Access", str(error))
-        self.assertIn("Retry Now", str(error))
-        self.assertNotIn("enter the code by hand", str(error))
 
     def test_code_that_finishes_reading_at_expiry_is_not_submitted(self):
         for manual in [False, True]:
@@ -126,17 +171,19 @@ class CodeWaitTests(unittest.TestCase):
                 with patch.object(auth_worker, "SMSReader", return_value=reader), patch.object(auth_worker, "emit"), \
                      patch.object(auth_worker.sys, "stdin", incoming), \
                      patch.object(auth_worker.select, "select", return_value=(ready, [], [])), \
-                     patch.object(auth_worker.time, "monotonic", side_effect=[0, 119, 119.5, 120, 120, 120]):
+                     patch.object(auth_worker.time, "time", return_value=NOW), \
+                     patch.object(auth_worker.time, "monotonic", side_effect=[0, 299, 299.5, 300, 300, 300]):
                     with self.assertRaises(auth_worker.CodeTimeout):
-                        auth_worker.obtain_code(Mock())
+                        auth_worker.obtain_code(Mock(), EXPIRES_AT)
 
     def test_closed_input_cancels_the_pending_code(self):
         incoming = io.StringIO("")
         with patch.object(auth_worker, "SMSReader"), patch.object(auth_worker, "emit"), \
              patch.object(auth_worker.sys, "stdin", incoming), \
+             patch.object(auth_worker.time, "time", return_value=NOW), \
              patch.object(auth_worker.select, "select", return_value=([incoming], [], [])):
-            with self.assertRaisesRegex(GatewayError, "cancelled"):
-                auth_worker.obtain_code(Mock())
+            with self.assertRaisesRegex(GatewayError, "^cancelled$"):
+                auth_worker.obtain_code(Mock(), EXPIRES_AT)
 
 
 
@@ -155,7 +202,9 @@ class ExistingSessionTests(unittest.TestCase):
             self.assertEqual(events[-1]["event"], "replacement")
             return SimpleNamespace(dsid="synthetic-cookie", authenticated_at=100, max_session_seconds=36000)
 
-        def obtain_code(sender):
+        def obtain_code(sender, expires_at):
+            # A code is accepted until the attempt's end.
+            self.assertEqual(expires_at, expiry)
             sender("sms")
             return "123456"
 
@@ -174,13 +223,13 @@ class ExistingSessionTests(unittest.TestCase):
         incoming = io.StringIO("")
         with patch.object(auth_worker.sys, "stdin", incoming), patch.object(auth_worker, "emit"), \
              patch.object(auth_worker.select, "select", return_value=([incoming], [], [])):
-            with self.assertRaisesRegex(ExistingSessionError, "not replaced"):
+            with self.assertRaisesRegex(ExistingSessionError, "^cancelled$"):
                 auth_worker.confirm_replacement(time.time() + 120)
 
     def test_expired_confirmation_leaves_the_other_session_alone(self):
         with patch.object(auth_worker, "emit") as emit, \
              patch.object(auth_worker.time, "monotonic", side_effect=[0, 121]):
-            with self.assertRaisesRegex(auth_worker.ReplacementExpired, "confirmation expired"):
+            with self.assertRaises(auth_worker.ReplacementExpired):
                 auth_worker.confirm_replacement(time.time() + 120)
         self.assertEqual(emit.call_args.args[0]["event"], "replacement")
 
@@ -189,7 +238,7 @@ class ExistingSessionTests(unittest.TestCase):
         with patch.object(auth_worker.sys, "stdin", incoming), patch.object(auth_worker, "emit"), \
              patch.object(auth_worker.select, "select", return_value=([incoming], [], [])), \
              patch.object(auth_worker.time, "monotonic", side_effect=[0, 119, 119.5, 120, 120]):
-            with self.assertRaisesRegex(ExistingSessionError, "not replaced"):
+            with self.assertRaises(ExistingSessionError):
                 auth_worker.confirm_replacement(time.time() + 120)
 
     def test_only_an_explicit_boolean_confirmation_is_accepted(self):

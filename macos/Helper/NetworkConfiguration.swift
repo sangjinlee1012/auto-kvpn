@@ -111,7 +111,6 @@ final class NetworkConfiguration {
     private var routes: [OwnedRoute] = []
     private var loaded = false
     private(set) var cleanupFailure: NetworkFailure?
-    var cleanupIssue: String? { cleanupFailure?.localizedDescription }
     private(set) var device: String?
     private(set) var address: String?
     /// The applied tunnel, for status: its DNS servers and whether it carries all traffic.

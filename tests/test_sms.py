@@ -71,7 +71,8 @@ class SMSTests(unittest.TestCase):
         self.add("KAIST 인증번호는 654321 입니다.", sender=2)  # a general KAIST login, not KVPN
         self.assertEqual(self.reader.find_sender(), "KAIST-SENDER")
         self.add("KVPN OTP number : [654321]", sender=2)
-        with self.assertRaisesRegex(SMSError, "more than one sender"):
+        # Codes from two senders: the sender cannot be told apart, so none is guessed.
+        with self.assertRaisesRegex(SMSError, "^no-sender$"):
             self.reader.find_sender()
 
     def test_unrelated_message_volume_cannot_hide_the_sender_or_a_fresh_code(self):
@@ -87,21 +88,20 @@ class SMSTests(unittest.TestCase):
         self.add("KVPN OTP number : [654321]", sender=2)
         for _ in range(250):
             self.add("KVPN OTP number : [123456]")
-        with self.assertRaisesRegex(SMSError, "more than one sender"):
+        with self.assertRaisesRegex(SMSError, "^no-sender$"):
             self.reader.find_sender()
 
     def test_missing_sender_asks_for_one_manual_code(self):
         with self.assertRaises(SMSError) as caught:
             self.reader.find_sender()
         self.assertEqual(caught.exception.reason, "no-sender")
-        self.assertIn("by hand once", str(caught.exception))
 
     def test_readiness_names_the_cause_for_the_setup_checklist(self):
         self.assertEqual(readiness(self.reader)["reason"], "no-sender")
         self.add("KVPN OTP number : [123456]", sent_at=time.time() - 86400)
-        self.assertEqual(readiness(self.reader), {"ready": True, "reason": None,
-                                                  "message": "Messages access OK · KVPN sender recognized."})
-        self.assertEqual(readiness(SMSReader(self.path.with_name("missing.db")))["reason"], "no-messages")
+        # Codes only: the app owns the Setup sentence.
+        self.assertEqual(readiness(self.reader), {"ready": True, "reason": None})
+        self.assertEqual(readiness(SMSReader(self.path.with_name("missing.db"))), {"ready": False, "reason": "no-messages"})
 
     def test_database_is_read_only(self):
         with closing(self.reader._connect()) as database:
@@ -120,7 +120,6 @@ class SMSTests(unittest.TestCase):
             with self.assertRaises(SMSError) as caught:
                 self.reader.mark()
         self.assertEqual(caught.exception.reason, "permission")
-        self.assertIn("Turn on Auto KVPN in Full Disk Access", str(caught.exception))
 
     def test_schema_problem_is_not_reported_as_permission(self):
         self.database.execute("DROP TABLE message")

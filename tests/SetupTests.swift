@@ -163,29 +163,34 @@ struct SetupTests {
         model.refresh()
         #expect(helpers.count == 1)
         helpers[0](.unanswered)
-        codes[0](["ready": false, "reason": "database", "message": "Messages database unavailable."])
+        codes[0](["ready": false, "reason": "database"])
         #expect(finished == 0)
         notifications[0](.off)
         #expect(helpers.count == 2)
         #expect(finished == 0)
         helpers[1](.status(.stopped))
-        codes[1](["ready": true])
+        codes[1](["ready": true, "reason": NSNull()])
         notifications[1](.enabled)
         #expect(finished == 1)
         #expect(model.readyToConnect)
     }
 
     @Test func unreadableMessagesOffersGuidanceWithoutBlockingConnect() {
-        for reason in ["permission", "no-messages", "no-sender", "ambiguous", "database", "unexpected"] {
+        // The worker sends only the reason. The app says what to do, and names an unknown reason's fallback.
+        for (reason, detail) in [("permission", "Turn on Auto KVPN in Full Disk Access"),
+                                 ("no-messages", "Text Message Forwarding"),
+                                 ("no-sender", "Type the next code by hand"),
+                                 ("database", "Messages is busy or could not be read"),
+                                 ("unexpected", "Messages could not be checked")] {
             let controller = Controller(settings: AccountSettings(username: "example"), observesSystem: false)
             let checks = SetupChecks(account: { _ in true },
                 helper: { $0(.status(.stopped)) },
-                codes: { $0(["ready": false, "reason": reason, "message": "Explanation for this failure."]) },
+                codes: { $0(["ready": false, "reason": reason]) },
                 notifications: { $0(.enabled) })
             let model = SetupModel(controller: controller, checks: checks)
             model.refresh()
             #expect(model.codes.state == .needed)
-            #expect(model.codes.detail == "Explanation for this failure.")
+            #expect(model.codes.detail.contains(detail))
             #expect(model.readyToConnect)
             #expect(model.missing == nil)
         }
@@ -196,7 +201,7 @@ struct SetupTests {
         fixture.initial = AccountSettings()
         var savedUser = ""
         let checks = SetupChecks(account: { $0 == savedUser }, helper: { $0(.status(fixture.helper)) },
-            codes: { $0(["reason": "no-sender", "message": "No previous KVPN message."]) }, notifications: { $0(.notRequested) })
+            codes: { $0(["ready": false, "reason": "no-sender"]) }, notifications: { $0(.notRequested) })
         let model = SetupModel(controller: fixture.controller, checks: checks, storePassword: { _, name in savedUser = name })
         model.refresh()
         #expect(!model.readyToConnect)

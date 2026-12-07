@@ -50,23 +50,29 @@ REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 
 
 class GatewayError(Exception):
-    """The sign-in stopped; the message says at which step and why."""
+    """The sign-in stopped. The message is a fixed reason code naming the step, never a sentence or page
+    content. The app owns every sentence (macos/App/Problem.swift, GatewayStep).
+
+    Codes: notice-ambiguous, notice-destination, notice-redirect, login-form, login-destination,
+    session-cookie, portal-code, verification-response, oauth-status, oauth-token, large-page, cancelled.
+    """
 
 
 class AccountRejected(GatewayError):
-    """The service explicitly rejected the account sign-in, not merely an unexpected page."""
+    """The service explicitly rejected the account sign-in, not merely an unexpected page. Reason: rejected."""
 
 
 class VerificationRejected(GatewayError):
-    """The one-time code was rejected. This says nothing about the saved password."""
+    """The one-time code was rejected or absent. This says nothing about the saved password. Reason: missing."""
 
 
 class GatewaySecurityError(GatewayError):
-    """A response would cross the trusted authentication boundary."""
+    """A response would cross the trusted authentication boundary. Reasons: redirect, destination."""
 
 
 class ExistingSessionError(GatewayError):
-    """The account already has a gateway session and replacing it was not allowed."""
+    """The account already has a gateway session and it was not replaced. Reasons: kept (replacement not
+    allowed), not-accepted (the gateway refused it), cancelled (the app closed the confirmation)."""
 
 
 @dataclass(frozen=True)
@@ -103,7 +109,7 @@ class _TrustedRedirects(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, request, response, code, message, headers, new_url):
         if not _trusted_url(new_url):
-            raise GatewaySecurityError("Unexpected authentication redirect destination. Sign-in was stopped safely.")
+            raise GatewaySecurityError("redirect")
         return super().redirect_request(request, response, code, message, headers, new_url)
 
 
@@ -129,7 +135,7 @@ def _opener(cookies, follow_redirects=True):
 def _request(opener, url, form=None, referer=None, headers=()):
     """Send one GET (form is None) or form POST; return (final URL, status, headers, body)."""
     if not _trusted_url(url):
-        raise GatewaySecurityError("Unexpected authentication request destination. Sign-in was stopped safely.")
+        raise GatewaySecurityError("destination")
     body = urllib.parse.urlencode(form).encode() if form is not None else None
     request = urllib.request.Request(url, data=body)
     if form is not None:
@@ -146,7 +152,7 @@ def _request(opener, url, form=None, referer=None, headers=()):
                 raise urllib.error.HTTPError(response.geturl(), status, "Authentication service error", response.headers, None)
             data = response.read(MAXIMUM_PAGE_BYTES + 1)
             if len(data) > MAXIMUM_PAGE_BYTES:
-                raise GatewayError("The sign-in service returned an unexpectedly large page. Sign-in was stopped.")
+                raise GatewayError("large-page")
             return response.geturl(), status, response.headers, data.decode("utf-8", "replace")
     except urllib.error.HTTPError as error:
         # HTTPError also owns a response stream. Only its status is used by callers.
@@ -212,28 +218,27 @@ class _Gateway:
         # posts back to the gateway's own welcome page.
         notices = [form for form in _read_forms(html) if "sn-preauth-proceed" in form["submit"]]
         if len(notices) > 1:
-            raise GatewayError("Ambiguous gateway notice page; stopped before sign-in.")
+            raise GatewayError("notice-ambiguous")
         if notices:
             notice = notices[0]
             action = urllib.parse.urljoin(url, notice["action"])
             if (notice["method"] != "post" or not _same_origin(action, GATEWAY)
                     or not re.fullmatch(r"/dana-na/auth/(?:url_[^/]+/)?welcome\.cgi",
                                         urllib.parse.urlsplit(action).path)):
-                raise GatewayError("Unexpected gateway notice destination; stopped before sign-in.")
+                raise GatewayError("notice-destination")
             form = dict(notice["hidden"])
             form["sn-preauth-proceed"] = notice["submit"]["sn-preauth-proceed"]
             url, _, _, html = _request(self.opener, action, form, referer=url)
             if not _same_origin(url, GATEWAY):
-                raise GatewayError("Unexpected redirect after the gateway notice; stopped before sign-in.")
+                raise GatewayError("notice-redirect")
         match = (re.search(r'action=["\']([^"\']*login\.cgi)["\']', html, re.I)
                  or re.search(r'(/dana-na/auth/url_[^/"\']+/login\.cgi)', html))
         if not match:
-            raise GatewayError("The gateway did not show a login form (maintenance, a notice, or a "
-                               "changed page). No code was requested.")
+            raise GatewayError("login-form")
         self.welcome_url = url
         self.login_url = urllib.parse.urljoin(url, match.group(1))
         if not _same_origin(self.login_url, GATEWAY):
-            raise GatewayError("Unexpected login form destination; stopped before sign-in.")
+            raise GatewayError("login-destination")
         return self.welcome_url
 
     def submit_login(self, account, second_factor_token, allow_replacement):
@@ -246,20 +251,18 @@ class _Gateway:
             "password#2": second_factor_token,
         }, referer=self.welcome_url)
         if "p=failed" in url or "p=locked" in url:
-            raise AccountRejected("The gateway rejected the login: wrong password, a locked account, "
-                               "or the sign-in took too long.")
+            raise AccountRejected("rejected")
         if self._is_existing_session_page(url, body):
             # The account already has a live session (another device, or an old
             # tunnel). Continuing replaces it, which disconnects that session.
             if not allow_replacement():
-                raise ExistingSessionError("Another session of this account is active; it was kept "
-                                           "and this sign-in was cancelled.")
+                raise ExistingSessionError("kept")
             url, body = self._confirm_replacement(url, body)
             if self._is_existing_session_page(url, body):
-                raise ExistingSessionError("The gateway did not accept replacing the other session.")
+                raise ExistingSessionError("not-accepted")
         dsid = _cookie(self.cookies, "DSID")
         if not dsid:
-            raise GatewayError("The login did not return a session cookie. The sign-in page may have changed.")
+            raise GatewayError("session-cookie")
         return dsid
 
     @staticmethod
@@ -323,8 +326,7 @@ class _Portal:
         _, _, _, html = _request(self.opener, redirect_url, referer=self.parent)
         match = re.search(r'name=["\']code["\'][^>]*value=[\'"]([^\'"]+)[\'"]', html)
         if not match:
-            raise GatewayError("The 2-factor portal returned no correlation code "
-                               "(is this KAIST ID registered for 2-factor sign-in?).")
+            raise GatewayError("portal-code")
         check_url = PORTAL + "/view/onepassCheck?" + urllib.parse.urlencode({
             "user_name": username, "code": match.group(1), "parent": self.parent,
         })
@@ -361,7 +363,7 @@ class _Portal:
             "otp_flag": "1",
         }, referer=main_menu, headers=frame_headers)
         if status not in REDIRECT_STATUSES:
-            raise GatewayError("The verification service did not return the expected sign-in response.")
+            raise GatewayError("verification-response")
         location = urllib.parse.urljoin(PORTAL + "/", headers.get("Location"))
         body = ""
         for _ in range(6):
@@ -371,10 +373,10 @@ class _Portal:
                 break
             location = urllib.parse.urljoin(location, headers.get("Location"))
         if status != 200:
-            raise GatewayError("The OAuth result page returned HTTP %s." % status)
+            raise GatewayError("oauth-status")
         match = re.search(r'var\s+message\s*=\s*["\']([^"\']+)["\']', body)
         if not match:
-            raise GatewayError("The code was accepted, but the OAuth page held no second-factor token.")
+            raise GatewayError("oauth-token")
         return match.group(1)
 
 
@@ -395,7 +397,7 @@ def sign_in(account, obtain_code, allow_replacement):
     portal.open_session(account.username)
     code = obtain_code(lambda delivery: portal.send_code(account.username, delivery))
     if not code:
-        raise VerificationRejected("No verification code was entered. Choose Retry Now to request a new code.")
+        raise VerificationRejected("missing")
     token = portal.submit_code(account.username, code)
     dsid = gateway.submit_login(account, token, allow_replacement)
     authenticated_at = time.time()

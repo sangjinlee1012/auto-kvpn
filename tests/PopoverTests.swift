@@ -98,7 +98,7 @@ struct PopoverTests {
     @Test func aRecoveryActionCannotActOnAReplacementContext() {
         _ = NSApplication.shared
         var current = StatusSnapshot()
-        current.finding = Finding(link: .signIn, sentence: "Other session", fix: .replaceSession)
+        current.problem = .signIn(.consentNeeded)
         var commands: [StatusCommand] = []
         var stale = false
         let panel = StatusPopover(preferences: preferences(), readSnapshot: { current }, perform: { commands.append($0) }, staleAction: { stale = true })

@@ -176,7 +176,7 @@ final class SetupModel: ObservableObject {
 
     /// Saving a missing account returns to Setup so the person can choose to connect.
     func saveAccount(username: String, password: String, realm: String) throws {
-        if let failure = controller.settings.loadFailure { throw KVPNError.message(failure) }
+        if let failure = controller.settings.loadFailure { throw KVPNError.message(failure.sentence) }
         let returnToSetup = account.state != .done && !controller.settings.desired
         let name = username.trimmingCharacters(in: .whitespacesAndNewlines)
         try storePassword(password, name)
@@ -207,7 +207,7 @@ final class SetupModel: ObservableObject {
         // Account feedback must use a fresh secret-read check even while unrelated checks finish.
         let name = controller.settings.username
         if let failure = controller.settings.loadFailure {
-            account = SetupItem(state: .needed, detail: failure)
+            account = SetupItem(state: .needed, detail: failure.sentence)
         } else {
             account = !name.isEmpty && checks.account(name)
                 ? SetupItem(state: .done, detail: "\(name), \(controller.settings.realm). Keychain access works without a prompt.",
@@ -237,14 +237,14 @@ final class SetupModel: ObservableObject {
         checks.codes { [weak self] value in
             guard let self else { return }
             if value["ready"] as? Bool == true {
-                let message = value["message"] as? String ?? "Automatic SMS is ready."
-                self.codes = SetupItem(state: .done, detail: message)
+                self.codes = SetupItem(state: .done, detail: "Messages access OK · KVPN sender recognized.")
+            } else if let reason = (value["reason"] as? String).flatMap(SMSReason.init(rawValue:)) {
+                if let fix = reason.fix {
+                    self.codes = SetupItem(state: .needed, detail: reason.sentence, button: fix.title, action: { self.perform(fix) })
+                } else { self.codes = SetupItem(state: .needed, detail: reason.sentence) }
             } else {
-                let reason = value["reason"] as? String
-                let message = value["message"] as? String ?? "Messages could not be checked. Reinstall Auto KVPN if Check Again keeps failing."
-                if let fix = Fix(smsReason: reason) {
-                    self.codes = SetupItem(state: .needed, detail: message, button: fix.title, action: { self.perform(fix) })
-                } else { self.codes = SetupItem(state: .needed, detail: message) }
+                self.codes = SetupItem(state: .needed,
+                                       detail: "Messages could not be checked. Reinstall Auto KVPN if Check Again keeps failing.")
             }
             self.finishCheck()
         }

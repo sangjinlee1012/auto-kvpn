@@ -17,7 +17,7 @@ struct StatusSnapshot {
     var capturedAt = Date()
     var setup: SetupStatus?
     var installationComplete = false
-    var finding: Finding?
+    var problem: Problem?
     var codePrompt: UUID?
     var awaitingCode: Bool { codePrompt != nil }
     var confirmationExpiresAt: Date?
@@ -76,7 +76,7 @@ extension StatusSnapshot {
         if controller.connection == .connected, let interface = tunnel?.interface {
             traffic = Statistics.traffic(interface: interface)
         }
-        finding = controller.finding
+        problem = controller.problem
         codePrompt = controller.codePrompt
         confirmationExpiresAt = controller.confirmationExpiresAt
         retryAt = controller.connection == .waiting ? controller.nextAttempt : nil
@@ -210,7 +210,7 @@ struct StatusCard: View {
 
     private var connectionActions: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let fix = snapshot.finding?.fix, fix == .replaceSession || fix == .restartReplacement {
+            if let fix = snapshot.problem?.fix, fix == .replaceSession || fix == .restartReplacement {
                 HStack(spacing: 12) {
                     fixButton(fix)
                     requestButtons
@@ -218,10 +218,10 @@ struct StatusCard: View {
             } else {
                 if snapshot.shield.needsSetup, let action = snapshot.setup?.requiredAction {
                     Button(action.title) { perform(.setupAction(action.step)) }.buttonStyle(.borderedProminent)
-                } else if let fix = snapshot.finding?.fix {
+                } else if let fix = snapshot.problem?.fix {
                     fixButton(fix)
                 }
-                if snapshot.awaitingCode && snapshot.finding?.fix != .enterCode {
+                if snapshot.awaitingCode && snapshot.problem?.fix != .enterCode {
                     Button(Fix.enterCode.title) { perform(.enterCode) }
                 }
                 HStack(spacing: 12) { requestButtons }

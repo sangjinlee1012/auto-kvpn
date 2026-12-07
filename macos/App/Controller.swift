@@ -45,8 +45,8 @@ final class Controller {
     private(set) var connection = Connection.off
     /// What happens now, or what is wrong, in one sentence.
     private(set) var message = "Disconnected."
-    /// The first broken link while the connection is not up. Its fix is the one button the menu offers.
-    private(set) var finding: Finding?
+    /// What stops or holds the requested connection. Its fix is the one button the menu offers.
+    private(set) var problem: Problem?
     /// The last check of the network, internet and KVPN server links.
     private(set) var path: PathReport?
     /// When the last path report arrived. A report is trusted for ten seconds after it arrived, however long
@@ -90,8 +90,15 @@ final class Controller {
     private var authenticationExpiresAt: Date?
     private static let authenticationTimeout: TimeInterval = 300
     private var smsRequested = false
+    /// Why Messages could not supply this attempt's code, from the worker's last code event.
+    private var codeUnreadable: SMSReason?
+    /// A paused sign-in: its problem and the sentence shown, which may add what was kept, such as the tunnel.
+    private struct PausedSignIn {
+        let problem: Problem
+        let sentence: String
+    }
     /// Retains the required action across sleep and network changes until an explicit retry.
-    private var authenticationFailure: Finding? {
+    private var authenticationFailure: PausedSignIn? {
         didSet { if authenticationFailure == nil { renewalCredentialWarning = false } }
     }
     /// The failure is a warning that the saved password cannot be read for the coming renewal, raised while
@@ -267,7 +274,7 @@ final class Controller {
             result[.tunnel] = true
             if kaistSilent { result[.kaist] = false } else if kaistAnswered { result[.kaist] = true }
         }
-        if let finding, confirmationExpiresAt == nil { result[finding.link] = false }
+        if let problem, confirmationExpiresAt == nil { result[problem.link] = false }
         return result
     }
 
@@ -298,7 +305,7 @@ final class Controller {
         do { try save(settings); stopNeedsSaving = false }
         catch {
             settings.desired = false
-            show(.actionRequired, settings.loadFailure ?? "Could not save the connection request. Free disk space and choose Connect again.")
+            show(.actionRequired, settings.loadFailure?.sentence ?? "Could not save the connection request. Free disk space and choose Connect again.")
             return
         }
         path = nil
@@ -323,20 +330,17 @@ final class Controller {
         callHelper(.stop) { [weak self] result in
             guard let self else { return }
             self.helper = result
-            if let failure = Self.helperFailure(result) {
-                self.show(.actionRequired, failure.sentence, Finding(link: .tunnel, sentence: failure.sentence,
-                    fix: failure.incompatible ? .reinstall : .repairHelper))
-            } else { self.reconcile() }
+            if let problem = Self.helperProblem(result) { self.show(problem) } else { self.reconcile() }
         }
     }
 
     /// Continue this verified attempt. Consent is never carried into a later sign-in.
     func replaceOtherSession() {
-        if settings.desired, !authenticating, finding?.fix == .restartReplacement {
+        if settings.desired, !authenticating, problem?.fix == .restartReplacement {
             retryConnection()
             return
         }
-        guard settings.desired, authenticating, finding?.fix == .replaceSession,
+        guard settings.desired, authenticating, problem?.fix == .replaceSession,
               let expiry = confirmationExpiresAt else { return }
         guard expiry > now() else { expireReplacement(); return }
         do {
@@ -345,15 +349,15 @@ final class Controller {
             statistics.noteIntervention()
             show(.connecting, "Finishing the verified sign-in and replacing the other session. No new SMS is needed.")
         } catch {
-            recordRenewalIssue(.signInEnded)
+            record(.signIn(.endedWithoutSession))
             invalidateWork()
-            pauseAuthentication(Finding(link: .signIn, sentence: error.localizedDescription))
+            pauseAuthentication(.signIn(.endedWithoutSession), sentence: error.localizedDescription)
         }
     }
 
     /// Retry is not offered while another authentication step is pending.
     var retryAvailable: Bool {
-        settings.desired && !authenticating && finding?.fix != .restartReplacement
+        settings.desired && !authenticating && problem?.fix != .restartReplacement
             && [.waiting, .actionRequired].contains(connection)
     }
 
@@ -426,10 +430,10 @@ final class Controller {
         }
         do { try authentication.submit(code: code) }
         catch {
-            recordRenewalIssue(.signInEnded)
+            record(.signIn(.endedWithoutSession))
             invalidateWork()
             let sentence = "This sign-in can no longer accept a code. Choose Retry Now to request a new code."
-            pauseAuthentication(Finding(link: .signIn, sentence: sentence))
+            pauseAuthentication(.signIn(.endedWithoutSession), sentence: sentence)
             throw KVPNError.message(sentence)
         }
         codePrompt = nil
@@ -512,7 +516,7 @@ final class Controller {
         return ["version": applicationVersion, "requested": settings.desired, "connection": connection.rawValue,
                 "build": ["app": applicationVersion, "helper": helperStatus?.build.version ?? "unknown",
                           "openconnect": helperStatus?.build.openConnect ?? "unknown"],
-                "message": message, "fix": finding?.fix?.rawValue ?? NSNull(), "path": path,
+                "message": message, "fix": problem?.fix?.rawValue ?? NSNull(), "path": path,
                 "tunnel": tunnelStatus, "statistics": measured]
     }
 
@@ -554,36 +558,23 @@ final class Controller {
         }
     }
 
-    /// The sentence for a helper reply that is not a status, and whether reinstalling fixes it. Nil for a
-    /// status and before the first reply.
-    private static func helperFailure(_ reply: HelperReply?) -> (sentence: String, incompatible: Bool)? {
+    /// The problem a helper reply that is not a status poses. Nil for a status and before the first reply.
+    private static func helperProblem(_ reply: HelperReply?) -> Problem? {
         switch reply {
         case nil, .status?: return nil
-        case .unanswered?:
-            return ("The Auto KVPN system helper did not answer. If it keeps not answering, repair the installation.", false)
-        case .incompatible(let found)?:
-            let helper = found.map { "speaks protocol \($0)" } ?? "does not state its protocol"
-            return ("The system helper \(helper) and this app speaks \(ProtocolVersion.helper). Run the installer to update both together.", true)
-        case .refused(let refusal)?:
-            switch refusal {
-            case .sessionRequired: return ("A new sign-in is required.", false)
-            case .invalidRequest, .unsupportedOperation:
-                return ("The system helper refused the app's request. Run the installer to update both together.", false)
-            case .notPermitted: return ("The system helper refused the app's request. Repair the installation.", false)
-            case .operationFailed:
-                return ("The system helper could not complete the request. If this keeps happening, repair the installation.", false)
-            }
+        case .unanswered?: return .helperUnanswered
+        case .incompatible(let found)?: return .helperIncompatible(found: found)
+        case .refused(let refusal)?: return .helperRefused(refusal)
         }
     }
 
     private func reconcile() {
         guard settings.desired else { reconcileStopped(); return }
         guard !sleeping else { return }
-        if let failure = Self.helperFailure(helper) {
+        if let problem = Self.helperProblem(helper) {
             stopProbes()
-            recordRenewalIssue(failure.incompatible ? .helperIncompatible : .helperUnavailable)
-            show(.actionRequired, failure.sentence, Finding(link: .tunnel, sentence: failure.sentence,
-                                                            fix: failure.incompatible ? .reinstall : .repairHelper))
+            record(problem)
+            show(problem)
             return
         }
         let running = transportRunning
@@ -610,22 +601,16 @@ final class Controller {
             }
         }
         if let condition = helperStatus?.network, let failure = condition.failure {
-            let networkError = failure.localizedDescription
             stopProbes()
-            recordRenewalIssue(.networkConfiguration)
+            record(.network(failure))
             if var attempt = renewal, !(attempt.evidence.networkFailures ?? []).contains(failure) {
                 attempt.evidence.networkFailures = (attempt.evidence.networkFailures ?? []) + [failure]
                 renewal = attempt
                 recordActivity?(.renewalEvidence(attempt.id, attempt.evidence))
             }
-            guard failure.retryable else {
-                blocked = true
-                show(.actionRequired, networkError, Finding(link: .tunnel, sentence: networkError,
-                    fix: failure == .runtimeUnavailable ? .reinstall : nil))
-                return
-            }
-            blocked = false
-            show(.waiting, networkError, Finding(link: .tunnel, sentence: networkError, waiting: true, notifyAfter: 60))
+            blocked = !failure.retryable
+            show(.network(failure))
+            guard failure.retryable else { return }
             // The helper owns cleanup retries, including after explicit Disconnect.
             if case .cleanupPending = condition { return }
             if nextAttempt == nil { schedule(policy.delayAfterFailure()); return }
@@ -633,9 +618,8 @@ final class Controller {
         }
         if online == false {
             stopProbes()
-            recordRenewalIssue(.path(.network))
-            let sentence = "No network. Auto KVPN connects when this Mac joins Wi-Fi or Ethernet."
-            show(.waiting, sentence, Finding(link: .network, sentence: sentence, waiting: true, notifyAfter: nil))
+            record(.noNetwork)
+            show(.noNetwork)
             return
         }
         if tunnelConfigured {
@@ -651,7 +635,7 @@ final class Controller {
             beginRenewal(.scheduled)
         }
         if let failure = authenticationFailure {
-            show(.actionRequired, failure.sentence, failure)
+            show(.actionRequired, failure.sentence, failure.problem)
             // A credential warning does not suspend health checks of the retained transport.
             if renewal?.replacementStarted == false || renewalCredentialWarning, tunnelConfigured { startProbes() }
             return
@@ -682,8 +666,7 @@ final class Controller {
                 }
                 show(.connected, sentence)
             } else if kaistSilent {
-                let sentence = "The tunnel is configured, but KAIST's DNS did not answer through it twice in a row. Auto KVPN keeps checking."
-                show(.waiting, sentence, Finding(link: .kaist, sentence: sentence, waiting: true, notifyAfter: 60))
+                show(.kaistSilent)
             } else { show(.connecting, "Tunnel configured. Checking KAIST through it.") }
             startProbes()
             return
@@ -698,10 +681,10 @@ final class Controller {
         if let nextAttempt, nextAttempt > now() { return }
         // Check the way to the KVPN server first, so no code is requested while it cannot be reached.
         guard let path, now().timeIntervalSince(pathArrived) < 10 else { startPathCheck(); return }
-        if let found = path.finding {
-            recordRenewalIssue(.path(ActivityCause(found)))
-            show(found.waiting ? .waiting : .actionRequired, found.sentence, found)
-            schedule(found.link == .network && found.notifyAfter == nil ? 60 : policy.delayAfterFailure())
+        if let found = path.problem {
+            record(found)
+            show(found)
+            schedule(found == .noNetwork ? 60 : policy.delayAfterFailure())
             return
         }
         if sessionAvailable {
@@ -735,16 +718,11 @@ final class Controller {
     }
 
     private func continueRenewal() {
-        do {
-            guard !settings.username.isEmpty else { throw KVPNError.message("No KAIST account is saved. Save it in Settings.") }
-            _ = try unattendedPassword()
-        }
-        catch {
-            recordRenewalIssue(.credentialsUnavailable(keychainStatus: (error as? CredentialAccessError)?.keychainStatus))
+        if let problem = credentialProblem() {
+            record(problem)
             let retained = transportRunning ? " The current tunnel has been kept open."
                 : sessionAvailable ? " The previous session has not been replaced." : ""
-            let sentence = error.localizedDescription + retained
-            pauseAuthentication(Finding(link: .signIn, sentence: sentence, fix: .account))
+            pauseAuthentication(problem, sentence: problem.sentence + retained)
             return
         }
         recordRenewalMilestone(.credentialsReady)
@@ -763,14 +741,21 @@ final class Controller {
     /// password, which this run has not read yet. Reading it now, without a dialog, raises a Keychain grant
     /// lost with a rebuild while the person is likely present, not at expiry. The working tunnel stays up.
     private func credentialsReadyForRenewal() -> Bool {
+        guard let problem = credentialProblem() else { return true }
+        pauseAuthentication(problem, sentence: problem.sentence + " The current tunnel has been kept open.", renewalWarning: true)
+        return false
+    }
+
+    /// Why the saved account cannot be used without a dialog, or nil when its password was read.
+    private func credentialProblem() -> Problem? {
+        guard !settings.username.isEmpty else { return .noAccount }
         do {
-            guard !settings.username.isEmpty else { throw KVPNError.message("No KAIST account is saved. Save it in Settings.") }
             _ = try unattendedPassword()
-            return true
+            return nil
+        } catch let error as CredentialAccessError {
+            return .keychain(error.problem)
         } catch {
-            let sentence = error.localizedDescription + " The current tunnel has been kept open."
-            pauseAuthentication(Finding(link: .signIn, sentence: sentence, fix: .account), renewalWarning: true)
-            return false
+            return .keychain(.unreadable)
         }
     }
 
@@ -784,19 +769,19 @@ final class Controller {
         stopProbes()
         disconnectConfirmed = false
         if stopNeedsSaving {
-            show(.actionRequired, "Disconnect could not be saved. " + (settings.loadFailure ?? saveFailure ?? "Free disk space and choose Disconnect again."))
+            show(.actionRequired, "Disconnect could not be saved. " + (settings.loadFailure?.sentence ?? saveFailure ?? "Free disk space and choose Disconnect again."))
         } else if let condition = helperStatus?.network, let failure = condition.failure {
-            let error = failure.localizedDescription
             var automatic = false
             if case .cleanupPending = condition { automatic = failure.retryable }
-            show(automatic ? .waiting : .actionRequired, error,
-                 Finding(link: .tunnel, sentence: error, waiting: automatic))
+            show(automatic ? .waiting : .actionRequired, failure.sentence, .network(failure))
         } else if helperStatus == nil {
-            let incompatible = Self.helperFailure(helper)?.incompatible == true
-            let sentence = incompatible
-                ? "The app and system helper are incompatible, so shutdown cannot be confirmed. Run the installer to update both together."
-                : "The system helper does not answer, so it is not known whether the tunnel stopped."
-            show(.actionRequired, sentence, Finding(link: .tunnel, sentence: sentence, fix: incompatible ? .reinstall : .repairHelper))
+            let problem = Self.helperProblem(helper) ?? .helperUnanswered
+            if case .helperIncompatible = problem {
+                show(.actionRequired, "The app and system helper are incompatible, so shutdown cannot be confirmed. "
+                     + "Run the installer to update both together.", problem)
+            } else {
+                show(.actionRequired, "The system helper does not answer, so it is not known whether the tunnel stopped.", problem)
+            }
         } else if transportRunning || sessionAvailable {
             show(.off, "Disconnecting.")
             callHelper(.stop) { [weak self] result in
@@ -808,7 +793,7 @@ final class Controller {
         } else if transportStopped, !sessionAvailable {
             clearingSession = false
             if let failure = settings.loadFailure {
-                show(.actionRequired, failure, Finding(link: .signIn, sentence: failure, fix: .account))
+                show(.actionRequired, failure.sentence, failure)
                 return
             }
             disconnectConfirmed = true
@@ -833,17 +818,15 @@ final class Controller {
 
     private func signIn() {
         let now = self.now()
-        let password: String
-        do {
-            guard !settings.username.isEmpty else { throw KVPNError.message("No KAIST account is saved. Save it in Settings.") }
-            password = try unattendedPassword()
-        } catch {
-            recordRenewalIssue(.credentialsUnavailable(keychainStatus: (error as? CredentialAccessError)?.keychainStatus))
-            pauseAuthentication(Finding(link: .signIn, sentence: error.localizedDescription, fix: .account))
+        if let problem = credentialProblem() {
+            record(problem)
+            pauseAuthentication(problem)
             return
         }
+        guard let password = connectionPassword else { return }
         do {
             smsRequested = false
+            codeUnreadable = nil
             authenticating = true
             confirmationExpiresAt = nil
             let expiry = now.addingTimeInterval(Self.authenticationTimeout)
@@ -859,15 +842,17 @@ final class Controller {
             if observesSystem { deadline = Self.scheduleTimer(interval: Self.authenticationTimeout, repeats: false) { [weak self] _ in
                 guard let self else { return }
                 if self.confirmationExpiresAt != nil { self.expireReplacement(); return }
-                self.recordRenewalIssue(.signInTimeout)
+                // A code still awaited at the attempt's end was never received.
+                let problem: Problem = self.smsRequested && self.codePrompt != nil
+                    ? .signIn(.codeTimedOut(unreadable: self.codeUnreadable)) : .signIn(.timedOut)
+                self.record(problem)
                 self.invalidateWork()
-                let sentence = "Sign-in timed out after five minutes. Choose Retry Now to start a new sign-in."
-                self.pauseAuthentication(Finding(link: .signIn, sentence: sentence))
+                self.pauseAuthentication(problem)
             } }
         } catch {
-            recordRenewalIssue(.signInStartFailed)
+            record(.signIn(.couldNotStart))
             invalidateWork()
-            pauseAuthentication(Finding(link: .signIn, sentence: error.localizedDescription))
+            pauseAuthentication(.signIn(.couldNotStart))
         }
     }
 
@@ -887,24 +872,22 @@ final class Controller {
         case "code":
             smsRequested = true
             recordRenewalMilestone(.smsRequested)
+            codeUnreadable = (value["reason"] as? String).flatMap(SMSReason.init(rawValue:))
             if value["automatic"] as? Bool == true {
                 codePrompt = nil
                 show(.connecting, "Waiting for the KAIST text. You may need to confirm an existing session next.")
             } else {
                 if codePrompt == nil { codePrompt = UUID() }
-                let reason = (value["reason"] as? String).flatMap(RenewalIssue.SMSReason.init(rawValue:))
-                recordRenewalIssue(.verificationCodeRequired(reason))
-                let sentence = value["message"] as? String ?? "Enter the SMS code sent to your phone."
-                show(.actionRequired, sentence, Finding(link: .signIn, sentence: sentence,
-                                                  fix: Fix(smsReason: value["reason"] as? String) ?? .enterCode))
+                let problem = Problem.signIn(.codeNeeded(unreadable: codeUnreadable))
+                record(problem)
+                show(problem)
             }
         case "replacement":
             guard authenticating, let expiry = value["expires_at"] as? Double, let authenticationExpiresAt else { return }
             codePrompt = nil
             confirmationExpiresAt = min(Date(timeIntervalSince1970: expiry), authenticationExpiresAt)
-            recordRenewalIssue(.replacementConfirmation)
-            let sentence = "Your SMS was verified. Replacing the active session ends that connection."
-            show(.actionRequired, sentence, Finding(link: .signIn, sentence: sentence, fix: .replaceSession))
+            record(.signIn(.consentNeeded))
+            show(.signIn(.consentNeeded))
         case "session":
             deadline?.invalidate()
             confirmationExpiresAt = nil
@@ -915,108 +898,90 @@ final class Controller {
                   let lifetime = value["lifetime"] as? Double, (1...36_000).contains(lifetime),
                   let authenticatedAt = value["authenticated_at"] as? Double,
                   authenticatedAt.isFinite, authenticatedAt > 0 else {
-                recordRenewalIssue(.invalidSession)
-                pauseAuthentication(Finding(link: .signIn, sentence: "Sign-in returned invalid session data. Choose Retry Now."))
+                record(.signIn(.invalidSession))
+                pauseAuthentication(.signIn(.invalidSession))
                 return
             }
             let remaining = lifetime - max(0, now().timeIntervalSince1970 - authenticatedAt)
             guard remaining >= 1 else {
-                recordRenewalIssue(.expiredSession)
-                pauseAuthentication(Finding(link: .signIn, sentence: "The session expired before the tunnel could start. Choose Retry Now."))
+                record(.sessionExpiredBeforeStart)
+                pauseAuthentication(.sessionExpiredBeforeStart)
                 return
             }
             recordRenewalMilestone(.sessionAccepted)
             show(.connecting, "Starting the tunnel.")
             guard let grant = SessionGrant(cookie: cookie, lifetime: remaining) else {
-                recordRenewalIssue(.invalidSession)
-                pauseAuthentication(Finding(link: .signIn, sentence: "Sign-in returned invalid session data. Choose Retry Now."))
+                record(.signIn(.invalidSession))
+                pauseAuthentication(.signIn(.invalidSession))
                 return
             }
             callHelper(.start(grant)) { [weak self] result in
                 guard let self else { return }
                 guard self.settings.desired else { return }
                 self.helper = result
-                if let failure = Self.helperFailure(result) {
-                    self.recordRenewalIssue(.tunnelStart)
+                if let problem = Self.helperProblem(result) {
+                    self.record(problem)
                     self.blocked = true
-                    self.show(.actionRequired, failure.sentence, Finding(link: .tunnel, sentence: failure.sentence))
+                    self.show(problem)
                 } else { self.schedule(2) }
             }
         case "error":
             let kind = value["kind"] as? String
             if kind == "account" { connectionPassword = nil }
-            if kind == "replacement-expired" { expireReplacement(); return }
-            let reason = (value["reason"] as? String).flatMap(RenewalIssue.SMSReason.init(rawValue:))
-            recordRenewalIssue(RenewalIssue(workerErrorKind: kind, smsReason: reason))
+            guard let problem = Problem(workerError: value, afterSMS: smsRequested) else { expireReplacement(); return }
+            record(problem)
             deadline?.invalidate()
             confirmationExpiresAt = nil
             authenticationExpiresAt = nil
             authenticating = false
             codePrompt = nil
-            let sentence = value["message"] as? String ?? "Sign-in failed."
-            if kind == "network" && !smsRequested {
-                // The sign-in service stopped answering: check the path again before the next attempt.
-                path = nil
-                show(.waiting, sentence, Finding(link: .signIn, sentence: sentence, waiting: true, notifyAfter: 60))
-                schedule(policy.delayAfterFailure())
-            } else {
-                if kind == "session" { pauseAuthentication(restartReplacementFinding(sentence)); return }
-                let fix: Fix? = kind == "code" ? Fix(smsReason: value["reason"] as? String)
-                    : kind == "account" ? .account : nil
-                let explanation = kind == "network"
-                    ? sentence + " An SMS was already requested. Automatic sign-in is paused to avoid repeated codes. Choose Retry Now to try again."
-                    : sentence
-                pauseAuthentication(Finding(link: .signIn, sentence: explanation, fix: fix))
-            }
+            if problem.needsPerson { pauseAuthentication(problem); return }
+            // The sign-in service stopped answering before a text was requested: check the path again first.
+            path = nil
+            show(problem)
+            schedule(policy.delayAfterFailure())
         case "ended":
             deadline?.invalidate()
             if authenticating {
-                recordRenewalIssue(.signInEnded)
+                record(.signIn(.endedWithoutSession))
                 confirmationExpiresAt = nil
                 authenticationExpiresAt = nil
                 authenticating = false
                 codePrompt = nil
-                let sentence = "Sign-in ended without a session. Choose Retry Now."
-                pauseAuthentication(Finding(link: .signIn, sentence: sentence))
+                pauseAuthentication(.signIn(.endedWithoutSession))
             }
         default: break
         }
     }
 
-    private func pauseAuthentication(_ failure: Finding, renewalWarning: Bool = false) {
+    /// `sentence` replaces the problem's own when it adds what was kept, such as the working tunnel.
+    private func pauseAuthentication(_ problem: Problem, sentence: String? = nil, renewalWarning: Bool = false) {
+        let failure = PausedSignIn(problem: problem, sentence: sentence ?? problem.sentence)
         blocked = true
         authenticationFailure = failure
         renewalCredentialWarning = renewalWarning
         retry?.invalidate()
         nextAttempt = nil
-        show(.actionRequired, failure.sentence, failure)
+        show(.actionRequired, failure.sentence, problem)
     }
 
     /// No confirmation was accepted, so the other session was left alone.
     private func expireReplacement() {
-        recordRenewalIssue(.confirmationExpired)
+        record(.signIn(.consentExpired))
         invalidateWork()
-        pauseAuthentication(restartReplacementFinding("Confirmation expired."))
-    }
-
-    private func restartReplacementFinding(_ reason: String) -> Finding {
-        let sentence = reason + " Start a new sign-in to continue. KAIST may send another text and ask for confirmation again."
-        return Finding(link: .signIn, sentence: sentence, fix: .restartReplacement)
+        pauseAuthentication(.signIn(.consentExpired))
     }
 
     /// Cancels work tied to an old request, account or network. Helper effects already queued are
     /// ordered on the worker queue, but their replies must not update the new state.
     private func invalidateWork(pauseRequestedSMS: Bool = false) {
         if pauseRequestedSMS && authenticating {
-            recordRenewalIssue(confirmationExpiresAt == nil ? .signInInterrupted : .confirmationInterrupted)
-            if confirmationExpiresAt != nil {
-                pauseAuthentication(restartReplacementFinding("Confirmation was interrupted."))
-            } else if smsRequested {
-                let sentence = "Sign-in was interrupted after an SMS was requested. Choose Retry Now for a new attempt. Automatic sign-in is paused to avoid repeated codes."
-                pauseAuthentication(Finding(link: .signIn, sentence: sentence))
-            }
+            let problem: Problem = .signIn(confirmationExpiresAt == nil ? .interruptedAfterSMS : .consentInterrupted)
+            record(problem)
+            if confirmationExpiresAt != nil || smsRequested { pauseAuthentication(problem) }
         }
         smsRequested = false
+        codeUnreadable = nil
         generation += 1
         // An old comparison finishes within its timeout. Keep it in flight to prevent overlap.
         comparisonMessage = nil
@@ -1037,8 +1002,7 @@ final class Controller {
             invalidateWork(pauseRequestedSMS: true)
             retry?.invalidate()
             if settings.desired {
-                let sentence = "This Mac is asleep. Auto KVPN reconnects after wake."
-                show(.waiting, sentence, Finding(link: .network, sentence: sentence, waiting: true, notifyAfter: nil))
+                show(.asleep)
             }
         } else { networkChanged(online ?? false) }
     }
@@ -1052,9 +1016,8 @@ final class Controller {
         nextAttempt = nil
         policy.networkChanged()
         if !available {
-            recordRenewalIssue(.path(.network))
-            let sentence = "No network. Auto KVPN connects when this Mac joins Wi-Fi or Ethernet."
-            show(.waiting, sentence, Finding(link: .network, sentence: sentence, waiting: true, notifyAfter: nil))
+            record(.noNetwork)
+            show(.noNetwork)
         } else {
             // A running tunnel is rebuilt over the new network. Events come in bursts while a dock settles.
             if !clearingSession, renewsAt.map({ $0 > now() }) ?? true,
@@ -1128,12 +1091,12 @@ final class Controller {
                     }
                 }
                 if self.kaistSilent {
-                    self.recordRenewalIssue(.kaistUnanswered)
+                    self.record(.kaistSilent)
                     // Past expiry the helper cannot restart the transport, so the rebuild only closes it and
                     // the renewal follows. The finding records the silence as the cause of this recovery
                     // before the probe state resets.
                     let sentence = "KAIST did not answer through the tunnel twice in a row. Rebuilding it."
-                    self.show(.connecting, sentence, Finding(link: .kaist, sentence: sentence, waiting: true, notifyAfter: 60))
+                    self.show(.connecting, sentence, .kaistSilent)
                     self.stopProbes()
                     self.callHelper(.resume) { [weak self] result in
                         self?.helper = result
@@ -1159,8 +1122,13 @@ final class Controller {
         changed?()
     }
 
-    private func show(_ value: Connection, _ sentence: String, _ cause: Finding? = nil) {
-        finding = cause
+    /// Show a problem with its own sentence: Action required when only the person can continue, else Waiting.
+    private func show(_ problem: Problem) {
+        show(problem.needsPerson ? .actionRequired : .waiting, problem.sentence, problem)
+    }
+
+    private func show(_ value: Connection, _ sentence: String, _ cause: Problem? = nil) {
+        problem = cause
         if connection != value || message != sentence { note("\(value.title): \(sentence)") }
         connection = value
         message = sentence
@@ -1174,14 +1142,14 @@ final class Controller {
         // Credential readiness and tunnel health are independent until replacement starts.
         // Both history owners must receive the same observed connectivity and recovery cause.
         let checkingCredentials = renewal?.replacementStarted == false || renewalCredentialWarning
-        let credentialWarning = checkingCredentials && finding?.link == .signIn && finding?.fix == .account
+        let credentialWarning = checkingCredentials && problem?.link == .signIn && problem?.fix == .account
         let retainedTunnel = checkingCredentials && online != false && !sleeping
             && tunnelConfigured
             && kaistAnswered && !kaistSilent
         let connected = connection == .connected || retainedTunnel
         let recoveries = statistics.automaticRecoveries + statistics.recoveriesNeedingAttention
         // A routine manual SMS prompt and sleep are not problems on their own.
-        var cause = awaitingCode || sleeping ? nil : finding.map(ActivityCause.init)
+        var cause = awaitingCode || sleeping ? nil : problem?.activityCause
         if credentialWarning && !sleeping {
             // The renewal row records the credential warning. A concurrent connectivity failure
             // belongs to the transport, and may recover before account access is repaired.
@@ -1223,8 +1191,9 @@ final class Controller {
         recordActivity?(.renewalEvidence(attempt.id, attempt.evidence))
     }
 
-    private func recordRenewalIssue(_ issue: RenewalIssue) {
-        guard var attempt = renewal, attempt.evidence.note(issue, at: now()) else { return }
+    /// Note a problem in the current renewal's evidence, as its stored renewal issue.
+    private func record(_ problem: Problem) {
+        guard var attempt = renewal, attempt.evidence.note(problem.renewalIssue, at: now()) else { return }
         renewal = attempt
         recordActivity?(.renewalEvidence(attempt.id, attempt.evidence))
     }
@@ -1257,15 +1226,4 @@ final class Controller {
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
         return formatter
     }()
-}
-
-extension Fix {
-    /// The sign-in worker's reason that Messages could not be read (see kvpn_sms.SMSError).
-    init?(smsReason: String?) {
-        switch smsReason {
-        case "permission": self = .fullDiskAccess
-        case "no-messages": self = .messages
-        default: return nil
-        }
-    }
 }

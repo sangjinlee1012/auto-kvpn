@@ -35,7 +35,7 @@ The path lists the observed links and the failure preventing progress. The separ
 | --- | --- | --- |
 | No network, unavailable server or tunnel recovery | Wait, or fix the named network problem. | Auto KVPN checks again. When a retry is scheduled, its countdown is shown. |
 | Network sign-in or DNS settings needed | Use the offered network action. | The next path check detects recovery. No VPN code is requested before the path works. |
-| Waiting for an automatic SMS code | Wait for Messages forwarding. Keep the status panel open or enable alerts for any confirmation. | The pending attempt reads a fresh code for up to two minutes. |
+| Waiting for an automatic SMS code | Wait for Messages forwarding. Keep the status panel open or enable alerts for any confirmation. | The pending attempt reads a fresh code until the sign-in ends, at most five minutes after it started. |
 | Messages permission or forwarding missing | Use the named settings action. You can enter the current code manually while the attempt remains open. | Restored Messages access can be detected without requesting another SMS. |
 | SMS verification timed out | Fix any named permission problem, then choose **Retry Now**. | The code dialog closes and the status panel shows the next action. A new attempt requests a new code. |
 | Another KVPN session is active | Choose **Replace Other Session** only if that session may be disconnected. Otherwise choose **Disconnect**. | The same verified sign-in continues. No second SMS or sign-in attempt is needed. |

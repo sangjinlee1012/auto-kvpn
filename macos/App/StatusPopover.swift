@@ -167,7 +167,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     /// Give instructions and recovery controls more room as soon as they appear.
     private func sizePanel(for snapshot: StatusSnapshot) {
         let needsRoom = snapshot.shield.needsSetup || snapshot.connection == .actionRequired
-            || (snapshot.connection != .connected && snapshot.finding != nil)
+            || (snapshot.connection != .connected && snapshot.problem != nil)
         let preferred = needsRoom ? StatusPopoverModel.actionHeight : StatusPopoverModel.compactHeight
         let size = NSSize(width: 420, height: min(preferred, availableHeight))
         if model.height != size.height { model.height = size.height }
@@ -190,7 +190,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         let allowed: Bool
         switch command {
         case .fix(let fix):
-            allowed = sameContext && shown.finding == current.finding && current.finding?.fix == fix
+            allowed = sameContext && shown.problem == current.problem && current.problem?.fix == fix
                 && (fix != .enterCode || sameCodePrompt)
         case .enterCode: allowed = sameContext && sameCodePrompt
         case .retry: allowed = sameContext && current.retryAvailable

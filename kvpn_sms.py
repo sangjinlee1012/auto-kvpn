@@ -15,7 +15,8 @@ macOS protects chat.db: the Auto KVPN app needs Full Disk
 Access in System Settings > Privacy & Security.
 
 Run as `kvpn_sms.py --check`, it prints whether codes can be read now, as
-JSON {"ready", "reason", "message"}, for the app's Setup checklist.
+JSON {"ready", "reason"}, for the app's Setup checklist. The app owns every sentence
+(macos/App/Problem.swift, SMSReason).
 """
 from contextlib import closing
 import json
@@ -31,11 +32,11 @@ SENDER_SEARCH_DAYS = 30
 
 
 class SMSError(Exception):
-    """Why codes cannot be read. `reason` names the cause for the app, which offers the matching
-    action: permission, no-messages, no-sender or database. The message says what to do."""
+    """Why codes cannot be read. `reason` names the cause for the app, which says what to do and offers
+    the matching action: permission, no-messages, no-sender or database. No message text is kept."""
 
-    def __init__(self, reason, message):
-        super().__init__(message)
+    def __init__(self, reason):
+        super().__init__(reason)
         self.reason = reason
 
 
@@ -68,14 +69,9 @@ class SMSReader:
         try:
             os.close(os.open(self.path, os.O_RDONLY))
         except FileNotFoundError:
-            raise SMSError("no-messages", "Messages on this Mac has no texts, so the SMS code cannot be read "
-                           "automatically. On your iPhone, turn on Settings > Apps > Messages > Text Message "
-                           "Forwarding for this Mac, and the code is read when it arrives. Or enter the code by "
-                           "hand.") from None
+            raise SMSError("no-messages") from None
         except PermissionError:
-            raise SMSError("permission", "macOS does not let Auto KVPN read Messages, so the SMS code cannot "
-                           "be read automatically. Turn on Auto KVPN in Full Disk Access, and the code is read "
-                           "as soon as macOS allows it. Or enter the code by hand.") from None
+            raise SMSError("permission") from None
         database = None
         try:
             database = sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=2)
@@ -85,11 +81,10 @@ class SMSReader:
             database.execute("SELECT ROWID, date, text, attributedBody, handle_id, is_from_me "
                              "FROM message LIMIT 0")
             return database
-        except sqlite3.Error as error:
+        except sqlite3.Error:
             if database is not None:
                 database.close()
-            raise SMSError("database", "Messages could not be read (SQLite: %s), so enter the code by hand."
-                           % error) from None
+            raise SMSError("database") from None
 
     def mark(self):
         """Record the newest message now, before a code is requested.
@@ -101,7 +96,7 @@ class SMSReader:
             with closing(self._connect()) as database:
                 newest_row = database.execute("SELECT coalesce(max(ROWID), 0) FROM message").fetchone()[0]
         except sqlite3.Error:
-            raise SMSError("database", "Messages is busy or could not be read. Enter this code by hand.") from None
+            raise SMSError("database") from None
         return newest_row, int(time.time())
 
     def _incoming(self, since, after_row=0, sender=None):
@@ -124,7 +119,7 @@ class SMSReader:
                 query += " ORDER BY message.ROWID"
                 yield from database.execute(query, parameters)
         except sqlite3.Error:
-            raise SMSError("database", "Messages is busy or the lookup could not finish. Enter this code by hand.") from None
+            raise SMSError("database") from None
 
     def find_sender(self):
         """Identify the KAIST VPN code sender from recent texts that mention KVPN."""
@@ -134,11 +129,9 @@ class SMSReader:
             if re.search(r"\bKVPN\b", message, re.I) and extract_code(message):
                 senders.add(sender)
                 if len(senders) > 1:
-                    raise SMSError("no-sender", "KVPN code texts in Messages come from more than one sender, so the "
-                                   "right one cannot be chosen. Enter the code by hand.")
+                    raise SMSError("no-sender")
         if not senders:
-            raise SMSError("no-sender", "No KVPN code text from the last %d days is in Messages. Type the next "
-                           "code by hand once. Later codes are then read automatically." % SENDER_SEARCH_DAYS)
+            raise SMSError("no-sender")
         return next(iter(senders))
 
     def fresh_code(self, sender, mark):
@@ -157,8 +150,8 @@ def readiness(reader=None):
     try:
         (reader or SMSReader()).find_sender()
     except SMSError as error:
-        return {"ready": False, "reason": error.reason, "message": str(error)}
-    return {"ready": True, "reason": None, "message": "Messages access OK · KVPN sender recognized."}
+        return {"ready": False, "reason": error.reason}
+    return {"ready": True, "reason": None}
 
 
 if __name__ == "__main__":

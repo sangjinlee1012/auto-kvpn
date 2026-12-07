@@ -20,46 +20,6 @@ enum PathLink: String, CaseIterable {
     }
 }
 
-/// What the person can do about a broken link. The status panel offers the action and CLI status names it.
-enum Fix: String {
-    case enterCode = "enter-code"
-    case fullDiskAccess = "full-disk-access"
-    case messages
-    case account
-    case signInPage = "sign-in-page"
-    case networkSettings = "network-settings"
-    case repairHelper = "repair-helper"
-    case reinstall
-    case replaceSession = "replace-session"
-    case restartReplacement = "restart-replacement"
-
-    var title: String {
-        switch self {
-        case .enterCode: return "Enter Verification Code…"
-        case .fullDiskAccess: return "Open Full Disk Access Settings…"
-        case .messages: return "Open Messages"
-        case .account: return "Open Account Settings…"
-        case .signInPage: return "Open Network Sign-in Page"
-        case .networkSettings: return "Open Network Settings…"
-        case .repairHelper: return "Repair Installation…"
-        case .reinstall: return "Open Installation Help"
-        case .replaceSession: return "Replace Other Session"
-        case .restartReplacement: return "Sign In Again"
-        }
-    }
-}
-
-/// The first broken link, said in one sentence.
-struct Finding: Equatable {
-    let link: PathLink
-    let sentence: String
-    var fix: Fix? = nil
-    /// True when Auto KVPN keeps trying without requiring a user action.
-    var waiting = false
-    /// How long the finding must last before a notification is shown. Nil: never notify.
-    var notifyAfter: TimeInterval? = 0
-}
-
 /// The physical network this Mac uses now, from the System Configuration store.
 struct NetworkObservation: Equatable {
     /// Network service name as System Settings shows it, such as "Wi-Fi".
@@ -96,48 +56,19 @@ struct PathReport: Equatable {
 
     /// The gateway is authoritative for starting sign-in. The Apple check is supporting evidence,
     /// not a prerequisite: a blocked check endpoint does not prove KVPN is unavailable.
-    var finding: Finding? {
-        guard let network else {
-            return Finding(link: .network, sentence: "No network. Auto KVPN connects when this Mac joins Wi-Fi or Ethernet.",
-                           waiting: true, notifyAfter: nil)
-        }
-        let name = "“\(network.service)”"
-        guard network.address != nil else {
-            if let sibling = network.siblingWithSettings {
-                return Finding(link: .network, sentence: "\(name) got no address. Its saved settings are on “\(sibling)”, "
-                    + "which happens when a dock is plugged into a different port of the Mac. Use the port used before, "
-                    + "or give \(name) the same settings.", fix: .networkSettings, notifyAfter: 60)
-            }
-            return Finding(link: .network, sentence: "\(name) is connected but got no address from the network.",
-                           fix: .networkSettings, waiting: true, notifyAfter: 60)
-        }
+    var problem: Problem? {
+        guard let network else { return .noNetwork }
+        let name = network.service
+        guard network.address != nil else { return .noAddress(service: name, savedOn: network.siblingWithSettings) }
         if case .reachable? = server { return nil }
         switch internet {
-        case .captivePortal?:
-            return Finding(link: .internet, sentence: "\(name) asks you to sign in to it before it allows internet access.",
-                           fix: .signInPage, notifyAfter: 0)
-        case .noDNSServer?:
-            var sentence = "\(name) has no DNS server, so no name can be looked up."
-            if let sibling = network.siblingWithSettings, !network.siblingDNS.isEmpty {
-                sentence += " “\(sibling)” has \(network.siblingDNS.joined(separator: " and ")) saved, which happens when "
-                    + "a dock is plugged into a different port of the Mac."
-            }
-            return Finding(link: .internet, sentence: sentence, fix: .networkSettings, notifyAfter: 60)
-        case .dnsNotAnswering?:
-            let servers = network.dnsServers.isEmpty ? "" : " (\(network.dnsServers.joined(separator: ", ")))"
-            return Finding(link: .internet, sentence: "The connectivity-check name could not be resolved on \(name)\(servers), and KVPN is not reachable yet.",
-                           fix: .networkSettings, notifyAfter: 60)
-        case .unreachable?:
-            return Finding(link: .internet, sentence: "Neither the connectivity check nor KVPN answered on \(name). Auto KVPN keeps trying. You can also choose another network.",
-                           fix: .networkSettings, waiting: true, notifyAfter: 60)
+        case .captivePortal?: return .captivePortal(service: name)
+        case .noDNSServer?: return .noDNSServer(service: name, savedOn: network.siblingWithSettings, savedDNS: network.siblingDNS)
+        case .dnsNotAnswering?: return .dnsNotAnswering(service: name, servers: network.dnsServers)
+        case .unreachable?: return .internetUnreachable(service: name)
         case .reachable?, nil: break
         }
-        if server == .unreachable {
-            return Finding(link: .server, sentence: "The KVPN server does not answer from this network. KAIST may be down, "
-                + "or this network may block VPNs. Auto KVPN keeps trying.", waiting: true, notifyAfter: 180)
-        }
-        return Finding(link: .server, sentence: "KVPN reachability has not been confirmed yet. Auto KVPN keeps checking.",
-                       waiting: true, notifyAfter: 180)
+        return server == .unreachable ? .serverUnreachable : .serverUnconfirmed
     }
 }
 

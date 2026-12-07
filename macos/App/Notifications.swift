@@ -42,43 +42,44 @@ struct NotificationPolicy {
     /// How long a requested connection may stay down without a known cause, while this Mac has a network.
     static let outageDelay: TimeInterval = 300
 
-    /// When the current finding first appeared. Each finding says how long it may last before a notification.
-    private(set) var findingSince: (key: String, time: Date)?
+    /// When the current problem first appeared. Each problem says how long it may last before a notification.
+    private(set) var problemSince: (key: String, time: Date)?
     /// Start of the current stretch without a tunnel while this Mac has a network. Time without any network
     /// does not count: no VPN can connect then, and the menu already says so.
     private(set) var troubleSince: Date?
 
-    mutating func alert(connection: Connection, message: String, finding: Finding?, requested: Bool, now: Date,
+    /// `message` is the sentence shown with `problem`, which may add context to the problem's own.
+    mutating func alert(connection: Connection, message: String, problem: Problem?, requested: Bool, now: Date,
                         confirmationDeadline: Date? = nil) -> Alert? {
         guard requested, connection != .connected, connection != .off else {
-            findingSince = nil
+            problemSince = nil
             troubleSince = nil
             return nil
         }
-        if let finding {
-            guard let delay = finding.notifyAfter else {
-                findingSince = nil
+        if let problem {
+            guard let delay = problem.notifyAfter else {
+                problemSince = nil
                 troubleSince = nil
                 return nil
             }
-            let key = finding.link.rawValue + ":" + finding.sentence
-            if findingSince?.key != key { findingSince = (key, now) }
+            let key = problem.link.rawValue + ":" + message
+            if problemSince?.key != key { problemSince = (key, now) }
             if troubleSince == nil { troubleSince = now }
-            guard let since = findingSince?.time, now.timeIntervalSince(since) >= delay else { return nil }
-            if finding.fix == .replaceSession {
+            guard let since = problemSince?.time, now.timeIntervalSince(since) >= delay else { return nil }
+            if problem.fix == .replaceSession {
                 guard let confirmationDeadline, now < confirmationDeadline else { return nil }
                 let time = ReadingFormat.time(confirmationDeadline, relativeTo: now, seconds: true)
                 return Alert(key: key, title: "Auto KVPN needs confirmation",
                              body: "Open Auto KVPN to review the active session. Confirm by \(time).")
             }
-            if finding.fix == .restartReplacement {
+            if problem.fix == .restartReplacement {
                 return Alert(key: key, title: "KVPN sign-in needs to restart",
                              body: "Open Auto KVPN and choose Sign In Again.")
             }
             let title = connection == .actionRequired ? "Auto KVPN: action required" : "KVPN is not connected"
-            return Alert(key: key, title: title, body: finding.sentence)
+            return Alert(key: key, title: title, body: message)
         }
-        findingSince = nil
+        problemSince = nil
         let since = troubleSince ?? now
         troubleSince = since
         guard now.timeIntervalSince(since) >= Self.outageDelay else { return nil }

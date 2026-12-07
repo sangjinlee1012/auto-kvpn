@@ -51,7 +51,7 @@ struct KeychainTests {
                     })
                     Issue.record("The Keychain failure was not reported")
                 } catch let error as CredentialAccessError {
-                    #expect(error.keychainStatus == status)
+                    #expect(error.problem.status == status)
                 }
             }
             var after = DarwinBoolean(false)

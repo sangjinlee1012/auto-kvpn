@@ -90,7 +90,7 @@ struct RoutingTests {
         #expect(kernel.tunnelRoutes.count == 46)
         #expect(kernel.path(to: Self.server) == SimulatedKernel.Path(interface: "en0", gateway: "192.168.1.1"))
         network.cleanup()
-        #expect(network.cleanupIssue == nil)
+        #expect(network.cleanupFailure == nil)
         #expect(kernel.tunnelRoutes.isEmpty)
         #expect(kernel.hostRoutes(to: Self.server).isEmpty)
         #expect(kernel.journal.isEmpty)

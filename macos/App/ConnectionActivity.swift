@@ -1,6 +1,7 @@
 // Important connection events, grouped from observed controller state without saving diagnostic text.
 import Foundation
 
+/// The stored cause of an Activity entry. Produced only by `Problem.activityCause`. Saved rows keep these names.
 enum ActivityCause: String, Codable {
     case network
     case internet
@@ -13,24 +14,6 @@ enum ActivityCause: String, Codable {
     case account
     case otherSession
     case installation
-
-    init(_ finding: Finding) {
-        switch finding.fix {
-        case .signInPage: self = .portal
-        case .account: self = .account
-        case .replaceSession, .restartReplacement: self = .otherSession
-        case .repairHelper, .reinstall: self = .installation
-        default:
-            switch finding.link {
-            case .network: self = .network
-            case .internet: self = .internet
-            case .server: self = .server
-            case .signIn: self = .signIn
-            case .tunnel: self = .tunnel
-            case .kaist: self = .kaist
-            }
-        }
-    }
 
     var title: String {
         switch self {
@@ -110,8 +93,10 @@ enum RenewalMilestone: String, Codable, CaseIterable {
     }
 }
 
-/// Fixed observations at the controller boundary. Raw worker and helper messages stay out of the store.
+/// Fixed observations at the controller boundary. Raw worker and helper messages stay out of the store. Produced
+/// from `Problem.renewalIssue`. Saved rows keep these names.
 enum RenewalIssue: Equatable, Codable {
+    /// The stored SMS reason. `ambiguous` is only read from rows saved by 0.3.x, before the newest fresh code won.
     enum SMSReason: String, Codable {
         case permission
         case noMessages = "no-messages"
@@ -155,19 +140,6 @@ enum RenewalIssue: Equatable, Codable {
     case expiredSession
     case tunnelStart
     case kaistUnanswered
-
-    init(workerErrorKind: String?, smsReason: SMSReason?) {
-        switch workerErrorKind {
-        case "network": self = .signInNetwork
-        case "account": self = .signInAccount
-        case "code": self = .signInCode(smsReason)
-        case "session": self = .signInSession
-        case "verification": self = .signInVerification
-        case "security": self = .signInSecurity
-        case "protocol": self = .signInProtocol
-        default: self = .signInUnexpected
-        }
-    }
 
     var title: String {
         switch self {

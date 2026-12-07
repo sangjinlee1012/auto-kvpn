@@ -66,12 +66,12 @@ struct NativeTests {
         let owned = system.journal
         system.failTableRead = true
         network.cleanup()
-        #expect(network.cleanupIssue != nil)
+        #expect(network.cleanupFailure != nil)
         #expect(system.journal == owned)
         #expect(!system.tunnelRoutes.isEmpty)
         system.failTableRead = false
         network.cleanup()
-        #expect(network.cleanupIssue == nil)
+        #expect(network.cleanupFailure == nil)
         #expect(system.journal.isEmpty)
         #expect(system.tunnelRoutes.isEmpty)
     }
@@ -134,10 +134,10 @@ struct NativeTests {
         try network.apply(configuration())
         system.failJournalWrite = true
         network.cleanup()
-        #expect(network.cleanupIssue != nil)
+        #expect(network.cleanupFailure != nil)
         system.failJournalWrite = false
         network.cleanup()
-        #expect(network.cleanupIssue == nil)
+        #expect(network.cleanupFailure == nil)
         #expect(system.journal.isEmpty)
     }
 
@@ -146,7 +146,7 @@ struct NativeTests {
         system.journal = [["target": "143.248.0.0/16", "kind": "net"]]
         let original = system.journal
         let network = NetworkConfiguration(system: system)
-        #expect(network.cleanupIssue != nil)
+        #expect(network.cleanupFailure != nil)
         #expect(system.journal == original)
         #expect(throws: (any Error).self) { try network.apply(configuration()) }
         #expect(system.journal == original)
@@ -184,7 +184,7 @@ struct NativeTests {
         #expect(!system.dns.isEmpty)
         system.failDNSRemoval = false
         network.cleanup()
-        #expect(network.cleanupIssue == nil)
+        #expect(network.cleanupFailure == nil)
         #expect(system.dns.isEmpty)
     }
 
@@ -432,11 +432,11 @@ struct NativeTests {
         try network.apply(configuration())
         system.failDeletion = true
         network.cleanup()
-        #expect(network.cleanupIssue != nil)
+        #expect(network.cleanupFailure != nil)
         #expect(system.journal.count == 2)
         system.failDeletion = false
         network.cleanup()
-        #expect(network.cleanupIssue == nil)
+        #expect(network.cleanupFailure == nil)
         #expect(system.journal.isEmpty)
         #expect(system.tunnelRoutes.isEmpty)
     }
