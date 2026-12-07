@@ -27,6 +27,11 @@ root would stop Claude Code from reading nested AGENTS.md files.
 
 ## Process
 
+- **The agent decides.** The owner delegated every decision of this project to the agent on
+  8 Dec 2026, so that work does not wait for the owner. The agent decides each by the global
+  rules, records it in the working state and reports it in one line. The owner's own yes is
+  still needed for what touches the live connection (above) and for what the global rules
+  reserve to the owner's own words.
 - Work lands directly on `main`, without pull requests, after `./scripts/test.sh` and
   `./scripts/build.sh` pass on the final commit, because the project has one developer and a
   pull request would only add a step.

@@ -37,9 +37,5 @@ These shape requirements but are not known yet. Each is measured on 0.4.0 during
 
 1. **Does KAIST ask to replace an ended session?** At a renewal after expiry, KAIST might still list the ended session. If it asks, the app shows Action required with the replace button, never an automatic confirmation ([SGN-7](sign-in.md)).
 2. **Can the app replace only its own session before expiry?** If KAIST's conflict page identifies the app's own session, renewal could avoid the minute offline. Nothing is built for this until it is observed. [RNW-1](renewal.md) holds until then.
-3. **How long a KVPN code is valid, and whether a new request invalidates the earlier code.** Activity records when each code arrived and when it was accepted or rejected. Until measured, the deadline shown is the end of the sign-in attempt ([SGN-6](sign-in.md), [SGN-9](sign-in.md)).
+3. **How long a KVPN code is valid.** A new request invalidates the earlier code ([SGN-4](sign-in.md)), but how long an unused code stays valid is not known. Activity records when each code arrived and when it was accepted or rejected. Until measured, the deadline shown is the end of the sign-in attempt ([SGN-6](sign-in.md), [SGN-9](sign-in.md)).
 4. **KAIST's idle limit during sleep.** Activity records each sleep's length and whether the session survived it. [REC-2](recovery.md) rests on one observation (2 h 45 min) until then.
-
-## Out of scope
-
-A Windows version, for example to share with lab members, is out of scope for 0.4.0 and 1.0.0.
