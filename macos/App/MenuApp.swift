@@ -161,9 +161,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         statusPopover?.update()
         updateShield(style: displayPreferences.iconStyle)
         let display = controller.display
-        let alert = notificationPolicy.alert(connection: display.connection, message: display.sentence,
-            problem: display.problem, requested: controller.settings.desired, now: Date(),
-            confirmationDeadline: display.deadline?.kind == .consent ? display.deadline?.date : nil)
+        let alert = notificationPolicy.alert(display, requested: controller.settings.desired, now: Date())
         notifier?.show(alert, availability: setup.alertAvailability) { [weak self] detail in
             self?.controller.note(detail)
         }

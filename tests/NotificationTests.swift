@@ -5,33 +5,79 @@ import UserNotifications
 @testable import KVPNCore
 
 struct NotificationTests {
-    let start = Date(timeIntervalSince1970: 10_000)
-    let account = Problem.keychain(.missing)
-    let noInternet = Problem.internetUnreachable(service: "Wi-Fi")
-    let offline = Problem.noNetwork
+    let start = DisplayTests.now
+    let account = Phase.needsKeychainPermission(KeychainWait(problem: .missing, then: .signIn))
+    let noInternet = Phase.waiting(Waiting(problem: .internetUnreachable(service: "Wi-Fi"), retryAt: nil))
+    let offline = Phase.waiting(Waiting(problem: .noNetwork, retryAt: nil))
+    let reconnecting = Phase.startingTunnel(TunnelStart(request: nil))
+    let connected = Phase.connected(DisplayTests.up)
+
+    /// What the panel shows in `phase`, during the renewal of Activity row `renewal` when one is given.
+    func display(_ phase: Phase, renewal: UUID? = nil, at now: Date? = nil) -> Display {
+        Display(DisplayTests.machine(phase, renewal: renewal), at: now ?? start)
+    }
 
     /// Checks PRG-3 and STA-4.
     @Test func actionRequiredIsShownImmediately() {
         var policy = NotificationPolicy()
-        let alert = policy.alert(connection: .actionRequired, message: account.sentence, problem: account, requested: true, now: start)
+        let alert = policy.alert(display(account), requested: true, now: start)
         #expect(alert?.body == "No KAIST password is saved. Save it in Account Settings.")
         #expect(alert?.title == "Auto KVPN: action required")
     }
 
+    /// Checks SGN-7.
     @Test func aSessionAlertFollowsThePendingAndExpiredActions() {
         var policy = NotificationPolicy()
-        let deadline = start.addingTimeInterval(120)
-        let pending = Problem.signIn(.consentNeeded)
-        let alert = policy.alert(connection: .actionRequired, message: pending.sentence, problem: pending, requested: true, now: start,
-                                 confirmationDeadline: deadline)
+        let deadline = DisplayTests.codeDeadline
+        let pending = DisplayTests.signingIn(.awaitingConsent(Consent(deadline: deadline)))
+        let alert = policy.alert(display(pending), requested: true, now: start)
         #expect(alert?.title == "Auto KVPN needs confirmation")
         #expect(alert?.body.contains("Confirm by") == true)
-        #expect(policy.alert(connection: .actionRequired, message: pending.sentence, problem: pending, requested: true, now: deadline,
-                             confirmationDeadline: deadline) == nil)
-        let expired = Problem.signIn(.consentExpired)
-        let next = policy.alert(connection: .actionRequired, message: expired.sentence, problem: expired, requested: true, now: deadline)
+        #expect(policy.alert(display(pending, at: deadline), requested: true, now: deadline) == nil)
+        let expired = Phase.paused(Pause(problem: .signIn(.consentExpired), since: deadline))
+        let next = policy.alert(display(expired, at: deadline), requested: true, now: deadline)
         #expect(next?.body == "Open Auto KVPN and choose Sign In Again.")
         #expect(next?.key != alert?.key)
+    }
+
+    /// A renewal is announced once, by its own alert, which stays while the renewal makes progress and clears when
+    /// it is connected again.
+    /// Checks RNW-2.
+    @Test func aRenewalIsAnnouncedOnceAndClearedWhenConnected() {
+        var policy = NotificationPolicy()
+        let row = UUID()
+        let announcement = policy.alert(display(reconnecting, renewal: row), requested: true, now: start)
+        #expect(announcement == Alert(key: "renewal:" + row.uuidString, title: "KVPN is renewing",
+                                      body: "Renewing the KVPN session. About a minute offline."))
+        // Progress, and a network finding still inside its delay, keep the same alert, so nothing is shown again.
+        let later = start.addingTimeInterval(30)
+        #expect(policy.alert(display(DisplayTests.signingIn(.started), renewal: row, at: later), requested: true, now: later)
+                == announcement)
+        #expect(policy.alert(display(noInternet, renewal: row, at: later), requested: true, now: later) == announcement)
+        // Ten minutes of renewing is still the announcement, never the outage alert.
+        let slow = start.addingTimeInterval(600)
+        #expect(policy.alert(display(reconnecting, renewal: row, at: slow), requested: true, now: slow) == announcement)
+        #expect(policy.alert(display(connected, at: slow), requested: true, now: slow) == nil)
+        // The next renewal is announced again.
+        let next = UUID()
+        #expect(policy.alert(display(reconnecting, renewal: next, at: slow), requested: true, now: slow)?.key
+                == "renewal:" + next.uuidString)
+    }
+
+    /// A second alert comes only when the renewal needs action, and replaces the announcement for good.
+    /// Checks RNW-2.
+    @Test func aRenewalAlertsAgainOnlyWhenItNeedsAction() {
+        var policy = NotificationPolicy()
+        let row = UUID()
+        _ = policy.alert(display(reconnecting, renewal: row), requested: true, now: start)
+        let typed = DisplayTests.signingIn(.awaitingCode(CodeWait(deadline: DisplayTests.codeDeadline,
+                                                                  entry: .manual(prompt: DisplayTests.promptID, unreadable: nil))))
+        let action = policy.alert(display(typed, renewal: row), requested: true, now: start)
+        #expect(action?.title == "Auto KVPN: action required")
+        #expect(action?.body == Problem.signIn(.codeNeeded(unreadable: nil)).sentence)
+        // Back to progress after the code: the announcement is not repeated.
+        #expect(policy.alert(display(DisplayTests.signingIn(.finishing(after: .code)), renewal: row), requested: true,
+                             now: start) == nil)
     }
 
     @Test func enabledNotificationsCanStillBeQuietOrOff() {
@@ -72,36 +118,37 @@ struct NotificationTests {
     /// Checks STA-4.
     @Test func aNetworkFindingWaitsForItsDelay() {
         var policy = NotificationPolicy()
-        #expect(policy.alert(connection: .waiting, message: "Wi-Fi has no internet.", problem: noInternet, requested: true, now: start) == nil)
-        #expect(policy.alert(connection: .waiting, message: "Wi-Fi has no internet.", problem: noInternet, requested: true,
-                             now: start.addingTimeInterval(59)) == nil)
-        #expect(policy.alert(connection: .waiting, message: "Wi-Fi has no internet.", problem: noInternet, requested: true,
-                             now: start.addingTimeInterval(60))?.body == "Wi-Fi has no internet.")
+        let sentence = Problem.internetUnreachable(service: "Wi-Fi").sentence
+        #expect(policy.alert(display(noInternet), requested: true, now: start) == nil)
+        let early = start.addingTimeInterval(59)
+        #expect(policy.alert(display(noInternet, at: early), requested: true, now: early) == nil)
+        let due = start.addingTimeInterval(60)
+        #expect(policy.alert(display(noInternet, at: due), requested: true, now: due)?.body == sentence)
     }
 
     @Test func connectingWithoutACauseIsSilentForFiveMinutes() {
         var policy = NotificationPolicy()
-        #expect(policy.alert(connection: .connecting, message: "Reconnecting.", problem: nil, requested: true, now: start) == nil)
-        #expect(policy.alert(connection: .connecting, message: "Reconnecting.", problem: nil, requested: true,
-                             now: start.addingTimeInterval(299)) == nil)
-        #expect(policy.alert(connection: .connecting, message: "Reconnecting.", problem: nil, requested: true,
-                             now: start.addingTimeInterval(300))?.key == "outage")
+        #expect(policy.alert(display(reconnecting), requested: true, now: start) == nil)
+        let early = start.addingTimeInterval(299)
+        #expect(policy.alert(display(reconnecting, at: early), requested: true, now: early) == nil)
+        let due = start.addingTimeInterval(300)
+        #expect(policy.alert(display(reconnecting, at: due), requested: true, now: due)?.key == "outage")
     }
 
     /// Checks STA-4.
     @Test func timeWithoutAnyNetworkIsNeverAnOutage() {
         var policy = NotificationPolicy()
-        #expect(policy.alert(connection: .waiting, message: "", problem: offline, requested: true, now: start) == nil)
+        #expect(policy.alert(display(offline), requested: true, now: start) == nil)
         // Back on a network after an hour in a bag: the five minutes start now.
-        #expect(policy.alert(connection: .connecting, message: "", problem: nil, requested: true,
-                             now: start.addingTimeInterval(3600)) == nil)
+        let back = start.addingTimeInterval(3600)
+        #expect(policy.alert(display(reconnecting, at: back), requested: true, now: back) == nil)
     }
 
     @Test func connectedOrDisconnectedClearsEverything() {
         var policy = NotificationPolicy()
-        _ = policy.alert(connection: .connecting, message: "", problem: nil, requested: true, now: start)
-        _ = policy.alert(connection: .connected, message: "", problem: nil, requested: true, now: start)
+        _ = policy.alert(display(reconnecting), requested: true, now: start)
+        _ = policy.alert(display(connected), requested: true, now: start)
         #expect(policy.troubleSince == nil)
-        #expect(policy.alert(connection: .actionRequired, message: "", problem: account, requested: false, now: start) == nil)
+        #expect(policy.alert(display(account), requested: false, now: start) == nil)
     }
 }

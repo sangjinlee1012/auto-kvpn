@@ -38,6 +38,7 @@ struct Alert: Equatable {
     let body: String
 }
 
+/// Which alert, if any, the current display calls for. Reads only `Display`, so an alert says what the panel says.
 struct NotificationPolicy {
     /// How long a requested connection may stay down without a known cause, while this Mac has a network.
     static let outageDelay: TimeInterval = 300
@@ -47,44 +48,72 @@ struct NotificationPolicy {
     /// Start of the current stretch without a tunnel while this Mac has a network. Time without any network
     /// does not count: no VPN can connect then, and the menu already says so.
     private(set) var troubleSince: Date?
+    /// The last renewal announced, so each renewal is announced once (RNW-2).
+    private(set) var announcedRenewal: UUID?
+    /// Whether the announcement is still the current alert. Another alert of the same renewal replaces it for good.
+    private var announcementShown = false
 
-    /// `message` is the sentence shown with `problem`, which may add context to the problem's own.
-    mutating func alert(connection: Connection, message: String, problem: Problem?, requested: Bool, now: Date,
-                        confirmationDeadline: Date? = nil) -> Alert? {
-        guard requested, connection != .connected, connection != .off else {
+    mutating func alert(_ display: Display, requested: Bool, now: Date) -> Alert? {
+        guard requested, display.connection != .connected, display.connection != .off else {
             problemSince = nil
             troubleSince = nil
+            announcementShown = false
             return nil
         }
-        if let problem {
+        if display.connection == .renewing, let row = display.renewal {
+            problemSince = nil
+            troubleSince = nil
+            if announcedRenewal != row {
+                announcedRenewal = row
+                announcementShown = true
+            }
+            return announcementShown ? Self.announcement(row) : nil
+        }
+        if let alert = problemAlert(display, now: now) {
+            announcementShown = false
+            return alert
+        }
+        // A renewal that waits on something that is no alert yet keeps its announcement.
+        if announcementShown, let row = display.renewal, row == announcedRenewal { return Self.announcement(row) }
+        announcementShown = false
+        return nil
+    }
+
+    /// The one announcement of a renewal: a planned interruption (RNW-2).
+    static func announcement(_ renewal: UUID) -> Alert {
+        Alert(key: "renewal:" + renewal.uuidString, title: "KVPN is renewing",
+              body: "Renewing the KVPN session. About a minute offline.")
+    }
+
+    private mutating func problemAlert(_ display: Display, now: Date) -> Alert? {
+        if let problem = display.problem {
             guard let delay = problem.notifyAfter else {
                 problemSince = nil
                 troubleSince = nil
                 return nil
             }
-            let key = problem.link.rawValue + ":" + message
+            let key = problem.link.rawValue + ":" + display.sentence
             if problemSince?.key != key { problemSince = (key, now) }
             if troubleSince == nil { troubleSince = now }
             guard let since = problemSince?.time, now.timeIntervalSince(since) >= delay else { return nil }
             if problem.fix == .replaceSession {
-                guard let confirmationDeadline, now < confirmationDeadline else { return nil }
-                let time = ReadingFormat.time(confirmationDeadline, relativeTo: now, seconds: true)
+                guard let deadline = display.deadline, deadline.kind == .consent, now < deadline.date else { return nil }
                 return Alert(key: key, title: "Auto KVPN needs confirmation",
-                             body: "Open Auto KVPN to review the active session. Confirm by \(time).")
+                             body: "Open Auto KVPN to review the active session. " + deadline.title(relativeTo: now) + ".")
             }
             if problem.fix == .restartReplacement {
                 return Alert(key: key, title: "KVPN sign-in needs to restart",
                              body: "Open Auto KVPN and choose Sign In Again.")
             }
-            let title = connection == .actionRequired ? "Auto KVPN: action required" : "KVPN is not connected"
-            return Alert(key: key, title: title, body: message)
+            let title = display.connection == .actionRequired ? "Auto KVPN: action required" : "KVPN is not connected"
+            return Alert(key: key, title: title, body: display.sentence)
         }
         problemSince = nil
         let since = troubleSince ?? now
         troubleSince = since
         guard now.timeIntervalSince(since) >= Self.outageDelay else { return nil }
         return Alert(key: "outage", title: "KVPN is still not connected",
-                     body: "The VPN has been down for five minutes although this Mac has a network. " + message)
+                     body: "The VPN has been down for five minutes although this Mac has a network. " + display.sentence)
     }
 }
 

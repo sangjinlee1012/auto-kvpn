@@ -105,13 +105,14 @@ struct DisplayTests {
         return formatter.string(from: date)
     }
 
-    /// A requested machine in `phase`, with a helper that holds a session, so a connected phase can renew.
-    static func machine(_ phase: Phase, renewal: Bool = false) -> Machine {
+    /// A requested machine in `phase`, with a helper that holds a session, so a connected phase can renew, and
+    /// the renewal of Activity row `renewal` in progress when one is given.
+    static func machine(_ phase: Phase, renewal: UUID? = nil) -> Machine {
         var machine = Machine(requested: true, account: MachineBench.account, build: "test", at: now)
         var request = Requested(phase: phase)
         request.credential = .held
-        if renewal {
-            request.renewal = RenewalRecord(row: UUID(), startedAt: now, evidence: RenewalEvidence(trigger: .scheduled, build: "test"))
+        if let renewal {
+            request.renewal = RenewalRecord(row: renewal, startedAt: now, evidence: RenewalEvidence(trigger: .scheduled, build: "test"))
         }
         machine.connection = .requested(request)
         machine.helper.status = .connected(startedAt: times.startedAt, expiresAt: times.expiresAt)
@@ -151,7 +152,7 @@ struct DisplayTests {
     /// Checks STA-1 and RNW-2.
     @Test func progressDuringARenewalIsRenewing() {
         for row in Self.rows {
-            let display = Display(Self.machine(row.phase, renewal: true), at: Self.now)
+            let display = Display(Self.machine(row.phase, renewal: UUID()), at: Self.now)
             let expected: Connection = row.connection == .connecting ? .renewing : row.connection
             #expect(display.connection == expected, "\(row.name)")
             #expect(display.renewal != nil)

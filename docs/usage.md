@@ -121,7 +121,7 @@ Automatic retries wait 2, 5, 10, 20 and then at most 30 seconds. Wrong credentia
 
 While the tunnel is configured, the app checks KAIST through it about once a minute. One unanswered check is repeated after ten seconds and changes nothing on its own, because a single reply can be lost. Two in a row rebuild the transport, without a new SMS while the session is usable.
 
-With alerts enabled, Auto KVPN notifies you when action is required or an outage lasts. Click a notification to review current status. Time known to be offline or asleep does not count toward an outage alert. **Recent Diagnostic Messages** records whether macOS accepted each alert.
+With alerts enabled, Auto KVPN notifies you when action is required or an outage lasts. A renewal is announced once: "Renewing the KVPN session. About a minute offline." A second alert about the renewal comes only when it needs your action, and the announcement clears when the connection is back. Click a notification to review current status. Time known to be offline or asleep does not count toward an outage alert. **Recent Diagnostic Messages** records whether macOS accepted each alert.
 
 **Quit and Disconnect** waits for the helper to confirm shutdown. If it cannot be confirmed, the app explains why and stays open unless you choose **Quit Anyway**. Quit leaves the connection off, also after the next login.
 
