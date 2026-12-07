@@ -36,6 +36,7 @@ struct KeychainTests {
         }
     }
 
+    /// Checks SGN-8.
     @Test func automaticReadsSuppressLegacyKeychainUIAndRestoreThePolicy() throws {
         try withKeychainInteraction(false) {
             var before = DarwinBoolean(false)
@@ -60,6 +61,7 @@ struct KeychainTests {
         }
     }
 
+    /// Checks SGN-8.
     @Test func deniedOrUnavailableKeychainDoesNotCreateAReplacement() {
         for status in [errSecInteractionNotAllowed, errSecAuthFailed, errSecNotAvailable, errSecUserCanceled] {
             var additions = 0

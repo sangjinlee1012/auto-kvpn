@@ -92,6 +92,7 @@ class CodeWaitTests(unittest.TestCase):
                 auth_worker.obtain_code(send, EXPIRES_AT)
 
     def test_manual_code_works_without_messages_permission(self):
+        """Checks SGN-1."""
         reader = Mock()
         reader.find_sender.side_effect = SMSError("permission")
         incoming = io.StringIO('{"code":"654321"}\n')
@@ -130,6 +131,7 @@ class CodeWaitTests(unittest.TestCase):
                 auth_worker.obtain_code(Mock(), EXPIRES_AT)
 
     def test_code_is_read_once_access_is_granted_while_waiting(self):
+        """Checks SGN-1."""
         reader = Mock()
         reader.find_sender.side_effect = [SMSError("permission"), "KAIST-SENDER"]
         reader.fresh_code.return_value = "123456"
@@ -153,6 +155,7 @@ class CodeWaitTests(unittest.TestCase):
         self.assertEqual(caught.exception.reason, "no-sender")
 
     def test_timeout_does_not_request_another_sms(self):
+        """Checks SGN-5."""
         sender = Mock()
         with patch.object(auth_worker, "SMSReader"), patch.object(auth_worker, "emit"), \
              patch.object(auth_worker.time, "time", return_value=NOW), \
@@ -242,6 +245,7 @@ class ExistingSessionTests(unittest.TestCase):
                 auth_worker.confirm_replacement(time.time() + 120)
 
     def test_only_an_explicit_boolean_confirmation_is_accepted(self):
+        """Checks SGN-7."""
         for message in ['{"replace":false}', '{"replace":1}', '{"replace":"true"}',
                         '{"replace":true,"command":"anything"}', '[]']:
             with self.subTest(message=message):
@@ -252,6 +256,7 @@ class ExistingSessionTests(unittest.TestCase):
                         auth_worker.confirm_replacement(time.time() + 120)
 
     def test_startup_request_cannot_grant_replacement_consent(self):
+        """Checks SGN-7."""
         incoming = io.StringIO('{"username":"u","password":"p","realm":"KAIST Members","replace":true}\n')
         with patch.object(auth_worker.sys, "stdin", incoming), patch.object(auth_worker, "emit") as emit, \
              patch.object(auth_worker, "sign_in") as login:

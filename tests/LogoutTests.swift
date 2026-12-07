@@ -28,6 +28,7 @@ private final class LogoutHTTP: URLProtocol {
 }
 
 @Suite(.serialized) struct LogoutTests {
+    /// Checks RNW-3.
     @Test func logoutRecordsHTTPAndNetworkOutcomesWithoutRetrying() async {
         for (code, error, expected): (Int, URLError?, LogoutOutcome) in [
             (200, nil, .succeeded), (403, nil, .rejected), (500, nil, .rejected),

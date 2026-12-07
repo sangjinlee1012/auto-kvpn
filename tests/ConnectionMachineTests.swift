@@ -115,6 +115,7 @@ struct ConnectionMachineTests {
     }
 
     /// SGN-4: no control, and no repeated event, starts or cancels a sign-in once its SMS was requested.
+    /// Checks SGN-4.
     @Test(arguments: [
         Event.connect(.saved), .retryNow, .refresh, .keychainAccessAllowed,
         .accountSaved(MachineBench.account, passwordGiven: true),
@@ -167,6 +168,7 @@ struct ConnectionMachineTests {
 
     /// SGN-9: the one code deadline passes, whether Messages or the person was to supply the code. The sign-in
     /// pauses with the no-text problem and Retry Now.
+    /// Checks SGN-9.
     @Test(arguments: [true, false])
     func theAttemptDeadlinePausesWithTheNoTextProblem(automatic: Bool) {
         var bench = MachineBench()
@@ -186,6 +188,7 @@ struct ConnectionMachineTests {
     }
 
     /// SGN-9: a code typed before the attempt's end counts after automatic reading has waited.
+    /// Checks SGN-9.
     @Test func aCodeTypedAfterAutomaticReadingWaitedIsAccepted() throws {
         var bench = MachineBench()
         bench.awaitCode(automatic: true)
@@ -216,6 +219,7 @@ struct ConnectionMachineTests {
 
     /// D5 and SGN-5: a sign-in interrupted after its SMS request pauses, and the pause stays while the Mac is
     /// offline and after the network returns.
+    /// Checks SGN-5.
     @Test func aPauseAfterTheSMSStaysVisibleOfflineAndOnline() throws {
         var bench = MachineBench()
         bench.awaitCode(automatic: true)

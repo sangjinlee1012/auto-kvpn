@@ -18,6 +18,7 @@ struct StatisticsTests {
     }
 
     let time = Date(timeIntervalSince1970: 1_700_000_000)
+    /// Checks STA-5.
     @Test func historyInspectionMapsThePointerAndPreservesUnknownSpans() {
         var stats = Statistics(startedAt: time)
         stats.update(connected: true, requested: true, awake: true, at: time)
@@ -93,6 +94,7 @@ struct StatisticsTests {
         #expect(ProbeSummary([], at: time).median == nil)
     }
 
+    /// Checks STA-7.
     @Test func recoverySeparatesAutomaticWorkFromAttentionAndExcludesSleep() {
         var stats = Statistics(startedAt: time)
         stats.update(connected: true, requested: true, awake: true, at: time)
@@ -112,6 +114,7 @@ struct StatisticsTests {
         #expect(stats.automaticRecoveries == 1)
     }
 
+    /// Checks PRG-3.
     @Test func manualRetryDoesNotBecomeAnAutomaticRecovery() {
         var stats = Statistics(startedAt: time)
         stats.update(connected: true, requested: true, awake: true, at: time)
@@ -122,6 +125,7 @@ struct StatisticsTests {
         #expect(stats.automaticRecoveries == 0)
     }
 
+    /// Checks PRG-8.
     @Test func timelinePreservesUnknownTimeAndIsBoundedToRecentObservations() {
         var stats = Statistics(startedAt: time)
         stats.update(connected: true, requested: true, awake: true, at: time)
@@ -138,6 +142,7 @@ struct StatisticsTests {
         #expect(stats.intervals(at: time.addingTimeInterval(100000)).isEmpty)
     }
 
+    /// Checks STA-5.
     @Test func selectedPeriodsFilterEventsChecksAndComparisonsTogether() {
         var stats = Statistics(startedAt: time)
         stats.update(connected: true, requested: true, awake: true, at: time)

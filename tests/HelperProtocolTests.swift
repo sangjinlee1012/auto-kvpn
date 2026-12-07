@@ -129,6 +129,7 @@ struct HelperProtocolTests {
     }
 
     /// INS-2: a 0.3 helper speaks protocol 1 as a bare integer. It is refused by name, never read as a status.
+    /// Checks INS-2.
     @Test func anotherMajorVersionIsRefusedByName() {
         let old = #"{"protocol": 1, "phase": "stopped", "running": false, "session_available": false, "version": "0.3.17"}"#
         #expect(HelperWire.decodeReply(Data(old.utf8)) == .incompatible(found: ProtocolVersion(major: 1, minor: 0)))
@@ -157,6 +158,7 @@ struct HelperProtocolTests {
             == .incompatible(found: .helper))
     }
 
+    /// Checks PRG-6.
     @Test func requestsUseExactKeys() throws {
         let start = HelperRequest.start(.synthetic())
         #expect(try json(HelperWire.encode(start)) as? [String: AnyHashable]
@@ -201,6 +203,7 @@ struct HelperProtocolTests {
         #expect(HelperWire.decodeReply(helper.serve(nil, peer: 501)) == .refused(.invalidRequest))
     }
 
+    /// Checks PRG-6.
     @Test func helperRejectsCommandsAndUnprivilegedNetworkHooksWithoutEffects() throws {
         let system = SimulatedKernel()
         let helper = Helper(network: NetworkConfiguration(system: system), logOut: { _, complete in

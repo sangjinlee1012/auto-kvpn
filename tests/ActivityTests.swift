@@ -7,6 +7,7 @@ import Testing
 struct ActivityTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    /// Checks RNW-4.
     @Test func authenticationFailuresRetainTheirMeaningInSavedRenewals() throws {
         for (event, expected) in [(["kind": "verification", "reason": "missing"], RenewalIssue.signInVerification),
                                   (["kind": "security", "reason": "redirect"], RenewalIssue.signInSecurity),
@@ -106,6 +107,7 @@ struct ActivityTests {
         #expect(shorter.connectionCounts.completedRenewals == 1)
     }
 
+    /// Checks STA-7.
     @Test func periodIncludesObservedCompletionsAcrossItsStartBoundary() throws {
         let database = try ActivityDatabase(path: ":memory:", now: now)
         let cutoff = now.addingTimeInterval(-60)
@@ -135,6 +137,7 @@ struct ActivityTests {
         #expect(page.entries.allSatisfy { $0.startedAt == started })
     }
 
+    /// Checks PRG-7 and STA-8.
     @Test func ageAndEntryLimitsBothExcludeOldEvents() throws {
         let database = try ActivityDatabase(path: ":memory:", now: now)
         let unexpired = ActivityEntry(id: UUID(), startedAt: now.addingTimeInterval(-29 * 86400), cause: .network,
@@ -157,6 +160,7 @@ struct ActivityTests {
         #expect(after.oldest == now.addingTimeInterval(-999))
     }
 
+    /// Checks STA-8.
     @Test func anUnresolvedRenewalSurvivesCrowdingUntilItCanBeCompleted() throws {
         let database = try ActivityDatabase(path: ":memory:", now: now)
         let start = now.addingTimeInterval(-7200)
@@ -193,6 +197,7 @@ struct ActivityTests {
         #expect(page.connectionCounts.automaticRecoveries == 0)
     }
 
+    /// Checks PRG-7.
     @Test(arguments: [1, 2, 3])
     func upgradedActivityKeepsEarlierRowsAndRenewalEvidenceAcrossReopen(version: Int) throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

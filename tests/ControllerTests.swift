@@ -135,6 +135,7 @@ final class ControllerFixture {
 }
 
 struct ControllerTests {
+    /// Checks CLI-2.
     @Test func recentDiagnosticsAlwaysFitTheCommandProtocolAndKeepTheLatestMessage() throws {
         let fixture = ControllerFixture()
         for index in 0..<250 { fixture.controller.note("\(index) " + String(repeating: "문제 ", count: 100)) }
@@ -155,6 +156,7 @@ struct ControllerTests {
         #expect(fixture.authentication.starts == 1)
     }
 
+    /// Checks RNW-3.
     @Test func requestedRenewalVerifiesOneReplacementAndInvalidatesTheOldConfirmation() throws {
         let fixture = ControllerFixture()
         fixture.controller.connect()
@@ -222,6 +224,7 @@ struct ControllerTests {
         ])
     }
 
+    /// Checks SGN-8.
     @Test func renewalReusesTheCredentialUntilDisconnectOrAnAccountRejection() {
         let fixture = ControllerFixture()
         fixture.controller.connect()
@@ -241,6 +244,7 @@ struct ControllerTests {
         #expect(fixture.passwordReads == 3)
     }
 
+    /// Checks RNW-4.
     @Test func credentialRepairDuringRenewalPreservesAssistedCountsAndActivity() throws {
         let fixture = ControllerFixture()
         fixture.kaistAnswers = [10, 12]
@@ -277,6 +281,7 @@ struct ControllerTests {
     /// After an upgrade the app adopts the helper's session without having read the password. It reads it
     /// at once, without a dialog, so a Keychain grant lost with the rebuild is fixed while the person is
     /// likely present. The working tunnel and its checks continue.
+    /// Checks INS-4 and REC-6.
     @Test func anAdoptedSessionChecksTheSavedPasswordAtOnceAndKeepsItsTunnel() throws {
         let fixture = ControllerFixture()
         fixture.passwordError = CredentialAccessError.passwordUnavailable(-25293)
@@ -348,6 +353,7 @@ struct ControllerTests {
         #expect(fixture.controller.statistics.recoveriesNeedingAttention == 0)
     }
 
+    /// Checks STA-7.
     @Test func aRetainedTunnelRecoveryDuringAKeychainWarningMatchesSavedActivity() throws {
         let fixture = ControllerFixture()
         fixture.passwordError = KVPNError.message("Allow Keychain access.")
@@ -448,6 +454,7 @@ struct ControllerTests {
         #expect(fixture.authentication.starts == 1)
     }
 
+    /// Checks STA-9.
     @Test func comparisonIsExplicitCoalescedAndDoesNotAuthenticate() {
         let fixture = ControllerFixture()
         fixture.controller.compareRoutes {}
@@ -504,6 +511,7 @@ struct ControllerTests {
 
     /// The old command-line tool's policy: a working session is never logged out early. Renewal begins when
     /// KAIST has ended the session and its transport has closed, and it is counted once the new tunnel answers.
+    /// Checks PRG-2 and RNW-1.
     @Test func aSessionIsRenewedAfterKAISTEndsItAtExpiryWithoutALogout() throws {
         let fixture = ControllerFixture()
         let signedInAt = fixture.now
@@ -557,6 +565,7 @@ struct ControllerTests {
         })
     }
 
+    /// Checks RNW-4.
     @Test func aRenewalConflictRecordsTheActualRecoveryAfterAction() {
         let fixture = ControllerFixture()
         fixture.kaistAnswers = [10, 12]
@@ -593,6 +602,7 @@ struct ControllerTests {
         #expect(fixture.operations.contains("stop"))
     }
 
+    /// Checks REC-5.
     @Test func connectWithoutNetworkWaitsWithoutRequestingACode() {
         let fixture = ControllerFixture()
         fixture.network = nil
@@ -606,6 +616,7 @@ struct ControllerTests {
         #expect(fixture.authentication.starts == 1)
     }
 
+    /// Checks REC-3.
     @Test func unreachableServerNeverRequestsACodeAndRetriesWithBoundedDelay() {
         let fixture = ControllerFixture()
         fixture.server = .unreachable
@@ -641,6 +652,7 @@ struct ControllerTests {
         #expect(fixture.controller.connection == .connected)
     }
 
+    /// Checks SGN-7.
     @Test func restartAndAutomaticRetryNeverGrantReplacementConsent() {
         let fixture = ControllerFixture()
         fixture.initial.desired = true
@@ -770,6 +782,7 @@ struct ControllerTests {
         #expect(fixture.authentication.starts == 0)
     }
 
+    /// Checks SGN-4.
     @Test func repeatedConnectDoesNotOverlapAuthentication() {
         let fixture = ControllerFixture()
         fixture.controller.connect()
@@ -792,6 +805,7 @@ struct ControllerTests {
         #expect(!fixture.operations.contains("resume"))
     }
 
+    /// Checks REC-1.
     @Test func existingSessionIsResumedBeforeRequestingAnotherCode() {
         let fixture = ControllerFixture()
         fixture.helper.session = .held(SessionTimes(startedAt: fixture.now, expiresAt: fixture.now.addingTimeInterval(36_000)))
@@ -800,6 +814,7 @@ struct ControllerTests {
         #expect(fixture.authentication.starts == 0)
     }
 
+    /// Checks REC-2.
     @Test func wakingAfterExpiryWaitsForTheTransportToCloseThenSignsInWithoutALogout() {
         let fixture = ControllerFixture()
         fixture.helper.transport = .connected(TransportID(startedAt: Date(timeIntervalSince1970: 0)))
@@ -820,6 +835,7 @@ struct ControllerTests {
     }
 
     /// Past expiry, a silent tunnel is closed like any silent tunnel. Its ended session is not logged out.
+    /// Checks RNW-1.
     @Test func kaistSilenceAfterExpiryClosesTheTransportWithoutALogout() {
         let fixture = ControllerFixture()
         fixture.kaistAnswers = [14, nil, nil]
@@ -852,6 +868,7 @@ struct ControllerTests {
         })
     }
 
+    /// Checks PRG-1.
     @Test func accountFailurePausesWithoutClearingIntentOrAutomaticallyRetrying() {
         let fixture = ControllerFixture()
         fixture.controller.connect()
@@ -863,6 +880,7 @@ struct ControllerTests {
         #expect(fixture.authentication.starts == 1)
     }
 
+    /// Checks SGN-5.
     @Test func failedSignInAfterSMSPausesAcrossNetworkChangesButCanBeRetriedImmediately() {
         let fixture = ControllerFixture()
         fixture.controller.connect()
@@ -886,6 +904,7 @@ struct ControllerTests {
         #expect(fixture.controller.retryAvailable)
     }
 
+    /// Checks SGN-5.
     @Test(arguments: ["sleep", "network"])
     func disruptionAfterSMSRequiresANewExplicitAttempt(change: String) {
         let fixture = ControllerFixture()
@@ -900,6 +919,7 @@ struct ControllerTests {
         #expect(fixture.controller.retryAvailable)
     }
 
+    /// Checks CLI-2.
     @Test func connectedTunnelReportsEveryLinkAndItsRenewal() {
         let fixture = ControllerFixture()
         fixture.kaistAnswers = [14]
@@ -914,6 +934,7 @@ struct ControllerTests {
         #expect((status["tunnel"] as? [String: Any])?["renews_at"] != nil)
     }
 
+    /// Checks REC-4.
     @Test func oneLostKAISTReplyChangesNothingAndTwoInARowRebuildTheTunnel() {
         let fixture = ControllerFixture()
         fixture.kaistAnswers = [14, nil, 12, nil, nil]
@@ -946,6 +967,7 @@ struct ControllerTests {
         #expect(fixture.operations.filter { $0 == "resume" }.count == 1)
     }
 
+    /// Checks NET-5.
     @Test func aHelperThatMissesStatusDeadlinesIsReportedOnlyAfterThirtySeconds() {
         let fixture = ControllerFixture()
         fixture.kaistAnswers = [10, 11]
@@ -1021,6 +1043,7 @@ struct ControllerTests {
         #expect(!fixture.controller.needsDisconnect)
     }
 
+    /// Checks PRG-3.
     @Test func failedStopAndCleanupNeverConfirmDisconnection() {
         let fixture = ControllerFixture()
         fixture.controller.connect()
@@ -1035,6 +1058,7 @@ struct ControllerTests {
         #expect(!fixture.controller.disconnectConfirmed)
     }
 
+    /// Checks INS-2.
     @Test func incompatibleHelperDoesNotTriggerSignIn() {
         let fixture = ControllerFixture()
         fixture.incompatibleHelper = ProtocolVersion(major: 999, minor: 0)
@@ -1049,6 +1073,7 @@ struct ControllerTests {
         #expect(fixture.controller.problem?.fix == .reinstall)
     }
 
+    /// Checks REC-1.
     @Test func sleepDiscardsPathResultsAndWakeResumesRequestedWork() {
         let fixture = ControllerFixture()
         fixture.controller.networkChanged(true)
@@ -1106,6 +1131,7 @@ struct ControllerTests {
 
     /// SGN-4: Save of the same account and Allow Keychain Access during an outstanding SMS request neither
     /// cancel the sign-in nor start another one.
+    /// Checks SGN-4.
     @Test(arguments: ["save", "allow"])
     func savingTheAccountDuringAnSMSRequestStartsNoSignIn(control: String) throws {
         let fixture = ControllerFixture()
@@ -1126,6 +1152,7 @@ struct ControllerTests {
     }
 
     /// D4: Save of another account during an outstanding SMS request is refused with its reason.
+    /// Checks SGN-4.
     @Test func anotherAccountDuringAnSMSRequestIsRefused() {
         let fixture = ControllerFixture()
         fixture.controller.connect()
@@ -1146,6 +1173,7 @@ struct ControllerTests {
     }
 
     /// D5: a sign-in that failed after its SMS request stays paused, and visible, while the Mac is offline.
+    /// Checks SGN-5.
     @Test func aPauseAfterAnSMSRequestStaysVisibleOffline() {
         let fixture = ControllerFixture()
         fixture.controller.connect()
@@ -1159,6 +1187,7 @@ struct ControllerTests {
 
     /// SGN-9: one code deadline, the attempt's end, for automatic reading and manual entry. When it passes,
     /// the sign-in pauses with Retry Now and says that no code arrived.
+    /// Checks SGN-9.
     @Test(arguments: [false, true])
     func theCodeDeadlinePausesWithTheNoTextProblem(automatic: Bool) {
         let fixture = ControllerFixture()

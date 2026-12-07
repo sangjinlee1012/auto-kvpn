@@ -82,6 +82,7 @@ struct RoutingTests {
         #expect(table.contains { $0.interface.hasPrefix("lo") && $0.network.contains(IPv4Network.number("127.0.0.1")!) })
     }
 
+    /// Checks NET-1.
     @Test func theServerRouteStaysOnThePhysicalNetworkWhenAPushedRouteCoversTheServer() throws {
         let kernel = SimulatedKernel()
         kernel.cloneDefaultRoute(for: Self.server)
@@ -96,6 +97,7 @@ struct RoutingTests {
         #expect(kernel.journal.isEmpty)
     }
 
+    /// Checks NET-1.
     @Test func attemptReconnectPointsTheServerRouteAtTheCurrentNetwork() throws {
         let kernel = SimulatedKernel()
         let (helper, pid) = try runningHelper(kernel)
@@ -116,6 +118,7 @@ struct RoutingTests {
         #expect(kernel.journal.isEmpty)
     }
 
+    /// Checks NET-5.
     @Test func aStatusRequestIsAnsweredWhileAHookConfiguresManyRoutes() throws {
         let kernel = SimulatedKernel()
         kernel.commandDelay = 0.07

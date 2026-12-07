@@ -4,6 +4,7 @@ import Testing
 @testable import KVPNCore
 
 struct SettingsTests {
+    /// Checks STA-2.
     @Test func displayRefreshDefaultsAndPersistsWithoutChangingAccountSettings() {
         let name = "AutoKVPN.DisplayTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
@@ -16,6 +17,7 @@ struct SettingsTests {
         #expect(DisplayPreferences(defaults: defaults).refreshInterval == .fiveSeconds)
     }
 
+    /// Checks PRG-1.
     @Test func existingSettingsKeepAccountAndIntentWhenUpgraded() throws {
         let data = Data(#"{"username":"example","realm":"KAIST Members","desired":true,"signIns":[10,20,30]}"#.utf8)
         let settings = try JSONDecoder().decode(AccountSettings.self, from: data)
@@ -43,6 +45,7 @@ struct SettingsTests {
         }
     }
 
+    /// Checks PRG-1.
     @Test func savingAndLoadingRetainAnExplicitStop() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

@@ -56,6 +56,7 @@ replace_installation "$3/stage" "$3/helper" "$3/app" "$3/service.plist"
         self.assertFalse((root / "stage").exists())
 
     def test_the_old_helper_hands_its_session_over_before_it_is_stopped(self):
+        """Checks PRG-10."""
         root, result = self.transaction("success")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((root / "order").read_text().splitlines(), [f"hand over {root / 'helper'}", "unload"])
@@ -66,6 +67,7 @@ replace_installation "$3/stage" "$3/helper" "$3/app" "$3/service.plist"
         self.assertEqual((root / "helper/identity").read_text(), "new")
 
     def test_bootstrap_failure_restores_previous_installation(self):
+        """Checks INS-2."""
         root, result = self.transaction("bootstrap-fails")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual((root / "helper/identity").read_text(), "old")
@@ -82,6 +84,7 @@ replace_installation "$3/stage" "$3/helper" "$3/app" "$3/service.plist"
         self.assertEqual((root / "app/identity").read_text(), "old")
 
     def test_loaded_but_unhealthy_helper_rolls_back(self):
+        """Checks INS-2."""
         root, result = self.transaction("readiness-fails")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual((root / "helper/identity").read_text(), "old")
@@ -153,6 +156,7 @@ class UserInstallerTests(unittest.TestCase):
             self.assertNotIn(b"\x1b", output)
 
     def test_failed_stage_preserves_diagnostic_and_exit_failure(self):
+        """Checks INS-1."""
         with tempfile.TemporaryDirectory() as folder:
             log = Path(folder) / "install.log"
             code = """source "$1"; log=$2; progress_fd=1; start_progress 1
@@ -166,6 +170,7 @@ run_step 'Test signing' /bin/bash -c 'echo "synthetic build failure"; exit 7'
             self.assertNotIn("100%", result.stdout)
 
     def test_build_milestones_advance_only_after_success(self):
+        """Checks INS-1."""
         code = r'''
 source "$1"
 progress_fd=1

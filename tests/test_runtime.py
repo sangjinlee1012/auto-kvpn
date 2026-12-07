@@ -23,6 +23,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn("OpenConnect version", result.stdout + result.stderr)
 
     def test_user_configuration_cannot_be_read(self):
+        """Checks PRG-6."""
         with tempfile.TemporaryDirectory(dir=support.ROOT / "build") as directory:
             fixture = Path(directory) / "untrusted.conf"
             fixture.write_text("synthetic configuration\n")
@@ -40,6 +41,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn("requires its installed system service", result.stderr)
 
     def test_unapproved_executable_cannot_run(self):
+        """Checks PRG-6."""
         result = self.run_sandbox(["/usr/bin/true"])
         self.assertNotEqual(result.returncode, 0)
 

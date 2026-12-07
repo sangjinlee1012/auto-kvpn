@@ -9,6 +9,7 @@ struct PopoverTests {
         DisplayPreferences(defaults: UserDefaults(suiteName: "AutoKVPN.PopoverTests")!)
     }
 
+    /// Checks PRG-8 and STA-2.
     @Test func liveUpdatesKeepTheHostAndOnlyRefreshWhileVisible() throws {
         _ = NSApplication.shared
         let preferences = preferences()
@@ -48,6 +49,7 @@ struct PopoverTests {
         panel.popoverWillClose(Notification(name: NSPopover.willCloseNotification))
     }
 
+    /// Checks STA-3.
     @Test func aDisplayedDisconnectNeverTurnsIntoConnect() {
         _ = NSApplication.shared
         var current = StatusSnapshot()
@@ -60,6 +62,7 @@ struct PopoverTests {
         #expect(commands == [.disconnect])
     }
 
+    /// Checks RNW-3.
     @Test func renewalCancelAndConsentApplyOnlyToTheDisplayedSession() {
         _ = NSApplication.shared
         var current = StatusSnapshot()
@@ -95,6 +98,7 @@ struct PopoverTests {
         #expect(stale == 2)
     }
 
+    /// Checks STA-3.
     @Test func aRecoveryActionCannotActOnAReplacementContext() {
         _ = NSApplication.shared
         var current = StatusSnapshot()
@@ -128,6 +132,7 @@ struct PopoverTests {
         #expect(stale)
     }
 
+    /// Checks STA-1.
     @Test func theIconPreferencePersistsAndKeepsAttentionDistinctWithoutColor() throws {
         _ = NSApplication.shared
         let suite = "AutoKVPN.IconPreferenceTests"

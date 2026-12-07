@@ -10,6 +10,7 @@ struct NotificationTests {
     let noInternet = Problem.internetUnreachable(service: "Wi-Fi")
     let offline = Problem.noNetwork
 
+    /// Checks PRG-3 and STA-4.
     @Test func actionRequiredIsShownImmediately() {
         var policy = NotificationPolicy()
         let alert = policy.alert(connection: .actionRequired, message: account.sentence, problem: account, requested: true, now: start)
@@ -68,6 +69,7 @@ struct NotificationTests {
         #expect(connectionResult == "macOS accepted the Auto KVPN alert.")
     }
 
+    /// Checks STA-4.
     @Test func aNetworkFindingWaitsForItsDelay() {
         var policy = NotificationPolicy()
         #expect(policy.alert(connection: .waiting, message: "Wi-Fi has no internet.", problem: noInternet, requested: true, now: start) == nil)
@@ -86,6 +88,7 @@ struct NotificationTests {
                              now: start.addingTimeInterval(300))?.key == "outage")
     }
 
+    /// Checks STA-4.
     @Test func timeWithoutAnyNetworkIsNeverAnOutage() {
         var policy = NotificationPolicy()
         #expect(policy.alert(connection: .waiting, message: "", problem: offline, requested: true, now: start) == nil)

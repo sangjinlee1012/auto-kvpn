@@ -4,6 +4,7 @@ import Testing
 @testable import KVPNCore
 
 struct PathTests {
+    /// Checks STA-9.
     @Test func routeComparisonUsesTheSameEndpointAndKeepsARestrictedPathUnavailable() {
         let pair = Probe.compareRoutes(server: "192.0.2.53", tunnel: "utun7", physical: "lo0") { server, interface, timeout in
             #expect(server == "192.0.2.53")
@@ -37,6 +38,7 @@ struct PathTests {
         #expect(!Probe.isDNSAnswer(Array(response.prefix(12)), to: query))
     }
 
+    /// Checks REC-4.
     @Test func aLostDNSQueryIsSentAgainWithinTheBudget() throws {
         // A resolver on loopback whose first query is lost on the way. It answers the next one.
         let responder = Darwin.socket(AF_INET, SOCK_DGRAM, 0)
@@ -88,6 +90,7 @@ struct PathTests {
         #expect(report.problem == nil)
     }
 
+    /// Checks REC-5.
     @Test(arguments: [InternetObservation.unreachable, .dnsNotAnswering, .captivePortal, .noDNSServer])
     func aReachableGatewayIsNotBlockedByAnAuxiliaryCheck(internet: InternetObservation) {
         let report = PathReport(network: wifi, internet: internet, server: .reachable(milliseconds: 8))
@@ -134,6 +137,7 @@ struct PathTests {
         #expect(calls == 2)
     }
 
+    /// Checks REC-5.
     @Test func theFirstBrokenLinkIsNamed() {
         #expect(PathReport(network: nil).problem == .noNetwork)
         #expect(PathReport(network: wifi, internet: .captivePortal).problem?.fix == .signInPage)

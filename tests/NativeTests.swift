@@ -4,6 +4,7 @@ import Testing
 @testable import KVPNCore
 
 struct NativeTests {
+    /// Checks NET-6.
     @Test(arguments: [
         "Failed to spawn script 'network-hook' for disconnect: Interrupted system call",
         "Script 'network-hook' returned error 1",
@@ -76,6 +77,7 @@ struct NativeTests {
         #expect(system.tunnelRoutes.isEmpty)
     }
 
+    /// Checks NET-6.
     @Test(arguments: [
         "Failed to spawn script 'network-hook' for connect: Interrupted system call",
         "Script 'network-hook' returned error 1",
@@ -127,6 +129,7 @@ struct NativeTests {
         #expect(fixture.controller.connection == .connected)
     }
 
+    /// Checks NET-3.
     @Test func failedJournalCommitNeverConfirmsCleanup() throws {
         let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
@@ -152,6 +155,7 @@ struct NativeTests {
         #expect(system.tunnelRoutes.isEmpty)
     }
 
+    /// Checks NET-3.
     @Test func anotherClientsMoreSpecificRouteIsKeptWhileOwnedRoutesAreRemoved() throws {
         let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
@@ -163,6 +167,7 @@ struct NativeTests {
         #expect(system.journal.isEmpty)
     }
 
+    /// Checks NET-4.
     @Test func anExistingRouteToAPushedNetworkIsAConflictAndNothingIsInstalled() throws {
         let system = SimulatedKernel()
         _ = try system.run("/sbin/route", ["-n", "add", "-net", "128.0.0.0/1", "-interface", "utun9"])
@@ -187,6 +192,7 @@ struct NativeTests {
         #expect(system.dns.isEmpty)
     }
 
+    /// Checks NET-3.
     @Test func corruptJournalIsNotTreatedAsAnEmptyJournal() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -200,6 +206,7 @@ struct NativeTests {
         #expect(try Data(contentsOf: file) == corrupt)
     }
 
+    /// Checks NET-3.
     @Test func cleanupRetriesWithoutAUserRequestAndLogoutWaitsForSuccess() throws {
         let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
@@ -357,6 +364,7 @@ struct NativeTests {
         return try TunnelConfiguration(values)
     }
 
+    /// Checks REC-3.
     @Test func testRetriesAreBoundedAndNetworkChangeResetsDelay() {
         var policy = RecoveryPolicy()
         let observed = (0..<10).map { _ in policy.delayAfterFailure() }
@@ -365,6 +373,7 @@ struct NativeTests {
         #expect(policy.delayAfterFailure() == 2)
     }
 
+    /// Checks NET-4.
     @Test func testRejectsMalformedNetworkInputBeforeEffects() {
         for changes in [["TUNDEV": "en0"], ["TUNDEV": "utun7; command"], ["INTERNAL_IP4_ADDRESS": "10.0.0.999"],
                         ["INTERNAL_IP4_DNS": "143.248.1.177\nremove"], ["CISCO_SPLIT_INC": "257"],
@@ -373,6 +382,7 @@ struct NativeTests {
         }
     }
 
+    /// Checks PRG-4.
     @Test func testDefaultTunnelKeepsPhysicalDefaultAndCleansOnlyItsRoutes() throws {
         let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
@@ -386,6 +396,7 @@ struct NativeTests {
         #expect(system.journal == [])
     }
 
+    /// Checks NET-2.
     @Test func splitTunnelSendsOnlyKAISTNamesToTheTunnelDNS() throws {
         let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
@@ -396,6 +407,7 @@ struct NativeTests {
         #expect(network.applied?.full == false)
     }
 
+    /// Checks NET-2.
     @Test func fullTunnelSendsEveryNameToTheTunnelDNS() throws {
         let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
@@ -404,6 +416,7 @@ struct NativeTests {
         #expect(throws: (any Error).self) { try configuration(["CISCO_SPLIT_DNS": "kaist.ac.kr,bad_name.kaist.ac.kr"]) }
     }
 
+    /// Checks NET-4.
     @Test func aRouteThatFailsToInstallRollsBackEarlierAdditions() throws {
         let system = SimulatedKernel()
         system.failNetwork = "128.0.0.0/1"
@@ -414,6 +427,7 @@ struct NativeTests {
         #expect(!system.commands.contains { $0.contains("delete") && $0.contains("128.0.0.0/1") })
     }
 
+    /// Checks PRG-4.
     @Test func testLocationChangeDoesNotDeleteReplacementRoutes() throws {
         let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
@@ -452,6 +466,7 @@ struct NativeTests {
         #expect(result.1.utf8.count == 65_536)
     }
 
+    /// Checks PRG-5.
     @Test func testCookiesCannotInjectAdditionalInputLines() {
         #expect(validCookie("synthetic-cookie"))
         for value in ["short", "cookie\npassword", "cookie;command", String(repeating: "a", count: 2049)] {

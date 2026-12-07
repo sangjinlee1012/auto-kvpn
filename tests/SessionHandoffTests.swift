@@ -69,6 +69,7 @@ final class HandoffFixture {
 }
 
 struct SessionHandoffTests {
+    /// Checks PRG-10.
     @Test func anUpgradeKeepsTheSessionAndTheNextHelperResumesIt() throws {
         let fixture = HandoffFixture()
         let old = fixture.helper()
@@ -113,6 +114,7 @@ struct SessionHandoffTests {
         #expect(!FileManager.default.fileExists(atPath: fixture.path))
     }
 
+    /// Checks INS-3.
     @Test func anExplicitStopAfterAHandOverLogsOutAndDiscardsTheKeptSession() throws {
         let fixture = HandoffFixture()
         let helper = fixture.helper()
@@ -125,6 +127,7 @@ struct SessionHandoffTests {
         #expect(!FileManager.default.fileExists(atPath: fixture.path))
     }
 
+    /// Checks PRG-6.
     @Test func onlyRootCanHandOverTheSession() {
         let fixture = HandoffFixture()
         let helper = fixture.helper()
@@ -147,6 +150,7 @@ struct SessionHandoffTests {
                 "written_at": now - writtenAgo]
     }
 
+    /// Checks INS-3.
     @Test func aRecentSessionFromThisBootIsAdoptedOnce() throws {
         let fixture = HandoffFixture()
         let value = kept()
@@ -158,6 +162,7 @@ struct SessionHandoffTests {
         #expect(fixture.handoff.take() == nil)
     }
 
+    /// Checks INS-3 and PRG-10.
     @Test(arguments: ["before boot", "older than ten minutes", "expired", "longer than ten hours", "readable by others",
                       "symbolic link", "malformed", "unexpected field", "invalid cookie"])
     func anUnsafeOrStaleSessionIsDeletedAndIgnored(case name: String) throws {

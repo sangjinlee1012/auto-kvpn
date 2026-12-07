@@ -49,6 +49,7 @@ struct SetupTests {
         #expect(fixture.controller.connection == .connected)
     }
 
+    /// Checks RDY-1.
     @Test func aFailedOrIncompatibleHelperCheckNeverLooksHealthy() {
         for response: HelperReply in [.unanswered, .incompatible(found: nil), .refused(.operationFailed),
                                       .incompatible(found: ProtocolVersion(major: 999, minor: 0))] {
@@ -77,6 +78,7 @@ struct SetupTests {
         #expect(model.status.action(for: .alerts)?.title == "Notification Settings…")
     }
 
+    /// Checks STA-4.
     @Test func notificationTestUsesTheCurrentDeliveryModeWithoutTouchingTheTunnel() {
         let fixture = ControllerFixture()
         fixture.controller.connect()
@@ -138,6 +140,7 @@ struct SetupTests {
         #expect(model.testNotification == .unavailable)
     }
 
+    /// Checks RDY-3.
     @Test func installationNoticeIsConsumedOnce() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -175,6 +178,7 @@ struct SetupTests {
         #expect(model.readyToConnect)
     }
 
+    /// Checks RDY-1.
     @Test func unreadableMessagesOffersGuidanceWithoutBlockingConnect() {
         // The worker sends only the reason. The app says what to do, and names an unknown reason's fallback.
         for (reason, detail) in [("permission", "Turn on Auto KVPN in Full Disk Access"),
@@ -196,6 +200,7 @@ struct SetupTests {
         }
     }
 
+    /// Checks RDY-3.
     @Test func firstAccountSaveReturnsToSetupWithoutStartingAuthentication() throws {
         let fixture = ControllerFixture()
         fixture.initial = AccountSettings()
