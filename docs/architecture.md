@@ -4,7 +4,7 @@ This page explains how Auto KVPN is built, for a developer new to the code. The 
 
 ## Processes
 
-Four programs of Auto KVPN run on the Mac, and two more are started by them.
+Auto KVPN installs three programs, the menu app, the root helper and the command, and they start two more, the sign-in worker and OpenConnect.
 
 ```mermaid
 flowchart LR
