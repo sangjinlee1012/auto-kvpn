@@ -12,11 +12,13 @@ Auto KVPN is a small macOS menu bar app for KAIST KVPN. Choose **Connect** once.
 | Update an existing installation | [Upgrade and recovery](docs/installation.md#upgrade) |
 | Set up the account and automatic SMS | [First connection](docs/usage.md#first-connection) |
 | Understand the icon, commands or a failure | [Using Auto KVPN](docs/usage.md) |
+| Read the history, Activity and performance | [History, Activity and performance](docs/status-details.md) |
 | Remove the app and understand retained data | [Uninstall](docs/installation.md#uninstall) |
 | Understand automatic recovery and its limits | [Failure and recovery model](docs/recovery.md) |
 | Work on the project | [Development and verification](docs/development.md) |
 | See what the program must do | [Requirements](docs/requirements/index.md) |
 | Understand privileges and network changes | [Architecture and security](docs/architecture.md) |
+| Understand the root helper, its protocol and its routes | [The root helper](docs/helper.md) |
 
 Installation builds and signs the app locally. It needs Apple's Swift Command Line Tools, Homebrew dependencies and one administrator authorization. No paid Apple Developer Program membership is required. There is no notarized binary download or automatic updater.
 

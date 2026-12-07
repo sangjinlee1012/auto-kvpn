@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: History, Activity and Performance moved from the usage guide to their own page, [History, Activity and performance](docs/status-details.md), which the in-app help also includes. The helper protocol, the helper's network changes and the session hand-over moved from architecture to [The root helper](docs/helper.md).
 - Docs: the retry delays and the KAIST check moved from the usage guide and architecture to the [failure and recovery model](docs/recovery.md#retries-and-the-kaist-check), which also lists what **Renewal Details** and the reply to a code request record.
 - A requested text that did not reach this Mac is no longer blamed on Text Message Forwarding alone. The late-text sentence, the pause at the deadline and the **KAIST texts** item now end with "If the KVPN text is not on your iPhone either, KAIST did not send it." The item's label is **Requested KVPN text not received**, and its forwarding advice is for a text that is on the iPhone.
 - When KAIST's reply to the SMS code request is an unambiguous refusal, a JSON `result`, `success` or `ok` that is false, or an `error`, `errorCode` or `error_code` with a value, the sign-in ends at once instead of waiting five minutes. The panel says "KAIST did not accept the request for an SMS code. Choose Retry Now to request again, or check the KAIST VPN web page." and pauses with **Retry Now**. Every other reply waits for the code as before.
