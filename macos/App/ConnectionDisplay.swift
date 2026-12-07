@@ -1,16 +1,19 @@
-// What the person sees of the connection machine: the icon state, the sentence and the problem with its fix.
-// Derived from the machine, never stored, so the display cannot disagree with the state.
+// What the person and the command see of the connection machine: the state, the sentence, the problem with its
+// fix, the deadline and the controls. `Display` is a pure function of the machine and owns each of these fields
+// once, so the icon, the panel, Settings, notifications and `status --json` cannot disagree (PRG-3, STA-3).
 import Foundation
 
-/// The connection as the menu bar icon shows it. A person needs nothing finer at a glance.
-enum Connection: String {
+/// The connection as the icon, the panel and `status --json` show it. Derived, never stored.
+enum Connection: String, Codable {
     /// No connection requested.
     case off
     /// Requested and on the way: checking the network, signing in, starting or rebuilding the tunnel.
     case connecting
+    /// The same progress while a renewal replaces the session, at expiry or on request (RNW-2).
+    case renewing
     /// Recovery is pending. Auto KVPN keeps trying without requiring a user action.
     case waiting
-    /// Requested, and only the person can fix what stops it. The menu offers the fix.
+    /// Requested, and only the person can fix what stops it. The panel offers the fix.
     case actionRequired = "needs-you"
     case connected
 
@@ -18,6 +21,7 @@ enum Connection: String {
         switch self {
         case .off: return "Off"
         case .connecting: return "Connecting"
+        case .renewing: return "Renewing"
         case .waiting: return "Waiting"
         case .actionRequired: return "Action required"
         case .connected: return "Connected"
@@ -25,11 +29,148 @@ enum Connection: String {
     }
 }
 
-/// Everything the panel, the menu, notifications and the command show for one machine.
+/// A control that acts on the connection. Each carries what the person saw, so a click acts only on that
+/// (STA-3): the session to renew, the sign-in to continue, the code prompt to answer.
+enum Action: Hashable {
+    case connect
+    case disconnect
+    case retryNow
+    /// Retry Now after an expired or refused consent, which starts a new sign-in (SGN-7).
+    case signInAgain
+    case renewSession(SessionTimes)
+    case replaceOtherSession(WorkID<SignInWork>)
+    case enterCode(WorkID<PromptWork>)
+    case compareRoutes
+    /// Save of another account in Settings. Absent while a sign-in waits for its SMS code (SGN-4, D4).
+    /// Save of the same account and Allow Keychain Access are always available, because they never start a
+    /// sign-in.
+    case changeAccount
+}
+
+/// Until when the person or Messages can still act (SGN-6, SGN-7, SGN-9).
+struct Deadline: Equatable {
+    enum Kind: Equatable {
+        /// Messages is to supply the code.
+        case automaticCode
+        /// The person is to type the code.
+        case typedCode
+        /// The person is to confirm replacing another session.
+        case consent
+    }
+
+    let kind: Kind
+    let date: Date
+
+    /// "Enter by 14:32:10", "Waiting for the KVPN text until 14:32:10" or "Confirm by 14:32:10".
+    func title(relativeTo now: Date) -> String {
+        let time = ReadingFormat.time(date, relativeTo: now, seconds: true)
+        switch kind {
+        case .automaticCode: return "Waiting for the KVPN text until \(time)"
+        case .typedCode: return "Enter by \(time)"
+        case .consent: return "Confirm by \(time)"
+        }
+    }
+
+    /// The title with the time left, as the panel shows it while it counts down.
+    func countdown(at now: Date) -> String {
+        guard date > now else {
+            return kind == .consent ? "Confirmation expired. Closing this sign-in…" : "The code deadline passed. Closing this sign-in…"
+        }
+        return title(relativeTo: now) + " · \(ReadingFormat.countdown(date.timeIntervalSince(now))) left"
+    }
+}
+
+/// Everything the panel, the menu, Settings, notifications and the command show for one machine at one time.
 struct Display: Equatable {
     let connection: Connection
-    let sentence: String
     let problem: Problem?
+    let sentence: String
+    /// The one action the panel offers for the problem. A control of the machine (Enter Code, Replace Other
+    /// Session, Sign In Again) is offered only while its action is available.
+    let fix: Fix?
+    let deadline: Deadline?
+    /// The controls that can act now. The panel, the menu and Settings enable a control only from here.
+    let actions: Set<Action>
+    /// The Activity row of the renewal in progress, so that each renewal is announced once (RNW-2).
+    let renewal: UUID?
+    /// The next automatic attempt while Waiting.
+    let retryAt: Date?
+    /// The state of each path link: true works, false broken, missing when not known.
+    let links: [PathLink: Bool]
+    /// Whether a route comparison runs, and the note on the last request for one.
+    let comparing: Bool
+    let comparisonNote: String?
+
+    /// Why Save of another account is disabled while a sign-in waits for its SMS code (SGN-4, D4).
+    static let accountChangeRefused =
+        "A sign-in is waiting for its SMS code. Save the new account after it finishes, or choose Disconnect first."
+
+    init(_ machine: Machine, at now: Date) {
+        let shown = Shown(machine, at: now)
+        let actions = Self.actions(machine, shown, at: now)
+        connection = shown.connection
+        problem = shown.problem
+        sentence = shown.sentence
+        self.actions = actions
+        deadline = Self.deadline(machine)
+        if case .requested(let request) = machine.connection { renewal = request.renewal?.row } else { renewal = nil }
+        retryAt = shown.connection == .waiting ? Self.nextAttempt(machine) : nil
+        links = Self.links(machine, problem: shown.problem)
+        comparing = machine.comparison != nil
+        switch machine.comparisonNotice {
+        case .notConnected?: comparisonNote = "Connect before comparing the two routes."
+        case .connectionChanged?: comparisonNote = "The connection changed. Compare again after it reconnects."
+        case nil: comparisonNote = nil
+        }
+        // A fix that is a control of the machine is offered only while that control can act.
+        fix = shown.problem?.fix.flatMap { fix in Self.isControl(fix) && Self.action(for: fix, in: actions) == nil ? nil : fix }
+    }
+
+    // MARK: Reading the actions
+
+    /// The code prompt the person may answer.
+    var codePrompt: WorkID<PromptWork>? {
+        for case .enterCode(let prompt) in actions { return prompt }
+        return nil
+    }
+
+    /// The verified sign-in Replace Other Session continues.
+    var consentSignIn: WorkID<SignInWork>? {
+        for case .replaceOtherSession(let signIn) in actions { return signIn }
+        return nil
+    }
+
+    /// The session Renew Session… replaces.
+    var renewableSession: SessionTimes? {
+        for case .renewSession(let times) in actions { return times }
+        return nil
+    }
+
+    /// The action of a fix that is a control of the machine, or nil for a fix that opens a setting or a page.
+    func action(for fix: Fix) -> Action? { Self.action(for: fix, in: actions) }
+
+    private static func action(for fix: Fix, in actions: Set<Action>) -> Action? {
+        switch fix {
+        case .enterCode: return actions.first { if case .enterCode = $0 { return true }; return false }
+        case .replaceSession: return actions.first { if case .replaceOtherSession = $0 { return true }; return false }
+        case .restartReplacement: return actions.contains(.signInAgain) ? .signInAgain : nil
+        case .fullDiskAccess, .messages, .account, .signInPage, .networkSettings, .repairHelper, .reinstall: return nil
+        }
+    }
+
+    private static func isControl(_ fix: Fix) -> Bool {
+        switch fix {
+        case .enterCode, .replaceSession, .restartReplacement: return true
+        case .fullDiskAccess, .messages, .account, .signInPage, .networkSettings, .repairHelper, .reinstall: return false
+        }
+    }
+}
+
+/// The state, sentence and problem before the controls are added.
+private struct Shown {
+    var connection: Connection
+    var sentence: String
+    var problem: Problem?
 
     /// A problem with its own sentence: Action required when only the person can continue, else Waiting.
     init(_ problem: Problem) {
@@ -41,103 +182,111 @@ struct Display: Equatable {
         self.sentence = sentence
         self.problem = problem
     }
-}
 
-extension Machine {
-    func display(at now: Date) -> Display {
-        switch connection {
+    init(_ machine: Machine, at now: Date) {
+        switch machine.connection {
         case .off(let off):
-            guard let problem = off.problem else { return Display(.off, "Disconnected.") }
-            return Display(.actionRequired, problem.sentence, problem)
+            guard let problem = off.problem else { self.init(.off, "Disconnected."); return }
+            self.init(.actionRequired, problem.sentence, problem)
         case .disconnecting(let stopping):
-            return disconnecting(stopping)
+            self.init(disconnecting: stopping, machine)
         case .requested(let request):
-            return requested(request, at: now)
+            self.init(request, machine, at: now)
+            // Progress during a renewal is Renewing, so it reads as the planned interruption it is (RNW-2).
+            if connection == .connecting, request.renewal != nil { connection = .renewing }
         }
     }
 
-    private func disconnecting(_ stopping: Disconnecting) -> Display {
-        if let problem = stopping.choiceProblem { return Display(.actionRequired, problem.sentence, problem) }
-        if let condition = helper.status?.network, let failure = condition.failure {
+    private init(disconnecting stopping: Disconnecting, _ machine: Machine) {
+        if let problem = stopping.choiceProblem { self.init(.actionRequired, problem.sentence, problem); return }
+        if let condition = machine.helper.status?.network, let failure = condition.failure {
             // The helper retries cleanup by itself, also after Disconnect.
             var automatic = false
             if case .cleanupPending = condition { automatic = failure.retryable }
-            return Display(automatic ? .waiting : .actionRequired, failure.sentence, .network(failure))
+            self.init(automatic ? .waiting : .actionRequired, failure.sentence, .network(failure))
+            return
         }
-        if let problem = helper.problem {
+        if let problem = machine.helper.problem {
             if case .helperIncompatible = problem {
-                return Display(.actionRequired, "The app and system helper are incompatible, so shutdown cannot be confirmed. "
-                               + "Run the installer to update both together.", problem)
+                self.init(.actionRequired, "The app and system helper are incompatible, so shutdown cannot be confirmed. "
+                          + "Run the installer to update both together.", problem)
+            } else {
+                self.init(.actionRequired, "The system helper does not answer, so it is not known whether the tunnel stopped.", problem)
             }
-            return Display(.actionRequired, "The system helper does not answer, so it is not known whether the tunnel stopped.", problem)
+            return
         }
-        if let refusal = stopping.refused { return Display(.actionRequired, Problem.helperRefused(refusal).sentence, .helperRefused(refusal)) }
-        return Display(.off, "Disconnecting.")
+        if let refusal = stopping.refused {
+            self.init(.actionRequired, Problem.helperRefused(refusal).sentence, .helperRefused(refusal))
+            return
+        }
+        self.init(.off, "Disconnecting.")
     }
 
-    private func requested(_ request: Requested, at now: Date) -> Display {
+    private init(_ request: Requested, _ machine: Machine, at now: Date) {
         switch request.phase {
         case .observing:
-            return Display(.connecting, "Checking the network.")
+            self.init(.connecting, "Checking the network.")
         case .checkingPath(let check):
-            return check.rechecking.map(Display.init) ?? Display(.connecting, "Checking the network.")
+            if let problem = check.rechecking { self.init(problem) } else { self.init(.connecting, "Checking the network.") }
         case .readingPassword(let read):
-            if let kept = read.keeping { return connected(kept, request, at: now) }
-            return Display(.connecting, "Signing in to KAIST.")
+            // A requested renewal keeps its working tunnel while the password is read.
+            if read.keeping != nil { self.init(connected: request, machine, at: now) }
+            else { self.init(.connecting, "Signing in to KAIST.") }
         case .recovering(let recovery):
             switch recovery.cause {
-            case .networkChanged: return Display(.connecting, "Rebuilding the tunnel over the current network.")
+            case .networkChanged: self.init(.connecting, "Rebuilding the tunnel over the current network.")
             case .kaistSilent:
-                return Display(.connecting, "KAIST did not answer through the tunnel twice in a row. Rebuilding it.", .kaistSilent)
-            case .transportInterrupted: return Display(.connecting, "VPN transport interrupted.")
-            case .transportStarting: return Display(.connecting, "Starting VPN transport.")
-            case .heldSession: return Display(.connecting, "Restoring the existing VPN session.")
+                self.init(.connecting, "KAIST did not answer through the tunnel twice in a row. Rebuilding it.", .kaistSilent)
+            case .transportInterrupted: self.init(.connecting, "VPN transport interrupted.")
+            case .transportStarting: self.init(.connecting, "Starting VPN transport.")
+            case .heldSession: self.init(.connecting, "Restoring the existing VPN session.")
             }
         case .closingSession:
-            return Display(.connecting, "Closing the previous session before signing in.")
+            self.init(.connecting, "Closing the previous session before signing in.")
         case .signingIn(let signIn):
             switch signIn.step {
-            case .started, .requestingSMS: return Display(.connecting, "Signing in to KAIST.")
+            case .started, .requestingSMS: self.init(.connecting, "Signing in to KAIST.")
             case .awaitingCode(let wait):
                 guard case .manual(_, let reason) = wait.entry else {
-                    return Display(.connecting, "Waiting for the KAIST text. You may need to confirm an existing session next.")
+                    self.init(.connecting, "Waiting for the KAIST text. You may need to confirm an existing session next.")
+                    return
                 }
-                return Display(.signIn(.codeNeeded(unreadable: reason)))
-            case .awaitingConsent: return Display(.signIn(.consentNeeded))
-            case .finishing(after: .code): return Display(.connecting, "Verifying the SMS code.")
+                self.init(.signIn(.codeNeeded(unreadable: reason)))
+            case .awaitingConsent: self.init(.signIn(.consentNeeded))
+            case .finishing(after: .code): self.init(.connecting, "Verifying the SMS code.")
             case .finishing(after: .consent):
-                return Display(.connecting, "Finishing the verified sign-in and replacing the other session. No new SMS is needed.")
+                self.init(.connecting, "Finishing the verified sign-in and replacing the other session. No new SMS is needed.")
             }
         case .startingTunnel:
-            return Display(.connecting, "Starting the tunnel.")
+            self.init(.connecting, "Starting the tunnel.")
         case .verifying:
-            return Display(.connecting, "Tunnel configured. Checking KAIST through it.")
-        case .connected(let up):
-            return connected(up, request, at: now)
+            self.init(.connecting, "Tunnel configured. Checking KAIST through it.")
+        case .connected:
+            self.init(connected: request, machine, at: now)
         case .waiting(let wait):
-            return Display(wait.problem)
+            self.init(wait.problem)
         case .paused(let pause):
-            return Display(.actionRequired, pause.problem.sentence, pause.problem)
+            self.init(.actionRequired, pause.problem.sentence, pause.problem)
         case .needsKeychainPermission(let wait):
             let problem = Problem.keychain(wait.problem)
-            return Display(.actionRequired, problem.sentence, problem)
+            self.init(.actionRequired, problem.sentence, problem)
         case .blocked(let blocked):
-            return Display(blocked.problem)
+            self.init(blocked.problem)
         case .asleep:
-            return Display(.asleep)
+            self.init(.asleep)
         }
     }
 
     /// A Keychain warning on a working tunnel stays Connected, with the warning and its fix (D2).
-    private func connected(_ up: Connected, _ request: Requested, at now: Date) -> Display {
+    private init(connected request: Requested, _ machine: Machine, at now: Date) {
         var sentence = "Connected."
-        if let expiry = helper.status?.session.times?.expiresAt {
+        if let expiry = machine.helper.status?.session.times?.expiresAt {
             sentence += expiry > now ? " Renews at \(Self.clock.string(from: expiry))."
                 : " Session expiry reached. Auto KVPN signs in again when KAIST closes it."
         }
-        guard case .unavailable(let keychain) = request.credential else { return Display(.connected, sentence) }
+        guard case .unavailable(let keychain) = request.credential else { self.init(.connected, sentence); return }
         let problem = Problem.keychain(keychain)
-        return Display(.connected, sentence + " " + problem.sentence, problem)
+        self.init(.connected, sentence + " " + problem.sentence, problem)
     }
 
     static let clock: DateFormatter = {
@@ -145,57 +294,110 @@ extension Machine {
         formatter.dateFormat = "HH:mm"
         return formatter
     }()
+}
 
-    // MARK: Controls and facts the panel reads
-
-    /// The phase while a connection is requested.
-    var requestedPhase: Phase? {
-        guard case .requested(let request) = connection else { return nil }
-        return request.phase
-    }
-
-    /// The manual code prompt the person may answer, until the code deadline.
-    func codePrompt(at now: Date) -> WorkID<PromptWork>? {
-        guard case .signingIn(let signIn)? = requestedPhase, case .awaitingCode(let wait) = signIn.step,
-              case .manual(let prompt, _) = wait.entry, now < wait.deadline else { return nil }
-        return prompt
-    }
-
-    /// The sign-in that waits for consent to replace another session, and until when (SGN-7).
-    var consent: (signIn: WorkID<SignInWork>, deadline: Date)? {
-        guard case .signingIn(let signIn)? = requestedPhase, case .awaitingConsent(let consent) = signIn.step else { return nil }
-        return (signIn.id, consent.deadline)
-    }
-
-    /// The session Renew Session… replaces: connected, no renewal, and a password that can be read (RNW-3).
-    var renewableSession: SessionTimes? {
-        guard environment.awake, case .requested(let request) = connection, case .connected = request.phase,
-              request.renewal == nil, case .held(let times)? = helper.status?.session else { return nil }
-        if case .unavailable = request.credential { return nil }
-        return times
-    }
-
-    /// Retry Now is offered while an automatic retry waits, a pause holds, or a block stops the connection.
-    func retryAvailable(at now: Date) -> Bool {
-        guard let phase = requestedPhase else { return false }
+extension Display {
+    /// The controls of design 9.2, from the machine alone.
+    fileprivate static func actions(_ machine: Machine, _ shown: Shown, at now: Date) -> Set<Action> {
+        var actions = Set<Action>()
+        var phase: Phase?
+        switch machine.connection {
+        case .off:
+            actions.insert(.connect)
+            // A transport or a cleanup failure the helper still reports can still be stopped.
+            if machine.helper.status?.transport.id != nil || machine.helper.status?.network.failure != nil {
+                actions.insert(.disconnect)
+            }
+        case .disconnecting:
+            actions.formUnion([.connect, .disconnect])
+        case .requested(let request):
+            actions.insert(.disconnect)
+            phase = request.phase
+            if case .connected = request.phase, machine.environment.awake, request.renewal == nil,
+               case .held(let times)? = machine.helper.status?.session, !request.credential.isUnavailable {
+                actions.insert(.renewSession(times))
+            }
+        }
         switch phase {
-        case .waiting, .paused, .blocked, .needsKeychainPermission:
-            // An expired consent is retried by its own Sign In Again button.
-            return display(at: now).problem?.fix != .restartReplacement
-        case .checkingPath(let check):
-            return check.rechecking != nil
+        case .waiting?, .paused?, .blocked?, .needsKeychainPermission?:
+            // An expired or refused consent is retried by its own Sign In Again button.
+            actions.insert(shown.problem?.fix == .restartReplacement ? .signInAgain : .retryNow)
+        case .checkingPath(let check)? where check.rechecking != nil:
+            actions.insert(.retryNow)
+        case .signingIn(let signIn)?:
+            switch signIn.step {
+            case .awaitingCode(let wait):
+                if case .manual(let prompt, _) = wait.entry, now < wait.deadline { actions.insert(.enterCode(prompt)) }
+            case .awaitingConsent(let consent) where now < consent.deadline:
+                actions.insert(.replaceOtherSession(signIn.id))
+            default:
+                break
+            }
+        case .connected?:
+            if machine.comparison == nil { actions.insert(.compareRoutes) }
         default:
-            return false
+            break
+        }
+        if case .signingIn(let signIn)? = phase, signIn.smsRequested {} else { actions.insert(.changeAccount) }
+        return actions
+    }
+
+    /// The code or consent deadline of the sign-in in progress.
+    fileprivate static func deadline(_ machine: Machine) -> Deadline? {
+        guard case .signingIn(let signIn)? = machine.requestedPhase else { return nil }
+        switch signIn.step {
+        case .awaitingCode(let wait):
+            if case .manual = wait.entry { return Deadline(kind: .typedCode, date: wait.deadline) }
+            return Deadline(kind: .automaticCode, date: wait.deadline)
+        case .awaitingConsent(let consent):
+            return Deadline(kind: .consent, date: consent.deadline)
+        default:
+            return nil
         }
     }
 
-    /// The time of the next automatic attempt while one is pending.
-    var nextAttempt: Date? {
-        switch requestedPhase {
+    fileprivate static func nextAttempt(_ machine: Machine) -> Date? {
+        switch machine.requestedPhase {
         case .waiting(let wait)?: return wait.retryAt
         case .recovering(let recovery)?: return recovery.retryAt
         default: return nil
         }
+    }
+
+    fileprivate static func links(_ machine: Machine, problem: Problem?) -> [PathLink: Bool] {
+        var result: [PathLink: Bool] = [:]
+        if let path = machine.environment.lastPath {
+            result[.network] = path.network?.address != nil
+            if let internet = path.internet {
+                if case .reachable = internet { result[.internet] = true } else { result[.internet] = false }
+            }
+            if let server = path.server { result[.server] = server != .unreachable }
+        }
+        if let tunnel = machine.tunnel, machine.environment.awake, machine.environment.network != .offline {
+            result[.signIn] = true
+            result[.tunnel] = true
+            if tunnel.kaistAnswered { result[.kaist] = true }
+        }
+        // A consent question is a step of a working sign-in, not a broken link.
+        var asksConsent = false
+        if case .signingIn(let signIn)? = machine.requestedPhase, case .awaitingConsent = signIn.step { asksConsent = true }
+        if let problem, !asksConsent { result[problem.link] = false }
+        return result
+    }
+}
+
+extension Credential {
+    var isUnavailable: Bool {
+        if case .unavailable = self { return true }
+        return false
+    }
+}
+
+extension Machine {
+    /// The phase while a connection is requested.
+    var requestedPhase: Phase? {
+        guard case .requested(let request) = connection else { return nil }
+        return request.phase
     }
 
     /// The configured tunnel while KAIST is being checked through it, or answers.

@@ -38,8 +38,8 @@ private struct RouteComparisonReading: View {
             HStack {
                 Text("Route comparison").font(.subheadline.weight(.semibold))
                 Spacer()
-                Button(snapshot.comparingRoutes ? "Comparing…" : "Compare Routes", action: compare)
-                    .disabled(snapshot.comparingRoutes || snapshot.connection != .connected).controlSize(.small)
+                Button(snapshot.display.comparing ? "Comparing…" : "Compare Routes", action: compare)
+                    .disabled(!snapshot.display.actions.contains(.compareRoutes)).controlSize(.small)
             }
             if let latest = samples.last {
                 routeResult(latest)
@@ -56,8 +56,8 @@ private struct RouteComparisonReading: View {
             } else {
                 Text("No comparisons in \(period.rawValue).").font(.callout).foregroundStyle(.secondary)
             }
-            if let message = snapshot.comparisonMessage { Text(message).font(.callout) }
-            Text(snapshot.connection == .connected
+            if let message = snapshot.display.comparisonNote { Text(message).font(.callout) }
+            Text(snapshot.display.connection == .connected
                  ? "Compares DNS response delay to the same server on both routes."
                  : "Connect to compare the routes.")
                 .font(.caption).foregroundStyle(.secondary)

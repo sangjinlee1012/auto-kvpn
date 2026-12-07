@@ -42,8 +42,8 @@ struct NativeTests {
         fixture.initial.desired = true
         fixture.helperBackend = { helper.overTheWire($0) }
         fixture.controller.refresh()
-        try #require(fixture.controller.connection == .connected)
-        fixture.controller.renewSession(try #require(fixture.controller.renewableSession))
+        try #require(fixture.controller.display.connection == .connected)
+        fixture.controller.renewSession(try #require(fixture.controller.display.renewableSession))
         repeat {
             Thread.sleep(forTimeInterval: 0.005)
             fixture.advance(2)
@@ -52,7 +52,8 @@ struct NativeTests {
         #expect(final.network == .clean)
         #expect(final.lastStop?.logout?.outcome == .succeeded)
         #expect(fixture.authentication.starts == 1)
-        #expect(fixture.controller.connection == .connecting)
+        // The requested renewal signs in, shown as the planned interruption it is (RNW-2).
+        #expect(fixture.controller.display.connection == .renewing)
         #expect(system.journal.isEmpty)
         #expect(final.lastStop?.transport?.hookFailure?.stage == .disconnect)
         if diagnostic.hasPrefix("Failed to spawn") {
@@ -112,7 +113,7 @@ struct NativeTests {
         fixture.initial.desired = true
         fixture.helperBackend = { helper.overTheWire($0) }
         fixture.controller.refresh()
-        #expect(fixture.controller.connection == .waiting)
+        #expect(fixture.controller.display.connection == .waiting)
         // Wait out each retry the controller schedules, on the fixture's clock.
         let resumedBy = Date().addingTimeInterval(1)
         while launches == 1, Date() < resumedBy {
@@ -126,7 +127,7 @@ struct NativeTests {
             "TUNDEV": "utun7", "INTERNAL_IP4_ADDRESS": "10.1.2.3", "VPNGATEWAY": "203.0.113.9",
             "INTERNAL_IP4_DNS": "143.248.1.177"]), peer: 0)
         fixture.advance(2)
-        #expect(fixture.controller.connection == .connected)
+        #expect(fixture.controller.display.connection == .connected)
     }
 
     /// Checks NET-3.

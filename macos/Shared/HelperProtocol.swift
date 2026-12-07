@@ -229,7 +229,7 @@ enum SessionStatus: Codable, Equatable {
     }
 }
 
-struct SessionTimes: Codable, Equatable {
+struct SessionTimes: Codable, Hashable {
     let startedAt: Date
     let expiresAt: Date
 }

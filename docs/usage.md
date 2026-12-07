@@ -17,7 +17,7 @@ After installation, Auto KVPN opens **Setup** when the account or system helper 
 
 If a saved account needs permission, choose **Settings → Account → Allow Keychain Access…**. In the macOS dialog, choose **Always Allow** to permit later launches. You do not need to re-enter the KAIST password. Setup verifies that the password can be read without a prompt.
 
-The app keeps the KAIST password in memory while a connection is requested, including through sleep and renewal. After an upgrade or an app restart it reads the password once, without a dialog, as soon as it finds the existing session. Disconnect, changing accounts, a rejected password or app exit clears that copy. It is never written outside Keychain. Saving a password for the same account keeps a working tunnel. Changing the KAIST ID or realm restarts the connection.
+The app keeps the KAIST password in memory while a connection is requested, including through sleep and renewal. After an upgrade or an app restart it reads the password once, without a dialog, as soon as it finds the existing session. Disconnect, changing accounts, a rejected password or app exit clears that copy. It is never written outside Keychain. Saving a password for the same account keeps a working tunnel. Changing the KAIST ID or realm restarts the connection. While a sign-in waits for its SMS code, **Save** of another account is disabled and says why, because a new sign-in would request another code.
 
 ## Reading the status panel
 
@@ -25,6 +25,7 @@ The app keeps the KAIST password in memory while a connection is requested, incl
 | --- | --- | --- |
 | Filled with a lock | Connected | The tunnel is configured and the latest KAIST DNS check through it succeeded. |
 | Half filled | Connecting | Checking the path, signing in, waiting for an automatic code, starting or checking the tunnel. |
+| Outlined lock | Renewing | The same steps while a renewal replaces the session, after KAIST ended it at expiry or after **Renew Session…**. The VPN is offline for about a minute. |
 | Crossed out | Waiting | A path check failed or an automatic retry is scheduled. The menu names the cause. |
 | Exclamation mark | Action required | The menu explains what needs attention and offers the relevant action. |
 | Outline | Off | No connection is requested. During shutdown, read the message until it says Disconnected. |

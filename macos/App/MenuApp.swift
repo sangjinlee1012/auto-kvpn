@@ -148,9 +148,10 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
 
     private func updateShield(style: MenuBarIconStyle) {
         let requirement = setup.missing
-        let shield = ShieldStatus(connection: controller.connection, missingSetup: requirement != nil)
+        let display = controller.display
+        let shield = ShieldStatus(connection: display.connection, missingSetup: requirement != nil)
         item.button?.image = shield.menuBarImage(style: style)
-        let detail = shield.needsSetup ? requirement ?? "" : controller.message
+        let detail = shield.needsSetup ? requirement ?? "" : display.sentence
         item.button?.toolTip = "Auto KVPN: \(shield.title). \(detail)"
         item.button?.setAccessibilityLabel("Auto KVPN: \(shield.title)")
     }
@@ -159,14 +160,18 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         guard item != nil else { return }
         statusPopover?.update()
         updateShield(style: displayPreferences.iconStyle)
-        let alert = notificationPolicy.alert(connection: controller.connection, message: controller.message,
-            problem: controller.problem, requested: controller.settings.desired, now: Date(),
-            confirmationDeadline: controller.confirmationExpiresAt)
+        let display = controller.display
+        let alert = notificationPolicy.alert(connection: display.connection, message: display.sentence,
+            problem: display.problem, requested: controller.settings.desired, now: Date(),
+            confirmationDeadline: display.deadline?.kind == .consent ? display.deadline?.date : nil)
         notifier?.show(alert, availability: setup.alertAvailability) { [weak self] detail in
             self?.controller.note(detail)
         }
-        if settingsWindow?.isVisible == true { setup.activity = controller.activity.reversed() }
-        if let codeEntry, controller.codePrompt != codeEntry.prompt, NSApp.modalWindow === codeEntry.alert.window {
+        if settingsWindow?.isVisible == true {
+            setup.activity = controller.activity.reversed()
+            setup.connectionChanged()
+        }
+        if let codeEntry, display.codePrompt != codeEntry.prompt, NSApp.modalWindow === codeEntry.alert.window {
             NSApp.abortModal()
         }
     }
@@ -180,28 +185,40 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
 
     private func performMenuCommand(_ command: StatusCommand) {
         switch command {
+        case .act(let action): perform(action)
         case .fix(let fix): perform(fix)
-        case .enterCode: enterCode()
         case .setupAction(let step):
             if step == .account { showSettings(tab: "setup") }
             if !setup.run(step) { showSettings(tab: "setup") }
-        case .retry: controller.retryNow()
-        case .connect: controller.connect()
-        case .disconnect: controller.disconnect()
-        case .renewSession(let times): controller.renewSession(times)
         case .settings: openSettings()
         case .activity: showSettings(tab: "activity")
         case .recentProblems: activityStore.loadRecentProblems()
         case .help: help()
         case .about: about()
         case .quit: quit()
-        case .compareRoutes: controller.compareRoutes { [weak self] in self?.statusPopover.update() }
         }
     }
 
+    /// A control of `Display.actions`. The controller acts only while the display still offers it.
+    private func perform(_ action: Action) {
+        switch action {
+        case .connect: controller.connect()
+        case .disconnect: controller.disconnect()
+        case .retryNow: controller.retryNow()
+        case .signInAgain: controller.signInAgain()
+        case .renewSession(let times): controller.renewSession(times)
+        case .replaceOtherSession(let signIn): controller.replaceOtherSession(signIn)
+        case .enterCode(let prompt): enterCode(prompt)
+        case .compareRoutes: controller.compareRoutes { [weak self] in self?.statusPopover.update() }
+        case .changeAccount: showSettings(tab: "account")
+        }
+    }
+
+    /// A fix from the panel or Setup. A fix that is a control of the machine acts through the current display.
     private func perform(_ fix: Fix) {
         switch fix {
-        case .enterCode: enterCode()
+        case .enterCode, .replaceSession, .restartReplacement:
+            if let action = controller.display.action(for: fix) { perform(action) }
         case .fullDiskAccess:
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
         case .messages: NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Messages.app"))
@@ -213,7 +230,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         case .repairHelper: repairHelper()
         case .reinstall:
             if let url = Bundle.main.url(forResource: "installation", withExtension: "html") { NSWorkspace.shared.open(url) }
-        case .replaceSession, .restartReplacement: controller.replaceOtherSession()
         }
     }
 
@@ -331,11 +347,15 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
-    @objc private func enterCode() {
-        guard codeEntry == nil, let prompt = controller.codePrompt else { return }
+    /// The code dialog for the prompt the person saw. It shows until when the code is accepted (SGN-6), and
+    /// closes when the prompt ends.
+    private func enterCode(_ prompt: WorkID<PromptWork>) {
+        guard codeEntry == nil, controller.display.codePrompt == prompt else { return }
         let alert = NSAlert()
         alert.messageText = "Enter the verification code"
-        alert.informativeText = "Type the six-digit code from the SMS that KAIST just sent to your phone."
+        let instruction = "Type the six-digit code from the SMS that KAIST just sent to your phone."
+        let deadline = controller.display.deadline.map { " " + $0.title(relativeTo: Date()) + "." } ?? ""
+        alert.informativeText = instruction + deadline
         let code = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 270, height: 26))
         alert.accessoryView = code
         alert.addButton(withTitle: "Submit")
@@ -344,14 +364,14 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         alert.window.initialFirstResponder = code
         codeEntry = (prompt, alert)
         var cancelled = false
-        while controller.codePrompt == prompt {
+        while controller.display.codePrompt == prompt {
             let response = alert.runModal()
             if response != .alertFirstButtonReturn {
-                cancelled = controller.codePrompt == prompt
+                cancelled = controller.display.codePrompt == prompt
                 break
             }
             do { try controller.submitCode(code.stringValue, for: prompt); break }
-            catch { alert.informativeText = error.localizedDescription }
+            catch { alert.informativeText = error.localizedDescription + deadline }
         }
         codeEntry = nil
         code.stringValue = ""
@@ -386,12 +406,13 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
 
     private func finishQuitIfPossible() {
         guard quitRequested else { return }
+        let display = controller.display
         if controller.disconnectConfirmed { NSApp.terminate(nil) }
-        else if controller.connection == .actionRequired {
+        else if display.connection == .actionRequired {
             quitRequested = false
             let alert = NSAlert()
             alert.messageText = "The tunnel may still be running"
-            alert.informativeText = controller.message + " Quit anyway only if you accept that the tunnel may still be running."
+            alert.informativeText = display.sentence + " Quit anyway only if you accept that the tunnel may still be running."
             alert.addButton(withTitle: "Keep Open")
             alert.addButton(withTitle: "Quit Anyway")
             if alert.runModal() == .alertSecondButtonReturn {

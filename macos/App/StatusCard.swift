@@ -2,15 +2,12 @@
 import AppKit
 import SwiftUI
 
-/// A coherent read of the controller for one display update. Route comparison remains explicit.
+/// A coherent read of the controller for one display update: the display, and the readings beside it.
 struct StatusSnapshot {
-    var connection = Connection.off
-    var message = "Disconnected."
-    var links: [PathLink: Bool] = [:]
+    /// The state, sentence, problem, deadline and controls, as `Display` derives them.
+    var display: Display
     var address: String?
     var renewsAt: Date?
-    /// The session Renew Session… replaces. The command carries it, so it acts only on the session shown.
-    var renewal: SessionTimes?
     var routes: RouteScope?
     var network: String?
     var traffic: (received: UInt64, sent: UInt64)?
@@ -18,21 +15,15 @@ struct StatusSnapshot {
     var capturedAt = Date()
     var setup: SetupStatus?
     var installationComplete = false
-    var problem: Problem?
-    var codePrompt: WorkID<PromptWork>?
-    var awaitingCode: Bool { codePrompt != nil }
-    var confirmationExpiresAt: Date?
-    var retryAt: Date?
-    var retryAvailable = false
     var requested = false
-    var needsDisconnect = false
-    /// The verified sign-in Replace Other Session continues, as shown.
-    var consentSignIn: WorkID<SignInWork>?
-    var comparingRoutes = false
-    var comparisonMessage: String?
     var recentProblems = RecentProblems.loading
 
-    var shield: ShieldStatus { ShieldStatus(connection: connection, missingSetup: setup?.requirement != nil) }
+    init(display: Display, capturedAt: Date = Date()) {
+        self.display = display
+        self.capturedAt = capturedAt
+    }
+
+    var shield: ShieldStatus { ShieldStatus(connection: display.connection, missingSetup: setup?.requirement != nil) }
 }
 
 /// A shield can be updated without reading the visible panel's statistics.
@@ -63,31 +54,17 @@ struct ShieldStatus {
 
 extension StatusSnapshot {
     init(_ controller: Controller, at date: Date = Date()) {
-        self.init()
-        capturedAt = date
-        connection = controller.connection
-        message = controller.message
-        links = controller.links
+        self.init(display: controller.display, capturedAt: date)
         let tunnel = controller.helperStatus?.tunnel
         address = tunnel.flatMap { $0.address.isEmpty ? nil : $0.address }
         renewsAt = controller.renewsAt
-        renewal = controller.renewableSession
         routes = tunnel?.routes
         network = controller.path?.network?.service
         statistics = controller.statistics
-        if controller.connection == .connected, let interface = tunnel?.interface {
+        if display.connection == .connected, let interface = tunnel?.interface {
             traffic = Statistics.traffic(interface: interface)
         }
-        problem = controller.problem
-        codePrompt = controller.codePrompt
-        confirmationExpiresAt = controller.confirmationExpiresAt
-        retryAt = controller.connection == .waiting ? controller.nextAttempt : nil
-        retryAvailable = controller.retryAvailable
         requested = controller.settings.desired
-        needsDisconnect = controller.needsDisconnect
-        consentSignIn = controller.consentSignIn
-        comparingRoutes = controller.comparingRoutes
-        comparisonMessage = controller.comparisonMessage
     }
 }
 
@@ -97,6 +74,8 @@ extension Connection {
         switch self {
         case .off: return "shield"
         case .connecting: return "shield.lefthalf.filled"
+        // An outlined lock: a session, not yet verified, replacing the one that ended.
+        case .renewing: return "lock.shield"
         case .waiting: return "shield.slash"
         case .actionRequired: return "exclamationmark.shield"
         case .connected: return "lock.shield.fill"
@@ -107,7 +86,7 @@ extension Connection {
         switch self {
         case .connected: return .systemGreen
         case .actionRequired: return .systemOrange
-        case .waiting, .connecting, .off: return nil
+        case .waiting, .connecting, .renewing, .off: return nil
         }
     }
 
@@ -127,7 +106,7 @@ struct StatusCard: View {
             historySection.padding(.vertical, 16)
             Divider()
             StatusDisclosure(title: "Performance") {
-                PerformanceDetails(snapshot: snapshot, period: period) { perform(.compareRoutes) }
+                PerformanceDetails(snapshot: snapshot, period: period) { perform(.act(.compareRoutes)) }
             }
             Divider()
             StatusDisclosure(title: "Connection Details") {
@@ -145,7 +124,7 @@ struct StatusCard: View {
                 Label(snapshot.shield.title, systemImage: snapshot.shield.symbol)
                     .font(.title3.weight(.semibold)).foregroundStyle(snapshot.shield.tint)
                 Spacer()
-                if disconnectInHeader { Button("Disconnect") { perform(.disconnect) } }
+                if disconnectInHeader { Button("Disconnect") { perform(.act(.disconnect)) } }
             }
             if snapshot.installationComplete {
                 Text("Installation complete").font(.caption).foregroundStyle(.secondary)
@@ -153,38 +132,37 @@ struct StatusCard: View {
             VStack(alignment: .leading, spacing: 5) {
                 if snapshot.shield.needsSetup, let requirement = snapshot.setup?.requirement {
                     Text(requirement).font(.callout).fixedSize(horizontal: false, vertical: true)
-                } else if snapshot.connection == .connected {
+                } else if display.connection == .connected {
                     if let expiry = snapshot.renewsAt {
                         renewalRow(expiry)
+                    }
+                    if let problem = display.problem {
+                        Text(problem.sentence).font(.callout).fixedSize(horizontal: false, vertical: true)
                     }
                     Text(snapshot.routes == .full ? "All IPv4 traffic through KVPN"
                          : snapshot.routes == .split ? "KAIST traffic only" : "Routing information unavailable")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Text(snapshot.installationComplete && snapshot.connection == .off ? "Choose Connect when you’re ready." : snapshot.message)
+                    Text(snapshot.installationComplete && display.connection == .off ? "Choose Connect when you’re ready." : display.sentence)
                         .font(.callout).fixedSize(horizontal: false, vertical: true)
-                    if snapshot.installationComplete && snapshot.connection == .connecting {
+                    if snapshot.installationComplete && display.connection == .connecting {
                         Text("This panel will show any confirmation you need to complete.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    if let retry = snapshot.retryAt {
+                    if let retry = display.retryAt {
                         Text(retry > snapshot.capturedAt
                              ? "Automatic retry in \(ReadingFormat.duration(retry.timeIntervalSince(snapshot.capturedAt)))"
                              : "Automatic retry is due. Checking the connection…")
                             .font(.callout.monospacedDigit()).fontWeight(.medium)
                     }
-                    if let expiry = snapshot.confirmationExpiresAt {
+                    if let deadline = display.deadline {
                         // Update just this deadline while it is visible, independently of statistics.
                         TimelineView(.periodic(from: snapshot.capturedAt, by: 1)) { clock in
-                            let now = clock.date
-                            let time = ReadingFormat.time(expiry, relativeTo: now, seconds: true)
-                            Text(expiry > now
-                                 ? "Confirm by \(time) · \(ReadingFormat.countdown(expiry.timeIntervalSince(now))) left"
-                                 : "Confirmation expired. Closing this sign-in…")
+                            Text(deadline.countdown(at: clock.date))
                                 .font(.callout.monospacedDigit()).fontWeight(.medium)
                         }
                     }
-                    if !snapshot.links.isEmpty { PathChain(links: snapshot.links) }
+                    if !display.links.isEmpty { PathChain(links: display.links) }
                 }
             }
             if !disconnectInHeader { connectionActions }
@@ -199,20 +177,22 @@ struct StatusCard: View {
                  : "Session expiry reached. Auto KVPN signs in again when KAIST closes it.")
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
-            if let times = snapshot.renewal {
-                Button("Renew Session…") { perform(.renewSession(times)) }
+            if let times = display.renewableSession {
+                Button("Renew Session…") { perform(.act(.renewSession(times))) }
                     .fixedSize()
             }
         }
     }
 
+    private var display: Display { snapshot.display }
+
     private var disconnectInHeader: Bool {
-        snapshot.connection == .connected && !snapshot.shield.needsSetup && snapshot.needsDisconnect
+        display.connection == .connected && !snapshot.shield.needsSetup && display.actions.contains(.disconnect)
     }
 
     private var connectionActions: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let fix = snapshot.problem?.fix, fix == .replaceSession || fix == .restartReplacement {
+            if let fix = display.fix, fix == .replaceSession || fix == .restartReplacement {
                 HStack(spacing: 12) {
                     fixButton(fix)
                     requestButtons
@@ -220,26 +200,29 @@ struct StatusCard: View {
             } else {
                 if snapshot.shield.needsSetup, let action = snapshot.setup?.requiredAction {
                     Button(action.title) { perform(.setupAction(action.step)) }.buttonStyle(.borderedProminent)
-                } else if let fix = snapshot.problem?.fix {
+                } else if let fix = display.fix {
                     fixButton(fix)
                 }
-                if snapshot.awaitingCode && snapshot.problem?.fix != .enterCode {
-                    Button(Fix.enterCode.title) { perform(.enterCode) }
+                // A typed code is offered beside a Messages fix too.
+                if let prompt = display.codePrompt, display.fix != .enterCode {
+                    Button(Fix.enterCode.title) { perform(.act(.enterCode(prompt))) }
                 }
                 HStack(spacing: 12) { requestButtons }
             }
         }.controlSize(.regular)
     }
 
+    /// A fix that is a control of the machine sends its action, so it acts on the state the person saw.
     private func fixButton(_ fix: Fix) -> some View {
-        Button(fix.title) { perform(.fix(fix)) }.buttonStyle(.borderedProminent)
+        Button(fix.title) { perform(display.action(for: fix).map(StatusCommand.act) ?? .fix(fix)) }
+            .buttonStyle(.borderedProminent)
     }
 
     @ViewBuilder private var requestButtons: some View {
-        if snapshot.retryAvailable && !snapshot.shield.needsSetup { Button("Retry Now") { perform(.retry) } }
-        if snapshot.needsDisconnect { Button("Disconnect") { perform(.disconnect) } }
-        else if snapshot.setup?.ready ?? true {
-            Button("Connect") { perform(.connect) }.buttonStyle(.borderedProminent)
+        if display.actions.contains(.retryNow) && !snapshot.shield.needsSetup { Button("Retry Now") { perform(.act(.retryNow)) } }
+        if display.actions.contains(.disconnect) { Button("Disconnect") { perform(.act(.disconnect)) } }
+        else if display.actions.contains(.connect) && snapshot.setup?.ready ?? true {
+            Button("Connect") { perform(.act(.connect)) }.buttonStyle(.borderedProminent)
         }
     }
 

@@ -67,6 +67,26 @@ struct MachineBench {
         send(.worker(signIn.id, .waitingForCode(automatic: automatic, unreadable: unreadable, deadline: signIn.deadline)))
     }
 
+    /// What the person sees now.
+    var display: Display { Display(machine, at: now) }
+
+    /// From launch to a tunnel that KAIST answers, adopted from the helper with its password read.
+    mutating func connect(expiresAt: Date = MachineBench.start.addingTimeInterval(36_000)) {
+        answerPoll(.connected(startedAt: now, expiresAt: expiresAt))
+        send(.passwordRead(.read))
+        if case .verifying(let verifying)? = phase, let probe = verifying.probe.inFlight {
+            send(.kaistProbed(probe, milliseconds: 12))
+        }
+    }
+
+    /// A verified sign-in that waits for consent to replace another session until `deadline`.
+    mutating func awaitConsent(until deadline: Date) {
+        startSignIn()
+        guard let signIn else { return }
+        send(.worker(signIn.id, .smsRequested))
+        send(.worker(signIn.id, .consentNeeded(deadline: deadline)))
+    }
+
     static let goodPath = PathReport(
         network: NetworkObservation(service: "Wi-Fi", interface: "en0", address: "192.0.2.10", dnsServers: ["192.0.2.1"]),
         internet: .reachable(milliseconds: 9), server: .reachable(milliseconds: 8))

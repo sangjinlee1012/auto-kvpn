@@ -109,6 +109,9 @@ final class SetupModel: ObservableObject {
 
     var readyToConnect: Bool { helper.state == .done && account.state == .done }
 
+    /// The connection changed, so the views that read `controller.display` draw again.
+    func connectionChanged() { objectWillChange.send() }
+
     /// The first missing prerequisite. Manual SMS entry works without either optional feature.
     private var requiredStep: SetupStep? {
         if helper.state == .needed { return .helper }

@@ -1,0 +1,207 @@
+// What each phase of the machine shows: the state, the sentence, the fix, the deadline and the controls. The
+// machine is built in each phase directly, so every row states its own expected values.
+import Foundation
+import Testing
+@testable import KVPNCore
+
+struct DisplayTests {
+    static let now = Date(timeIntervalSince1970: 10_000)
+    static let times = SessionTimes(startedAt: now, expiresAt: now.addingTimeInterval(36_000))
+    static let signInID = WorkID<SignInWork>(value: 7)
+    static let promptID = WorkID<PromptWork>(value: 8)
+    static let codeDeadline = now.addingTimeInterval(240)
+    static let network = TunnelNetwork(interface: "utun7", address: "10.1.2.3", dns: ["192.0.2.53"], routes: .split)
+    static let up = Connected(tunnel: TransportID(startedAt: now), network: network, since: now, probe: KAISTProbe())
+
+    /// One phase, and what it must show.
+    struct Row: CustomTestStringConvertible {
+        let name: String
+        let phase: Phase
+        let connection: Connection
+        /// The sentence of a phase without a problem. A problem's own sentence is checked against it.
+        let sentence: String?
+        let problem: Problem?
+        let fix: Fix?
+        let actions: Set<Action>
+        var testDescription: String { name }
+    }
+
+    static func signingIn(_ step: SignInStep) -> Phase {
+        .signingIn(SignIn(id: signInID, startedAt: now, deadline: now.addingTimeInterval(SignIn.attemptLength), step: step))
+    }
+
+    /// Every requested connection offers Disconnect, and Save of another account unless an SMS is outstanding.
+    static let base: Set<Action> = [.disconnect, .changeAccount]
+
+    static let rows: [Row] = [
+        Row(name: "observing", phase: .observing(Observing(request: nil, reason: .connect)), connection: .connecting,
+            sentence: "Checking the network.", problem: nil, fix: nil, actions: base),
+        Row(name: "checking path", phase: .checkingPath(PathCheck(id: WorkID(value: 3), rechecking: nil)), connection: .connecting,
+            sentence: "Checking the network.", problem: nil, fix: nil, actions: base),
+        Row(name: "rechecking a captive portal",
+            phase: .checkingPath(PathCheck(id: WorkID(value: 3), rechecking: .captivePortal(service: "Wi-Fi"))),
+            connection: .actionRequired, sentence: nil, problem: .captivePortal(service: "Wi-Fi"), fix: .signInPage,
+            actions: base.union([.retryNow])),
+        Row(name: "reading the password", phase: .readingPassword(PasswordRead(then: .signIn, keeping: nil)),
+            connection: .connecting, sentence: "Signing in to KAIST.", problem: nil, fix: nil, actions: base),
+        Row(name: "recovering after KAIST was silent",
+            phase: .recovering(Recovery(cause: .kaistSilent, request: nil, since: now, retryAt: nil)), connection: .connecting,
+            sentence: "KAIST did not answer through the tunnel twice in a row. Rebuilding it.", problem: .kaistSilent, fix: nil,
+            actions: base),
+        Row(name: "closing the session", phase: .closingSession(Closing(reason: .accountChanged, stop: nil)),
+            connection: .connecting, sentence: "Closing the previous session before signing in.", problem: nil, fix: nil,
+            actions: base),
+        Row(name: "sign-in started", phase: signingIn(.started), connection: .connecting, sentence: "Signing in to KAIST.",
+            problem: nil, fix: nil, actions: base),
+        Row(name: "SMS requested", phase: signingIn(.requestingSMS(at: now)), connection: .connecting,
+            sentence: "Signing in to KAIST.", problem: nil, fix: nil, actions: [.disconnect]),
+        Row(name: "automatic code", phase: signingIn(.awaitingCode(CodeWait(deadline: codeDeadline, entry: .automatic))),
+            connection: .connecting, sentence: "Waiting for the KAIST text. You may need to confirm an existing session next.",
+            problem: nil, fix: nil, actions: [.disconnect]),
+        Row(name: "typed code", phase: signingIn(.awaitingCode(CodeWait(deadline: codeDeadline,
+                                                                         entry: .manual(prompt: promptID, unreadable: nil)))),
+            connection: .actionRequired, sentence: nil, problem: .signIn(.codeNeeded(unreadable: nil)), fix: .enterCode,
+            actions: [.disconnect, .enterCode(promptID)]),
+        Row(name: "typed code without Messages access",
+            phase: signingIn(.awaitingCode(CodeWait(deadline: codeDeadline, entry: .manual(prompt: promptID, unreadable: .permission)))),
+            connection: .actionRequired, sentence: nil, problem: .signIn(.codeNeeded(unreadable: .permission)),
+            fix: .fullDiskAccess, actions: [.disconnect, .enterCode(promptID)]),
+        Row(name: "consent", phase: signingIn(.awaitingConsent(Consent(deadline: codeDeadline))), connection: .actionRequired,
+            sentence: "Your SMS was verified. Replacing the active session ends that connection.",
+            problem: .signIn(.consentNeeded), fix: .replaceSession, actions: [.disconnect, .replaceOtherSession(signInID)]),
+        Row(name: "finishing a code", phase: signingIn(.finishing(after: .code)), connection: .connecting,
+            sentence: "Verifying the SMS code.", problem: nil, fix: nil, actions: [.disconnect]),
+        Row(name: "finishing a consent", phase: signingIn(.finishing(after: .consent)), connection: .connecting,
+            sentence: "Finishing the verified sign-in and replacing the other session. No new SMS is needed.", problem: nil,
+            fix: nil, actions: [.disconnect]),
+        Row(name: "starting the tunnel", phase: .startingTunnel(TunnelStart(request: nil)), connection: .connecting,
+            sentence: "Starting the tunnel.", problem: nil, fix: nil, actions: base),
+        Row(name: "verifying", phase: .verifying(Verifying(tunnel: up.tunnel, network: network, probe: KAISTProbe())),
+            connection: .connecting, sentence: "Tunnel configured. Checking KAIST through it.", problem: nil, fix: nil,
+            actions: base),
+        Row(name: "connected", phase: .connected(up), connection: .connected, sentence: "Connected. Renews at "
+            + Self.clock(times.expiresAt) + ".", problem: nil, fix: nil,
+            actions: base.union([.renewSession(times), .compareRoutes])),
+        Row(name: "waiting for the server", phase: .waiting(Waiting(problem: .serverUnreachable, retryAt: now.addingTimeInterval(5))),
+            connection: .waiting, sentence: nil, problem: .serverUnreachable, fix: nil, actions: base.union([.retryNow])),
+        Row(name: "paused after the SMS", phase: .paused(Pause(problem: .signIn(.interruptedAfterSMS), since: now)),
+            connection: .actionRequired, sentence: nil, problem: .signIn(.interruptedAfterSMS), fix: nil,
+            actions: base.union([.retryNow])),
+        Row(name: "paused after an expired consent", phase: .paused(Pause(problem: .signIn(.consentExpired), since: now)),
+            connection: .actionRequired, sentence: nil, problem: .signIn(.consentExpired), fix: .restartReplacement,
+            actions: base.union([.signInAgain])),
+        Row(name: "needs Keychain permission", phase: .needsKeychainPermission(KeychainWait(problem: .denied(-25293), then: .signIn)),
+            connection: .actionRequired, sentence: nil, problem: .keychain(.denied(-25293)), fix: .account,
+            actions: base.union([.retryNow])),
+        Row(name: "blocked by the helper", phase: .blocked(Blocked(problem: .helperUnanswered)), connection: .actionRequired,
+            sentence: nil, problem: .helperUnanswered, fix: .repairHelper, actions: base.union([.retryNow])),
+        Row(name: "asleep", phase: .asleep(Asleep(since: now, holding: nil)), connection: .waiting, sentence: nil,
+            problem: .asleep, fix: nil, actions: base),
+    ]
+
+    static func clock(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: date)
+    }
+
+    /// A requested machine in `phase`, with a helper that holds a session, so a connected phase can renew.
+    static func machine(_ phase: Phase, renewal: Bool = false) -> Machine {
+        var machine = Machine(requested: true, account: MachineBench.account, build: "test", at: now)
+        var request = Requested(phase: phase)
+        request.credential = .held
+        if renewal {
+            request.renewal = RenewalRecord(row: UUID(), startedAt: now, evidence: RenewalEvidence(trigger: .scheduled, build: "test"))
+        }
+        machine.connection = .requested(request)
+        machine.helper.status = .connected(startedAt: times.startedAt, expiresAt: times.expiresAt)
+        return machine
+    }
+
+    /// Each phase shows its state, its sentence or its problem's own sentence, its fix and exactly its controls.
+    /// Checks PRG-3 and STA-3.
+    @Test(arguments: rows)
+    func eachPhaseShowsItsSentenceFixAndControls(_ row: Row) {
+        let display = Display(Self.machine(row.phase), at: Self.now)
+        #expect(display.connection == row.connection)
+        #expect(display.problem == row.problem)
+        #expect(display.sentence == row.sentence ?? row.problem?.sentence)
+        #expect(display.fix == row.fix)
+        #expect(display.actions == row.actions)
+    }
+
+    /// Off offers Connect only, and a stop the helper has not confirmed offers Disconnect too.
+    /// Checks STA-3.
+    @Test func offAndDisconnectingOfferConnect() {
+        var machine = Self.machine(.observing(Observing(request: nil, reason: .launch)))
+        machine.connection = .off(Off(problem: nil))
+        machine.helper.status = .stopped
+        let off = Display(machine, at: Self.now)
+        #expect(off.connection == .off)
+        #expect(off.sentence == "Disconnected.")
+        #expect(off.actions == [.connect, .changeAccount])
+        machine.connection = .disconnecting(Disconnecting(stop: nil, choiceProblem: nil))
+        let stopping = Display(machine, at: Self.now)
+        #expect(stopping.connection == .off)
+        #expect(stopping.sentence == "Disconnecting.")
+        #expect(stopping.actions == [.connect, .disconnect, .changeAccount])
+    }
+
+    /// Progress during a renewal is Renewing. A problem during it keeps its own state.
+    /// Checks STA-1 and RNW-2.
+    @Test func progressDuringARenewalIsRenewing() {
+        for row in Self.rows {
+            let display = Display(Self.machine(row.phase, renewal: true), at: Self.now)
+            let expected: Connection = row.connection == .connecting ? .renewing : row.connection
+            #expect(display.connection == expected, "\(row.name)")
+            #expect(display.renewal != nil)
+        }
+        #expect(Display(Self.machine(Self.rows[0].phase), at: Self.now).renewal == nil)
+    }
+
+    /// A control of the machine is offered only until its deadline, and its fix with it.
+    /// Checks STA-3, SGN-6 and SGN-7.
+    @Test func aPassedDeadlineWithdrawsItsControl() {
+        let typed = Self.machine(Self.signingIn(.awaitingCode(CodeWait(deadline: Self.codeDeadline,
+                                                                         entry: .manual(prompt: Self.promptID, unreadable: nil)))))
+        let consent = Self.machine(Self.signingIn(.awaitingConsent(Consent(deadline: Self.codeDeadline))))
+        for machine in [typed, consent] {
+            let before = Display(machine, at: Self.codeDeadline.addingTimeInterval(-1))
+            let after = Display(machine, at: Self.codeDeadline)
+            #expect(before.fix != nil)
+            #expect(after.fix == nil)
+            #expect(after.actions == [.disconnect])
+        }
+    }
+
+    /// The code and consent deadlines the sign-in holds are the ones shown, with what they ask for.
+    /// Checks SGN-6, SGN-7 and SGN-9.
+    @Test func theSignInsDeadlineIsShown() {
+        let cases: [(SignInStep, Deadline.Kind, String)] = [
+            (.awaitingCode(CodeWait(deadline: Self.codeDeadline, entry: .automatic)), .automaticCode, "Waiting for the KVPN text until"),
+            (.awaitingCode(CodeWait(deadline: Self.codeDeadline, entry: .manual(prompt: Self.promptID, unreadable: nil))),
+             .typedCode, "Enter by"),
+            (.awaitingConsent(Consent(deadline: Self.codeDeadline)), .consent, "Confirm by"),
+        ]
+        for (step, kind, title) in cases {
+            let display = Display(Self.machine(Self.signingIn(step)), at: Self.now)
+            #expect(display.deadline == Deadline(kind: kind, date: Self.codeDeadline))
+            #expect(display.deadline?.title(relativeTo: Self.now).hasPrefix(title) == true)
+        }
+        #expect(Display(Self.machine(Self.signingIn(.started)), at: Self.now).deadline == nil)
+    }
+
+    /// D2: a Keychain warning on a working tunnel shows Connected with the warning and its fix, and no renewal.
+    /// Checks RNW-3.
+    @Test func aKeychainWarningOnAWorkingTunnelShowsConnected() {
+        var machine = Self.machine(.connected(Self.up))
+        guard case .requested(var request) = machine.connection else { return }
+        request.credential = .unavailable(.denied(-25293))
+        machine.connection = .requested(request)
+        let display = Display(machine, at: Self.now)
+        #expect(display.connection == .connected)
+        #expect(display.problem == .keychain(.denied(-25293)))
+        #expect(display.fix == .account)
+        #expect(display.renewableSession == nil)
+    }
+}

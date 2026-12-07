@@ -9,24 +9,30 @@ struct PopoverTests {
         DisplayPreferences(defaults: UserDefaults(suiteName: "AutoKVPN.PopoverTests")!)
     }
 
+    /// A snapshot of a machine that `prepare` brings into a state.
+    private func snapshot(_ prepare: (inout MachineBench) -> Void = { _ in }) -> StatusSnapshot {
+        var bench = MachineBench()
+        prepare(&bench)
+        return StatusSnapshot(display: bench.display, capturedAt: bench.now)
+    }
+
     /// Checks PRG-8 and STA-2.
     @Test func liveUpdatesKeepTheHostAndOnlyRefreshWhileVisible() throws {
         _ = NSApplication.shared
         let preferences = preferences()
         preferences.refreshInterval = .twoSeconds
         defer { UserDefaults.standard.removePersistentDomain(forName: "AutoKVPN.PopoverTests") }
-        var current = StatusSnapshot()
-        current.connection = .connecting
+        var current = snapshot()
+        #expect(current.display.connection == .connecting)
         let panel = StatusPopover(preferences: preferences, readSnapshot: { current }, perform: { _ in }, staleAction: {})
         let view = try #require(panel.popover.contentViewController?.view)
         #expect(panel.refreshTimerInterval == nil)
         panel.popoverWillShow(Notification(name: NSPopover.willShowNotification))
         #expect(panel.refreshTimerInterval == 2)
         let ordinaryHeight = panel.popover.contentSize.height
-        current.connection = .actionRequired
-        current.message = "The code was accepted. Another session is active."
+        current = snapshot { $0.awaitConsent(until: MachineBench.start.addingTimeInterval(120)) }
         panel.update()
-        #expect(panel.snapshot.connection == .actionRequired)
+        #expect(panel.snapshot.display.connection == .actionRequired)
         #expect(panel.popover.contentSize.height > ordinaryHeight)
         #expect(panel.popover.contentViewController?.view === view)
         // A timed reading update needs no connection event or manual refresh.
@@ -40,11 +46,11 @@ struct PopoverTests {
         #expect(panel.refreshTimerInterval == 30)
         panel.popoverWillClose(Notification(name: NSPopover.willCloseNotification))
         #expect(panel.refreshTimerInterval == nil)
-        current.connection = .connected
+        current = snapshot { $0.connect() }
         panel.update()
-        #expect(panel.snapshot.connection == .actionRequired)
+        #expect(panel.snapshot.display.connection == .actionRequired)
         panel.popoverWillShow(Notification(name: NSPopover.willShowNotification))
-        #expect(panel.snapshot.connection == .connected)
+        #expect(panel.snapshot.display.connection == .connected)
         #expect(panel.popover.contentSize.height == ordinaryHeight)
         panel.popoverWillClose(Notification(name: NSPopover.willCloseNotification))
     }
@@ -52,22 +58,25 @@ struct PopoverTests {
     /// Checks STA-3.
     @Test func aDisplayedDisconnectNeverTurnsIntoConnect() {
         _ = NSApplication.shared
-        var current = StatusSnapshot()
-        current.needsDisconnect = true
+        var current = snapshot()
         var commands: [StatusCommand] = []
         let panel = StatusPopover(preferences: preferences(), readSnapshot: { current }, perform: { commands.append($0) }, staleAction: {})
         let shown = panel.snapshot
-        current.needsDisconnect = false
-        panel.activate(.disconnect, from: shown)
-        #expect(commands == [.disconnect])
+        #expect(shown.display.actions.contains(.disconnect))
+        var off = MachineBench(requested: false)
+        off.answerPoll(.stopped)
+        current = StatusSnapshot(display: off.display)
+        #expect(!current.display.actions.contains(.disconnect))
+        panel.activate(.act(.disconnect), from: shown)
+        #expect(commands == [.act(.disconnect)])
     }
 
     /// Checks RNW-3.
-    @Test func renewalCancelAndConsentApplyOnlyToTheDisplayedSession() {
+    @Test func renewalCancelAndConsentApplyOnlyToTheDisplayedSession() throws {
         _ = NSApplication.shared
-        var current = StatusSnapshot()
-        let context = SessionTimes(startedAt: Date(timeIntervalSince1970: 10), expiresAt: Date(timeIntervalSince1970: 36_010))
-        current.renewal = context
+        var current = snapshot { $0.connect() }
+        let context = try #require(current.display.renewableSession)
+        let replacement = snapshot { $0.connect(expiresAt: MachineBench.start.addingTimeInterval(36_001)) }
         var commands: [StatusCommand] = []
         var confirmations = 0
         var stale = 0
@@ -77,47 +86,49 @@ struct PopoverTests {
                                   staleAction: { stale += 1 }, confirmRenewal: { alert in
             confirmations += 1
             #expect(alert.buttons.map(\.title) == ["Cancel", "Renew Session"])
-            if replaceWhileConfirming {
-                current.renewal = SessionTimes(startedAt: Date(timeIntervalSince1970: 11), expiresAt: Date(timeIntervalSince1970: 36_011))
-            }
+            if replaceWhileConfirming { current = replacement }
             return accept
         })
         let shown = panel.snapshot
-        panel.activate(.renewSession(context), from: shown)
+        panel.activate(.act(.renewSession(context)), from: shown)
         #expect(confirmations == 1)
         #expect(commands.isEmpty)
         accept = true
-        panel.activate(.renewSession(context), from: shown)
-        #expect(commands == [.renewSession(context)])
+        panel.activate(.act(.renewSession(context)), from: shown)
+        #expect(commands == [.act(.renewSession(context))])
         replaceWhileConfirming = true
-        panel.activate(.renewSession(context), from: shown)
-        #expect(commands == [.renewSession(context)])
+        panel.activate(.act(.renewSession(context)), from: shown)
+        #expect(commands == [.act(.renewSession(context))])
         #expect(stale == 1)
-        panel.activate(.renewSession(context), from: shown)
+        panel.activate(.act(.renewSession(context)), from: shown)
         #expect(confirmations == 3)
         #expect(stale == 2)
     }
 
     /// Checks STA-3.
-    @Test func aRecoveryActionCannotActOnAReplacementContext() {
+    @Test func aRecoveryActionCannotActOnAReplacementContext() throws {
         _ = NSApplication.shared
-        var current = StatusSnapshot()
-        current.problem = .signIn(.consentNeeded)
-        current.consentSignIn = WorkID(value: 1)
+        let deadline = MachineBench.start.addingTimeInterval(120)
+        var current = snapshot { $0.awaitConsent(until: deadline) }
         var commands: [StatusCommand] = []
         var stale = false
         let panel = StatusPopover(preferences: preferences(), readSnapshot: { current }, perform: { commands.append($0) }, staleAction: { stale = true })
         let shown = panel.snapshot
+        let action = try #require(shown.display.action(for: .replaceSession))
         // A later sign-in asks the same question. Consent applies only to the verified sign-in shown (SGN-7).
-        current.consentSignIn = WorkID(value: 2)
-        panel.activate(.fix(.replaceSession), from: shown)
+        current = snapshot { bench in
+            let _: WorkID<SignInWork> = bench.machine.ids.next()
+            bench.awaitConsent(until: deadline)
+        }
+        #expect(current.display.consentSignIn != shown.display.consentSignIn)
+        panel.activate(.act(action), from: shown)
         #expect(commands.isEmpty)
         #expect(stale)
     }
 
     @Test func staleSetupActionsCannotOpenTheWrongSettings() {
         _ = NSApplication.shared
-        var current = StatusSnapshot()
+        var current = snapshot()
         current.setup = SetupStatus(ready: true, requirement: nil, requiredAction: nil, automaticSMS: "Automatic SMS on",
                                     alerts: "Alerts off", optionalActions: [SetupAction(step: .alerts, title: "Enable Alerts…")])
         var commands: [StatusCommand] = []
@@ -152,6 +163,13 @@ struct PopoverTests {
         #expect(blocked.menuBarImage(style: .color)?.isTemplate == false)
         #expect(blocked.menuBarImage(style: .monochrome)?.isTemplate == true)
         #expect(ShieldStatus(connection: .waiting, missingSetup: false).menuBarImage(style: .color)?.isTemplate == true)
+        // Every state has its own symbol. Renewing is not a warning, so it keeps its meaning without color.
+        let all: [Connection] = [.off, .connecting, .renewing, .waiting, .actionRequired, .connected]
+        #expect(Set(all.map(\.symbol)).count == all.count)
+        let renewing = ShieldStatus(connection: .renewing, missingSetup: false)
+        #expect(renewing.title == "Renewing")
+        #expect(renewing.menuBarImage(style: .color)?.isTemplate == true)
+        #expect(renewing.menuBarImage(style: .monochrome)?.isTemplate == true)
     }
 
     @Test func controllerDeadlinesRunDuringMenuTrackingAndCanBeCancelled() {

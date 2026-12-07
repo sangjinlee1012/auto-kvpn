@@ -33,7 +33,7 @@ Tests check behavior at its owner with stand-ins for everything outside the Mac'
 
 - **Python** (`tests/test_*.py`, standard `unittest`) checks the sign-in worker, the gateway client and the Messages reader against synthetic gateway pages and Messages databases, and the installer with real temporary files and launchd substituted.
 - **Swift** (`tests/*.swift`, Swift Testing) checks the app and the helper with the helper, the clock and network operations substituted. `tests/SimulatedKernel.swift` stands in for the kernel routing table.
-- **The connection machine** is checked twice. `tests/ConnectionMachineTests.swift` sends events to a machine and checks its next state and effects alone. `tests/ControllerTests.swift` runs the same machine through the controller against a fake helper and worker, for what also involves statistics and Activity.
+- **The connection machine** is checked twice. `tests/ConnectionMachineTests.swift` sends events to a machine and checks its next state and effects alone. `tests/ControllerTests.swift` runs the same machine through the controller against a fake helper and worker, for what also involves statistics and Activity. `tests/DisplayTests.swift` builds the machine in each phase and checks what it shows: the state, the sentence, the fix, the deadline and exactly the enabled controls.
 - **Shared codes.** `tests/WorkerCodeTests.swift` runs Python to compare the worker's code sets (`GATEWAY_STEPS`, `REASONS`, `ERROR_KINDS`) with the app's types in both directions. The Python tests check that each module raises only codes from its set.
 - **Keychain** tests substitute Security results, and create and delete one isolated keychain with synthetic credentials.
 

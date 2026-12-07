@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A renewal shows **Renewing**, with its own shield, an outlined lock, in the menu bar, the panel and `auto-kvpn status`, instead of Connecting.
+- While a sign-in waits for its SMS code, **Save** of another account in Settings is disabled and shows why, instead of failing after the click.
+- Developers: everything shown of the connection, the state, sentence, problem, fix, deadline and enabled controls, is derived once by `Display` (`macos/App/ConnectionDisplay.swift`). The panel, Settings and the runner read it, and each control acts only while the current display still offers the action the person saw.
 - Developers: every format version that outlives one run, the helper protocol, account preferences, the Activity database and the `status --json` report, is declared once in `macos/Shared/FormatVersions.swift`. The helper protocol's version type is `FormatVersion`.
 - Developers: the docs are curated pages for their readers. Each requirement states what checks it, linking the test files whose tests name its number or a live check of the development guide. `./scripts/test.sh` runs `scripts/check-docs.py`, which checks the requirement format, those links, history words in requirement pages, test function names in pages, broken links and page length.
 - The app and the system helper speak helper protocol 2.0: typed JSON with a `"protocol": "2.0"` version, shared by the app, the helper and the tests. A 0.3 helper's protocol 1 is refused by name until the installer updates both. While the tunnel starts or reconnects, the panel shows the helper's phase instead of its free-text message.

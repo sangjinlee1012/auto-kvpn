@@ -41,9 +41,6 @@ final class Controller {
     private var networkSignature = ""
     private var wakeObservers: [NSObjectProtocol] = []
 
-    /// Why Save of another account is refused while a sign-in waits for its SMS code (SGN-4, D4).
-    static let accountChangeRefused = "A sign-in is waiting for its SMS code. Save the new account after it finishes, or choose Disconnect first."
-
     init(settings: AccountSettings = AccountSettings.load(),
          authentication: AuthenticationSession = Authentication(),
          save: @escaping (AccountSettings) throws -> Void = { try $0.save() },
@@ -223,8 +220,11 @@ final class Controller {
 
     /// Feed live statistics and the Activity problem rows from one transition, and note a changed display.
     private func observe(_ event: Event, from before: Machine, at time: Date) {
-        let shown = machine.display(at: time)
-        if shown != before.display(at: time) { note("\(shown.connection.title): \(shown.sentence)") }
+        let shown = Display(machine, at: time)
+        let earlier = Display(before, at: time)
+        if shown.connection != earlier.connection || shown.sentence != earlier.sentence {
+            note("\(shown.connection.title): \(shown.sentence)")
+        }
         // A person's action that the machine accepted counts as an intervention in the gap it ends.
         switch event {
         case .retryNow, .replaceOtherSession, .submitCode, .accountSaved, .keychainAccessAllowed:
@@ -238,7 +238,7 @@ final class Controller {
         // A renewal that completes in this transition still keeps its outage out of the recovery count.
         let renewal = renewalRecord(of: machine) ?? renewalRecord(of: before)
         // A routine manual SMS prompt and sleep are not problems on their own.
-        let cause = machine.codePrompt(at: time) != nil || !awake ? nil : machine.requestedPhase?.problem?.activityCause
+        let cause = shown.codePrompt != nil || !awake ? nil : machine.requestedPhase?.problem?.activityCause
         let recordsRecovery = renewal == nil || renewal?.neededAction == true || problems.hasPendingProblem || cause != nil
         let recoveries = statistics.automaticRecoveries + statistics.recoveriesNeedingAttention
         statistics.update(connected: machine.tunnelUp, requested: requested, awake: awake,
@@ -257,34 +257,12 @@ final class Controller {
 
     // MARK: What the panel, the menu and the command read
 
-    var display: Display { machine.display(at: now()) }
-    var connection: Connection { display.connection }
-    /// What happens now, or what is wrong, in one sentence.
-    var message: String { display.sentence }
-    /// What stops or holds the requested connection. Its fix is the one button the menu offers.
-    var problem: Problem? { display.problem }
+    /// Everything shown of the connection now. The one source of the state, sentence, problem, fix, deadline
+    /// and controls.
+    var display: Display { Display(machine, at: now()) }
     /// The last check of the network, internet and KVPN server links.
     var path: PathReport? { machine.environment.lastPath }
     var helperStatus: HelperStatus? { machine.helper.status }
-    var isAwake: Bool { machine.environment.awake }
-    var codePrompt: WorkID<PromptWork>? { machine.codePrompt(at: now()) }
-    var awaitingCode: Bool { codePrompt != nil }
-    /// The current verified sign-in waits for replacement consent until this deadline.
-    var confirmationExpiresAt: Date? { machine.consent?.deadline }
-    /// The sign-in Replace Other Session continues, so the panel acts only on the one the person saw.
-    var consentSignIn: WorkID<SignInWork>? { machine.consent?.signIn }
-    var nextAttempt: Date? { machine.nextAttempt }
-    var retryAvailable: Bool { machine.retryAvailable(at: now()) }
-    var renewableSession: SessionTimes? { machine.renewableSession }
-    var comparingRoutes: Bool { machine.comparison != nil }
-
-    var comparisonMessage: String? {
-        switch machine.comparisonNotice {
-        case .notConnected?: return "Connect before comparing the two routes."
-        case .connectionChanged?: return "The connection changed. Compare again after it reconnects."
-        case nil: return nil
-        }
-    }
 
     /// The session's expiry, from the lifetime KAIST reported at sign-in. A working session is never ended
     /// early: renewal begins once this time has passed and the transport has closed.
@@ -296,31 +274,6 @@ final class Controller {
         return false
     }
 
-    /// Disconnect is offered whenever something may still run or still needs to be stopped.
-    var needsDisconnect: Bool {
-        guard disconnectConfirmed else { return true }
-        return helperStatus?.transport.id != nil || helperStatus?.network.failure != nil
-    }
-
-    /// The state of each path link: true works, false broken, missing when not known.
-    var links: [PathLink: Bool] {
-        var result: [PathLink: Bool] = [:]
-        if let path {
-            result[.network] = path.network?.address != nil
-            if let internet = path.internet {
-                if case .reachable = internet { result[.internet] = true } else { result[.internet] = false }
-            }
-            if let server = path.server { result[.server] = server != .unreachable }
-        }
-        if let tunnel = machine.tunnel, isAwake, machine.environment.network != .offline {
-            result[.signIn] = true
-            result[.tunnel] = true
-            if tunnel.kaistAnswered { result[.kaist] = true }
-        }
-        if let problem, machine.consent == nil { result[problem.link] = false }
-        return result
-    }
-
     // MARK: Requests from the menu and the command
 
     func handle(_ body: [String: Any]) -> [String: Any] {
@@ -328,7 +281,7 @@ final class Controller {
         switch operation {
         case "connect":
             connect()
-            if !settings.desired { return ["error": message] }
+            if !settings.desired { return ["error": display.sentence] }
         case "disconnect":
             if case .failed(let problem) = disconnect() {
                 return ["error": "The tunnel is stopping, but the saved connection choice could not be updated. " + problem.sentence]
@@ -369,23 +322,26 @@ final class Controller {
         return saved
     }
 
-    /// Replace Other Session for the verified sign-in the person saw, or Sign In Again after its consent expired.
-    func replaceOtherSession(for signIn: WorkID<SignInWork>? = nil) {
-        if let consent = machine.consent {
-            guard signIn == nil || signIn == consent.signIn else { return }
-            send(.replaceOtherSession(consent.signIn))
-        } else if problem?.fix == .restartReplacement {
-            send(.retryNow)
-        }
+    /// Replace Other Session for the verified sign-in the person saw (SGN-7).
+    func replaceOtherSession(_ signIn: WorkID<SignInWork>) {
+        guard display.actions.contains(.replaceOtherSession(signIn)) else { return }
+        send(.replaceOtherSession(signIn))
     }
 
     func retryNow() {
-        guard retryAvailable else { return }
+        guard display.actions.contains(.retryNow) else { return }
+        send(.retryNow)
+    }
+
+    /// Sign In Again after an expired or refused consent: a new sign-in, which may send a new SMS.
+    func signInAgain() {
+        guard display.actions.contains(.signInAgain) else { return }
         send(.retryNow)
     }
 
     /// Renew Session… for the session the person saw (RNW-3).
     func renewSession(_ times: SessionTimes) {
+        guard display.actions.contains(.renewSession(times)) else { return }
         send(.renewSession(times))
     }
 
@@ -393,9 +349,7 @@ final class Controller {
     func updateAccount(username: String, realm: String, savedPassword: String? = nil) throws {
         let account = Account(username: username, realm: realm)
         let differentAccount = account != machine.account
-        if differentAccount, case .signingIn(let signIn)? = machine.requestedPhase, signIn.smsRequested {
-            throw KVPNError.message(Self.accountChangeRefused)
-        }
+        if differentAccount, !display.actions.contains(.changeAccount) { throw KVPNError.message(Display.accountChangeRefused) }
         var updated = settings
         updated.username = username
         updated.realm = realm
@@ -418,7 +372,7 @@ final class Controller {
 
     /// A typed code for the prompt the person saw. Throws when the prompt has ended or the code is malformed.
     func submitCode(_ text: String, for prompt: WorkID<PromptWork>) throws {
-        guard codePrompt == prompt, case .signingIn(let signIn)? = machine.requestedPhase else {
+        guard display.actions.contains(.enterCode(prompt)), case .signingIn(let signIn)? = machine.requestedPhase else {
             throw KVPNError.message("This verification prompt has ended.")
         }
         guard let code = SMSCode(text) else { throw KVPNError.message("Enter the six digits from the current KAIST text.") }
@@ -454,7 +408,7 @@ final class Controller {
             }
         }
         var path: [String: String] = [:]
-        let known = links
+        let known = shown.links
         for link in PathLink.allCases { path[link.rawValue] = known[link].map { $0 ? "ok" : "broken" } ?? "unknown" }
         var measured: [String: Any] = ["interruptions_today": statistics.interruptionsToday,
                                        "longest_gap_today_seconds": Int(statistics.longestGapToday),
@@ -487,7 +441,7 @@ final class Controller {
         return ["version": applicationVersion, "requested": settings.desired, "connection": shown.connection.rawValue,
                 "build": ["app": applicationVersion, "helper": helperStatus?.build.version ?? "unknown",
                           "openconnect": helperStatus?.build.openConnect ?? "unknown"],
-                "message": shown.sentence, "fix": shown.problem?.fix?.rawValue ?? NSNull(), "path": path,
+                "message": shown.sentence, "fix": shown.fix?.rawValue ?? NSNull(), "path": path,
                 "tunnel": tunnelStatus, "statistics": measured]
     }
 

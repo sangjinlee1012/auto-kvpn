@@ -3,21 +3,19 @@ import AppKit
 import Combine
 import SwiftUI
 
+/// What a click in the status panel asks for.
 enum StatusCommand: Equatable {
+    /// A control of `Display.actions`, carrying what the person saw.
+    case act(Action)
+    /// A fix that opens a setting or a page.
     case fix(Fix)
-    case enterCode
     case setupAction(SetupStep)
-    case retry
-    case connect
-    case disconnect
-    case renewSession(SessionTimes)
     case settings
     case activity
     case recentProblems
     case help
     case about
     case quit
-    case compareRoutes
 }
 
 private final class StatusPopoverModel: ObservableObject {
@@ -166,8 +164,8 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
 
     /// Give instructions and recovery controls more room as soon as they appear.
     private func sizePanel(for snapshot: StatusSnapshot) {
-        let needsRoom = snapshot.shield.needsSetup || snapshot.connection == .actionRequired
-            || (snapshot.connection != .connected && snapshot.problem != nil)
+        let needsRoom = snapshot.shield.needsSetup || snapshot.display.connection == .actionRequired
+            || (snapshot.display.connection != .connected && snapshot.display.problem != nil)
         let preferred = needsRoom ? StatusPopoverModel.actionHeight : StatusPopoverModel.compactHeight
         let size = NSSize(width: 420, height: min(preferred, availableHeight))
         if model.height != size.height { model.height = size.height }
@@ -182,21 +180,22 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         timer?.tolerance = 0.2
     }
 
-    /// A click retains its meaning if a background transition replaces its account or connection.
+    /// A click retains its meaning if a background transition replaces its account or connection: a control acts
+    /// only while the current display still offers the same action (STA-3).
     func activate(_ command: StatusCommand, from shown: StatusSnapshot) {
         let current = readSnapshot()
-        // Each action carries what the person saw: the problem, the code prompt, the verified sign-in or the session.
-        let sameCodePrompt = current.codePrompt != nil && shown.codePrompt == current.codePrompt
         let allowed: Bool
         switch command {
+        case .act(.connect), .act(.disconnect), .act(.compareRoutes):
+            // Always safe: the person's intent, or a request the machine coalesces.
+            allowed = true
+        case .act(.retryNow):
+            allowed = shown.display.actions.contains(.retryNow) && current.display.actions.contains(.retryNow)
+                && shown.display.problem == current.display.problem
+        case .act(let action):
+            allowed = shown.display.actions.contains(action) && current.display.actions.contains(action)
         case .fix(let fix):
-            allowed = shown.problem == current.problem && current.problem?.fix == fix
-                && (fix != .enterCode || sameCodePrompt)
-                && (fix != .replaceSession || (current.consentSignIn != nil && shown.consentSignIn == current.consentSignIn))
-        case .enterCode: allowed = sameCodePrompt
-        case .retry: allowed = shown.retryAvailable && current.retryAvailable && shown.problem == current.problem
-        case .renewSession(let times):
-            allowed = shown.renewal == times && current.renewal == times
+            allowed = shown.display.problem == current.display.problem && current.display.fix == fix
         case .setupAction(let step):
             allowed = shown.setup?.action(for: step) != nil
                 && shown.setup?.action(for: step) == current.setup?.action(for: step)
@@ -204,7 +203,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
         }
         guard allowed else { update(); staleAction(); return }
         switch command {
-        case .renewSession(let times):
+        case .act(.renewSession(let times)):
             guard confirmingRenewal == false else { return }
             confirmingRenewal = true
             defer { confirmingRenewal = false }
@@ -216,10 +215,9 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
             alert.addButton(withTitle: "Cancel")
             alert.addButton(withTitle: "Renew Session")
             guard confirmRenewal(alert) else { return }
-            guard readSnapshot().renewal == times else { update(); staleAction(); return }
-        case .settings, .enterCode, .help, .about, .quit, .activity: popover.performClose(nil)
+            guard readSnapshot().display.actions.contains(.renewSession(times)) else { update(); staleAction(); return }
+        case .settings, .act(.enterCode), .help, .about, .quit, .activity, .fix: popover.performClose(nil)
         case .setupAction(let step) where step != .alerts: popover.performClose(nil)
-        case .fix(let fix) where fix != .replaceSession && fix != .restartReplacement: popover.performClose(nil)
         default: break
         }
         perform(command)

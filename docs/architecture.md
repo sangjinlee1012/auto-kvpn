@@ -59,14 +59,14 @@ The machine holds the connection in exactly one of three regions:
 
 | Phase | What happens | Shown as |
 | --- | --- | --- |
-| Observing | Waiting for one helper status before deciding, after launch, Connect, wake, or a helper that answers again | Connecting |
-| Checking path | Checking network, internet and the KVPN server before a sign-in or resume | Connecting |
-| Reading password | Reading the password from Keychain without a dialog | Connecting |
-| Recovering | Rebuilding the transport with the session the helper holds | Connecting |
-| Closing session | Stopping the transport, removing routes and DNS and logging out, before a requested renewal or an account change | Connecting |
-| Signing in | The worker runs. Its steps are started, SMS requested, awaiting code, awaiting consent, finishing | Connecting, or Action required when a code or consent is needed |
-| Starting tunnel | The helper starts OpenConnect with the new session | Connecting |
-| Verifying | The tunnel is configured, and KAIST has not answered through it yet | Connecting |
+| Observing | Waiting for one helper status before deciding, after launch, Connect, wake, or a helper that answers again | Connecting, or Renewing during a renewal |
+| Checking path | Checking network, internet and the KVPN server before a sign-in or resume | Connecting, or Renewing during a renewal |
+| Reading password | Reading the password from Keychain without a dialog | Connecting, or Renewing during a renewal |
+| Recovering | Rebuilding the transport with the session the helper holds | Connecting, or Renewing during a renewal |
+| Closing session | Stopping the transport, removing routes and DNS and logging out, before a requested renewal or an account change | Connecting, or Renewing during a renewal |
+| Signing in | The worker runs. Its steps are started, SMS requested, awaiting code, awaiting consent, finishing | Connecting or Renewing, or Action required when a code or consent is needed |
+| Starting tunnel | The helper starts OpenConnect with the new session | Connecting, or Renewing during a renewal |
+| Verifying | The tunnel is configured, and KAIST has not answered through it yet | Connecting, or Renewing during a renewal |
 | Connected | KAIST answered through the tunnel | Connected |
 | Waiting | An automatic retry is due at a known time, or an event such as the network returning ends the wait | Waiting, or Action required when the cause needs the person |
 | Paused | A sign-in failed after its SMS request, so automatic sign-in waits for **Retry Now** | Action required |
@@ -121,7 +121,7 @@ Time is data in the state: a retry time, a sign-in deadline, the next KAIST prob
 
 `Controller` owns no decisions. It writes the saved Connect or Disconnect choice before telling the machine, then feeds events one at a time, executes the returned effects in order, and turns each result back into an event. It holds the KAIST password in memory, because the machine must never contain a secret. It also observes macOS: network changes are coalesced into one event per real change, because a dock produces bursts of path updates.
 
-The status panel, the menu bar icon, notifications and `auto-kvpn status` read the machine through `ConnectionDisplay`, which derives the shown state, the sentence and the problem with its fix. Nothing displayed is stored separately, so the display cannot disagree with the state.
+The status panel, the menu bar icon, Settings, notifications and `auto-kvpn status` read the machine through one value, `Display` in `ConnectionDisplay`, a pure function of the machine and the time. It holds the shown state, the sentence, the problem with its fix, the code or consent deadline, and the set of controls that can act now. A control is enabled only when `Display.actions` holds it, and each action carries what the person saw: the session to renew, the sign-in to continue, the code prompt to answer. A click is carried out only while the current display still holds the same action, so a background change cannot turn it into something else. Progress during a renewal is shown as Renewing. Nothing displayed is stored separately, so the display cannot disagree with the state.
 
 ## Sign-in
 

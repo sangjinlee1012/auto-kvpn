@@ -46,7 +46,7 @@ struct SetupTests {
         try model.allowKeychainAccess()
         #expect(model.readyToConnect)
         #expect(fixture.operations == before)
-        #expect(fixture.controller.connection == .connected)
+        #expect(fixture.controller.display.connection == .connected)
     }
 
     /// Checks RDY-1.
@@ -84,7 +84,7 @@ struct SetupTests {
         fixture.controller.connect()
         fixture.deliverSession()
         fixture.advance(2)
-        #expect(fixture.controller.connection == .connected)
+        #expect(fixture.controller.display.connection == .connected)
         let operationsBeforeTest = fixture.operations
         var availability = AlertAvailability.enabled
         var submitted: [AlertAvailability] = []
@@ -117,7 +117,7 @@ struct SetupTests {
         complete?(true)
         #expect(model.testNotification == .acceptedWithChangedSettings)
 
-        #expect(fixture.controller.connection == .connected)
+        #expect(fixture.controller.display.connection == .connected)
         #expect(fixture.operations == operationsBeforeTest)
         #expect(fixture.authentication.starts == 1)
     }

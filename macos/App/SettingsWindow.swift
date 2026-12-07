@@ -95,7 +95,7 @@ struct SetupView: View {
                 Button("Check Again") { model.refresh() }
                 Button("Remove Auto KVPN…") { model.remove() }
                 Spacer()
-                if model.controller.settings.desired {
+                if !model.controller.display.actions.contains(.connect) {
                     Button("View Status", action: model.showStatus)
                         .buttonStyle(.borderedProminent)
                 } else if model.readyToConnect {
@@ -181,10 +181,14 @@ struct AccountView: View {
                  ? "Saving a password for this account keeps a working tunnel connected. Changing the KAIST ID or realm starts a new connection."
                  : "Use your KAIST password here. Auto KVPN stores it in your login Keychain.")
                 .font(.caption).foregroundStyle(.secondary)
+            if changesAccountDuringSMS {
+                Text(Display.accountChangeRefused).font(.caption).fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Spacer()
                 Button("Save") { saveAccount() }.keyboardShortcut(.defaultAction)
-                    .disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
+                    .disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty
+                              || changesAccountDuringSMS)
             }
             Text(result).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
@@ -195,6 +199,13 @@ struct AccountView: View {
             username = model.controller.settings.username
             realm = model.controller.settings.realm
         }
+    }
+
+    /// Another account while a sign-in waits for its SMS code would start a second request (SGN-4, D4).
+    private var changesAccountDuringSMS: Bool {
+        let typed = Account(username: username.trimmingCharacters(in: .whitespacesAndNewlines), realm: realm)
+        return typed != Account(username: model.controller.settings.username, realm: model.controller.settings.realm)
+            && !model.controller.display.actions.contains(.changeAccount)
     }
 
     private func saveAccount() {
