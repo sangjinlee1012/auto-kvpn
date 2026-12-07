@@ -1628,19 +1628,23 @@ Each piece builds, passes `./scripts/test.sh` and is committed before the next.
 9. **Documentation.** Fold this page into `architecture.md` and `recovery.md`, update the requirement rows,
    `CHANGELOG.md` and `VERSION`, then run the live list.
 
-## 17. Decisions for the owner
+## 17. Decisions
 
-Each is listed with a recommendation. The working thread brings them one at a time, with examples.
+The owner delegated every decision of this project to the agent on 8 Dec 2026 (see `AGENTS.md`). The agent
+decided D1 to D10 on 8 Dec as follows.
 
-| | Decision | Recommendation |
+| | Decision | Outcome |
 | --- | --- | --- |
-| D1 | `status --json` gains `"connection": "renewing"`, a `"format": "1.0"` field and a `"deadline"` for code and consent (open question 6) | Yes. Agents must tell renewal from failure, and a versioned report lets them refuse a future major change. |
+| D1 | `status --json` gains `"connection": "renewing"`, a `"format": "1.0"` field and a `"deadline"` for code and consent | Yes. Agents must tell renewal from failure, and a versioned report lets them refuse a future major change. The other five `connection` values stay. |
 | D2 | A Keychain warning on a working tunnel shows Connected with a readiness problem, not Action required | Yes. The tunnel works, and RDY-1 already names the password item. |
-| D3 | The code deadline shown is the worker's real one, 120 s after the request, not the 5-minute attempt end | Yes. The worker refuses a code after 120 s today, so a 5-minute label would be false (PRG-3). |
-| D4 | Save of another account during an outstanding SMS request is disabled, with "A sign-in is waiting for its SMS code. Save the new account after it finishes, or choose Disconnect first." | Yes. It keeps SGN-4 without cancelling a code the person may be reading. |
-| D5 | A pause after an SMS request stays visible while the Mac is offline | Yes. Today "No network" replaces it until the network returns. |
+| D3 | One code deadline | Changed from the draft. SGN-9 asks for one deadline for automatic reading and manual entry. The worker's separate 120 s code wait (`CODE_WAIT_SECONDS`) is removed, and a code is accepted until the attempt's end, which is shown. Reason for the 300 s attempt: long enough to notice the notification and type a code, and bounded so that a stuck sign-in cannot hold renewal. It is revisited once code validity is measured (index, facts to measure, item 3). A code KAIST rejects as expired is the `Problem` for a rejected code. |
+| D4 | Save of another account during an outstanding SMS request is disabled, with "A sign-in is waiting for its SMS code. Save the new account after it finishes, or choose Disconnect first." | Yes. |
+| D5 | A pause after an SMS request stays visible while the Mac is offline | Yes. |
 | D6 | Helper protocol 2.0 as typed JSON with `"protocol": "2.0"`, and the helper's flags as one `TransportState` | Yes. |
 | D7 | Source folders per binary, replacing the three source lists | Yes. |
-| D8 | Python sends codes only. `kvpn_gateway.py` and `kvpn_sms.py` change beyond SGN-3 | Yes. RDY-2 already needs `kvpn_sms.py`. |
-| D9 | An "Automatic SMS" setting, so the readiness item can be "Off by choice" (open question 5) | Follow open question 5. It adds a preference field, format 2 to 2.1. |
-| D10 | Activity keeps its stored types. `Problem` produces them. | Yes. A storage migration is not needed for 0.4.0. |
+| D8 | Python sends codes only | Yes. |
+| D9 | An "Automatic SMS" setting, so the readiness item can be "Off by choice" | Yes, preferences format 2 to 2.1. |
+| D10 | Activity keeps its stored types, produced by `Problem` | Yes. |
+
+The window mode (STA-10 to STA-13) is built as piece 10 of section 16.3, after the display piece, because it
+hosts the same status view in a window and its file `macos/App/AppPresence.swift` reads `Display`.
