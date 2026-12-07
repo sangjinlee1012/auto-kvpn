@@ -1,7 +1,7 @@
 // Pure recovery policy. Requested connection survives failures and sleep.
 import Foundation
 
-struct RecoveryPolicy {
+struct RecoveryPolicy: Equatable {
     private(set) var failures = 0
 
     mutating func delayAfterFailure() -> TimeInterval {

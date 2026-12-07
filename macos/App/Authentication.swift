@@ -52,6 +52,37 @@ struct AccountSettings: Codable {
     }
 }
 
+extension WorkerMessage {
+    /// One JSON line of `auth_worker.py`. Nil for an event this app does not know, and for `ended`, which the
+    /// runner reports as `workerEnded`.
+    init?(worker value: [String: Any]) {
+        switch value["event"] as? String {
+        case "sms-requested": self = .smsRequested
+        case "code":
+            let deadline = (value["deadline"] as? Double).map(Date.init(timeIntervalSince1970:))
+            self = .waitingForCode(automatic: value["automatic"] as? Bool == true,
+                                   unreadable: (value["reason"] as? String).flatMap(SMSReason.init(rawValue:)),
+                                   deadline: deadline)
+        case "replacement":
+            guard let expiry = value["expires_at"] as? Double else { return nil }
+            self = .consentNeeded(deadline: Date(timeIntervalSince1970: expiry))
+        case "session":
+            // KAIST's lifetime limit is ten hours, as for `SessionGrant`.
+            guard let cookie = value["cookie"] as? String, validCookie(cookie),
+                  let lifetime = value["lifetime"] as? Double, (1...36_000).contains(lifetime),
+                  let authenticatedAt = value["authenticated_at"] as? Double, authenticatedAt.isFinite,
+                  authenticatedAt > 0 else {
+                self = .invalidSession
+                return
+            }
+            self = .session(SignInSession(cookie: cookie, lifetime: lifetime,
+                                          authenticatedAt: Date(timeIntervalSince1970: authenticatedAt)))
+        case "error": self = .failed(SignInFailure(workerError: value))
+        default: return nil
+        }
+    }
+}
+
 protocol AuthenticationSession {
     func start(settings: AccountSettings, password: String, expiresAt: Date, event: @escaping ([String: Any]) -> Void) throws
     func submit(code: String) throws

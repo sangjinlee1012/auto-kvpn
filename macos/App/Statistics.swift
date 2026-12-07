@@ -27,7 +27,7 @@ enum HistoryPeriod: String, CaseIterable, Identifiable {
 }
 
 /// Matched requests to one DNS endpoint on two routes. Missing replies cannot establish overhead.
-struct RouteComparison {
+struct RouteComparison: Equatable {
     let time: Date
     let destination: String
     let viaVPN: Double?

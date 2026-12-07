@@ -176,7 +176,7 @@ enum RenewalIssue: Equatable, Codable {
     }
 }
 
-struct RenewalEvidence: Codable {
+struct RenewalEvidence: Codable, Equatable {
     struct Observation: Equatable, Codable {
         let issue: RenewalIssue
         let time: Date
@@ -212,7 +212,7 @@ struct RenewalEvidence: Codable {
     }
 }
 
-struct ActivityEntry: Identifiable {
+struct ActivityEntry: Identifiable, Equatable {
     let id: UUID
     let startedAt: Date
     let cause: ActivityCause?
@@ -234,7 +234,7 @@ struct ActivityEntry: Identifiable {
     }
 }
 
-enum ActivityChange {
+enum ActivityChange: Equatable {
     case add(ActivityEntry)
     case finish(UUID, ActivityOutcome, TimeInterval?, completedAt: Date? = nil)
     case logout(UUID, LogoutResult)

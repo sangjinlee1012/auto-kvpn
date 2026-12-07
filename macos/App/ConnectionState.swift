@@ -1,0 +1,461 @@
+// The connection controller's state: one value, `Machine`, that `Machine.handle` alone changes. A sign-in, a
+// code prompt or a retry time exists only inside the state that uses it, so leaving that state drops it.
+// No value here holds a password, a session cookie or an SMS code, so printing a machine cannot leak one.
+import Foundation
+
+/// Identity of one piece of asynchronous work. Issued once from `IDSource`, never reused in one run of the
+/// app, so a reply that carries an older identity can never match the current state.
+struct WorkID<Work>: Hashable, CustomStringConvertible {
+    let value: UInt64
+
+    var description: String { "#\(value)" }
+}
+
+/// The kinds of asynchronous work. Each `WorkID` names its kind, so a probe id cannot answer a path check.
+enum HelperRequestWork {}
+enum SignInWork {}
+enum PathCheckWork {}
+enum ProbeWork {}
+enum PromptWork {}
+enum ComparisonWork {}
+
+/// Issues every `WorkID` and every Activity row identity. Deterministic for one seed, so transitions stay pure.
+struct IDSource: Equatable {
+    /// Random per run of the app, so Activity rows of two runs never share an identity.
+    private let seed: UUID
+
+    private(set) var issued: UInt64 = 0
+
+    init(seed: UUID) { self.seed = seed }
+
+    mutating func next<Work>() -> WorkID<Work> {
+        issued += 1
+        return WorkID(value: issued)
+    }
+
+    /// An Activity row identity: the seed's first eight bytes and a counter in the last eight.
+    mutating func nextRow() -> UUID {
+        issued += 1
+        var bytes = seed.uuid
+        withUnsafeMutableBytes(of: &bytes) { raw in
+            withUnsafeBytes(of: issued.bigEndian) { counter in
+                for index in 0..<8 { raw[8 + index] = counter[index] }
+            }
+        }
+        return UUID(uuid: bytes)
+    }
+}
+
+/// The saved KAIST account. The password lives in the runner's memory, never here.
+struct Account: Equatable {
+    var username: String
+    var realm: String
+}
+
+/// Everything the controller knows. `Machine.handle` is its only writer.
+struct Machine: Equatable {
+    /// What the connection is doing. Exactly one case at a time.
+    var connection: ConnectionState
+
+    /// Facts about the root helper. Every reply updates them, whatever the connection state.
+    var helper = HelperLink()
+
+    /// What macOS reports about power and the physical network.
+    var environment = Environment()
+
+    var account: Account
+
+    /// The route comparison the person asked for. Kept across phase changes so that two never overlap.
+    var comparison: Comparison?
+
+    /// What the last comparison request led to, for the panel's note.
+    var comparisonNotice: ComparisonNotice?
+
+    /// The app version and commit, kept in each renewal's evidence.
+    let build: String
+
+    var ids: IDSource
+
+    /// At launch the first helper status decides, as for Connect. A saved Connect starts observing, any other
+    /// saved choice waits for the helper to confirm that nothing runs.
+    init(requested: Bool, account: Account, settingsProblem: Problem? = nil, build: String, at now: Date,
+         seed: UUID = UUID()) {
+        connection = requested
+            ? .requested(Requested(phase: .observing(Observing(request: nil, reason: .launch))))
+            : .disconnecting(Disconnecting(stop: nil, choiceProblem: settingsProblem))
+        self.account = account
+        self.build = build
+        ids = IDSource(seed: seed)
+        helper.nextPollAt = now
+    }
+}
+
+enum ConnectionState: Equatable {
+    /// No connection requested, and the helper confirmed: no transport, no session, routes and DNS removed,
+    /// logout finished.
+    case off(Off)
+
+    /// No connection requested, and the helper has not confirmed all of the above yet.
+    case disconnecting(Disconnecting)
+
+    /// A connection is requested and saved. The phase says what happens now.
+    case requested(Requested)
+}
+
+struct Off: Equatable {
+    /// Why Off needs the person: the saved choice could not be written, or the settings file is unreadable.
+    var problem: Problem?
+}
+
+struct Disconnecting: Equatable {
+    /// The stop request awaiting its reply. Nil after launch, before the first status, and after the reply.
+    var stop: WorkID<HelperRequestWork>?
+
+    /// Why Off will need the person: the saved choice still says Connect, or the settings file is unreadable.
+    var choiceProblem: Problem?
+
+    /// The helper refused the last stop request, so the stop is not confirmed.
+    var refused: HelperRefusal?
+}
+
+struct Requested: Equatable {
+    var phase: Phase
+
+    /// The renewal in progress, from its start until the new tunnel answers KAIST or the request ends. It
+    /// survives pauses, sleep and recovery, so one Activity row records the whole renewal (RNW-4).
+    var renewal: RenewalRecord?
+
+    /// Whether this request's password is in memory (SGN-8). Independent of the phase.
+    var credential = Credential.notRead
+
+    /// Delays after automatic failures: 2, 5, 10, 20, then 30 s. Reset by a network change and by Connected (REC-3).
+    var backoff = RecoveryPolicy()
+
+    init(phase: Phase) { self.phase = phase }
+}
+
+enum Credential: Equatable {
+    case notRead
+
+    /// The password is in the runner's memory, until Disconnect, an account change or an account rejection.
+    case held
+
+    /// A silent read failed. Only Save or Allow Keychain Access may show a Keychain dialog (SGN-8).
+    case unavailable(KeychainProblem)
+}
+
+struct RenewalRecord: Equatable {
+    /// The Activity row of this renewal.
+    let row: UUID
+    let startedAt: Date
+    var evidence: RenewalEvidence
+
+    /// Set the first time the renewal needs the person. It then counts as renewed after action (RNW-4).
+    var neededAction = false
+
+    var trigger: RenewalTrigger { evidence.trigger }
+}
+
+/// The phases of a requested connection.
+enum Phase: Equatable {
+    /// Waiting for one helper status before deciding: after launch, Connect, wake, or a helper that answers again.
+    case observing(Observing)
+
+    /// Checking network, internet and KVPN server before a sign-in or a resume (REC-5).
+    case checkingPath(PathCheck)
+
+    /// Reading the password from Keychain without a dialog, before the step that needs it.
+    case readingPassword(PasswordRead)
+
+    /// Rebuilding the transport with the held session (REC-1, REC-4).
+    case recovering(Recovery)
+
+    /// Stopping the transport, removing routes and DNS and logging out before a new sign-in: a requested
+    /// renewal (RNW-3) or an account change.
+    case closingSession(Closing)
+
+    /// The sign-in worker runs.
+    case signingIn(SignIn)
+
+    /// The helper starts OpenConnect with the new session.
+    case startingTunnel(TunnelStart)
+
+    /// The tunnel is configured. KAIST has not answered through it yet.
+    case verifying(Verifying)
+
+    /// The tunnel is configured and KAIST answered through it.
+    case connected(Connected)
+
+    /// An automatic retry is pending.
+    case waiting(Waiting)
+
+    /// Automatic sign-in is paused until Retry Now, to avoid sending more texts (SGN-5).
+    case paused(Pause)
+
+    /// A sign-in or renewal needs the password, and Keychain refused a silent read (INS-4).
+    case needsKeychainPermission(KeychainWait)
+
+    /// Only the person can fix the cause, or the fix is observed from outside, such as a reinstall.
+    case blocked(Blocked)
+
+    /// The Mac sleeps. Nothing runs.
+    case asleep(Asleep)
+}
+
+struct Observing: Equatable {
+    /// The status request of this observation. Nil at launch, when the first status poll decides.
+    var request: WorkID<HelperRequestWork>?
+    let reason: ObservingReason
+}
+
+enum ObservingReason: Equatable {
+    case launch, connect, wake, helperAnswered
+}
+
+struct PathCheck: Equatable {
+    let id: WorkID<PathCheckWork>
+
+    /// The problem being rechecked. The display keeps it during the recheck instead of flashing Connecting.
+    let rechecking: Problem?
+}
+
+struct PasswordRead: Equatable {
+    let then: AfterPassword
+
+    /// The working tunnel a requested renewal keeps if the read fails (RNW-3: credentials are checked first).
+    let keeping: Connected?
+}
+
+/// What follows once the password is in memory.
+enum AfterPassword: Equatable {
+    case signIn
+
+    /// A requested renewal stops the working session next.
+    case closeForRenewal
+}
+
+struct Recovery: Equatable {
+    let cause: RecoveryCause
+
+    /// The resume request awaiting its reply. Nil when the helper is already rebuilding by itself.
+    var request: WorkID<HelperRequestWork>?
+
+    let since: Date
+
+    /// When to check the path and resume again, after the transport ended without a tunnel. Today's backoff.
+    var retryAt: Date?
+}
+
+enum RecoveryCause: Equatable {
+    case networkChanged
+    case kaistSilent
+    /// OpenConnect reconnects by itself after an interruption.
+    case transportInterrupted
+    /// OpenConnect runs, and the network hook has not configured the tunnel yet.
+    case transportStarting
+    /// The helper holds a session, and no transport runs.
+    case heldSession
+}
+
+struct Closing: Equatable {
+    let reason: ClosingReason
+    var stop: WorkID<HelperRequestWork>?
+}
+
+enum ClosingReason: Equatable {
+    case requestedRenewal, accountChanged
+}
+
+/// One sign-in, from worker start to an accepted session.
+struct SignIn: Equatable {
+    /// The whole attempt's length: long enough to notice the notification and type a code, and bounded so a
+    /// stuck sign-in cannot hold a renewal (decision D3). The worker accepts a code until the same end.
+    static let attemptLength: TimeInterval = 300
+
+    let id: WorkID<SignInWork>
+    let startedAt: Date
+
+    /// The whole attempt's end, which the worker also enforces.
+    let deadline: Date
+
+    var step: SignInStep
+
+    /// Whether the worker has announced its SMS request. From then on every failure pauses (SGN-5), and no
+    /// control may start another sign-in (SGN-4).
+    var smsRequested: Bool {
+        if case .started = step { return false }
+        return true
+    }
+}
+
+enum SignInStep: Equatable {
+    /// The worker signs in. No SMS is requested yet, so a network failure is retried automatically.
+    case started
+
+    /// The worker announced the SMS request.
+    case requestingSMS(at: Date)
+
+    /// The text was requested. The code comes from Messages or from the person.
+    case awaitingCode(CodeWait)
+
+    /// KAIST verified the code and reports another active session (SGN-7).
+    case awaitingConsent(Consent)
+
+    /// A typed code or the consent was sent. Waiting for the session.
+    case finishing(after: Finishing)
+}
+
+enum Finishing: Equatable {
+    case code, consent
+}
+
+struct CodeWait: Equatable {
+    /// When the worker stops accepting a code, as the worker reports it: the attempt's end (SGN-9, D3).
+    /// Automatic reading and manual entry share it.
+    let deadline: Date
+
+    var entry: CodeEntry
+}
+
+enum CodeEntry: Equatable {
+    /// Read from Messages without a person.
+    case automatic
+
+    /// Typed by the person. The prompt ties the dialog to this wait. The reason says why Messages cannot
+    /// supply the code.
+    case manual(prompt: WorkID<PromptWork>, unreadable: SMSReason?)
+}
+
+struct Consent: Equatable {
+    /// The earlier of the worker's consent deadline and the attempt deadline.
+    let deadline: Date
+}
+
+struct TunnelStart: Equatable {
+    /// The start request awaiting its reply. Nil after the reply, when statuses decide.
+    var request: WorkID<HelperRequestWork>?
+}
+
+struct Verifying: Equatable {
+    let tunnel: TransportID
+    let network: TunnelNetwork
+    var probe: KAISTProbe
+}
+
+struct Connected: Equatable {
+    let tunnel: TransportID
+    let network: TunnelNetwork
+    let since: Date
+    var probe: KAISTProbe
+}
+
+/// The check of KAIST's DNS through the tunnel (REC-4), with one sample of the internet path beside it.
+struct KAISTProbe: Equatable {
+    /// One minute between checks while KAIST answers.
+    static let interval: TimeInterval = 60
+
+    /// One unanswered check can be a single lost reply, so it is repeated after ten seconds.
+    static let recheck: TimeInterval = 10
+
+    var inFlight: WorkID<ProbeWork>?
+
+    /// The internet sample of the same round, for live statistics.
+    var sample: WorkID<PathCheckWork>?
+
+    /// When the next check is due. Nil while one is in flight.
+    var nextAt: Date?
+
+    /// One unanswered check changes nothing visible. The second in a row leaves the phase.
+    var missedOnce = false
+}
+
+struct Waiting: Equatable {
+    let problem: Problem
+
+    /// When to try again. Nil when an event ends the wait instead, such as the network returning.
+    let retryAt: Date?
+}
+
+struct Pause: Equatable {
+    let problem: Problem
+    let since: Date
+}
+
+struct KeychainWait: Equatable {
+    let problem: KeychainProblem
+    let then: AfterPassword
+}
+
+struct Blocked: Equatable {
+    let problem: Problem
+}
+
+struct Asleep: Equatable {
+    let since: Date
+
+    /// What must still hold after wake. A sign-in interrupted after its SMS request becomes a pause here.
+    let holding: Hold?
+}
+
+enum Hold: Equatable {
+    case paused(Pause)
+    case keychain(KeychainWait)
+}
+
+/// The root helper, as its replies describe it.
+struct HelperLink: Equatable {
+    /// Ten seconds between status polls while awake (NET-5).
+    static let pollInterval: TimeInterval = 10
+
+    /// A loaded Mac can delay one reply, so the helper counts as unanswered only after three in a row (30 s).
+    static let unansweredLimit = 3
+
+    /// The last status the helper sent. Nil until the first reply.
+    var status: HelperStatus?
+
+    /// Whether the helper speaks this app's major protocol version, from its last versioned reply.
+    var compatibility = Compatibility.unknown
+
+    /// Requests in a row without a reply in time.
+    var unanswered = 0
+
+    /// When the next status poll is due. Nil while asleep and while a poll is in flight.
+    var nextPollAt: Date?
+
+    var poll: WorkID<HelperRequestWork>?
+
+    /// What stops the helper from being used, as far as its replies show.
+    var problem: Problem? {
+        if case .incompatible(let found) = compatibility { return .helperIncompatible(found: found) }
+        if unanswered >= Self.unansweredLimit || (unanswered > 0 && status == nil) { return .helperUnanswered }
+        return nil
+    }
+}
+
+enum Compatibility: Equatable {
+    case unknown, compatible
+    /// Another major version, or a reply without one (nil).
+    case incompatible(found: ProtocolVersion?)
+}
+
+struct Environment: Equatable {
+    var network = NetworkPresence.unknown
+    var lastPath: PathReport?
+    var awake = true
+}
+
+enum NetworkPresence: Equatable {
+    case unknown, offline, online
+}
+
+/// The route comparison in flight, for the tunnel it measures.
+struct Comparison: Equatable {
+    let id: WorkID<ComparisonWork>
+    let tunnel: TransportID
+    let destination: String
+}
+
+enum ComparisonNotice: Equatable {
+    case notConnected
+    case connectionChanged
+}

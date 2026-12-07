@@ -25,6 +25,8 @@ enum Problem: Equatable {
     case keychain(KeychainProblem)
     /// The preferences file could not be read. It is preserved at `path`.
     case settingsUnreadable(path: String)
+    /// The saved Connect or Disconnect choice could not be written.
+    case choiceNotSaved(SavedChoice)
 
     // The sign-in, from the worker's codes or the controller's deadlines.
     case signIn(SignInFailure)
@@ -68,16 +70,22 @@ enum SignInFailure: Equatable {
     case couldNotStart
 }
 
-/// Why Messages cannot supply the code (`kvpn_sms.SMSError.reason`).
-enum SMSReason: String, Codable {
+/// The saved choice that could not be written.
+enum SavedChoice: Equatable {
+    case connect, disconnect
+}
+
+/// Why Messages cannot supply the code (`kvpn_sms.REASONS`). `WorkerCodeTests` compares the two sets.
+enum SMSReason: String, Codable, CaseIterable {
     case permission
     case noMessages = "no-messages"
     case noSender = "no-sender"
     case database
 }
 
-/// Where the sign-in stopped on a page it did not recognize (`kvpn_gateway.GatewayError.reason`).
-enum GatewayStep: String {
+/// Where the sign-in stopped on a page it did not recognize (`kvpn_gateway.GATEWAY_STEPS`). `WorkerCodeTests`
+/// compares the two sets, except `unrecognized`, which only this app uses.
+enum GatewayStep: String, CaseIterable {
     case noticeAmbiguous = "notice-ambiguous"
     case noticeDestination = "notice-destination"
     case noticeRedirect = "notice-redirect"
@@ -146,7 +154,7 @@ extension Problem {
         case .noNetwork, .noAddress, .asleep: return .network
         case .captivePortal, .noDNSServer, .dnsNotAnswering, .internetUnreachable: return .internet
         case .serverUnreachable, .serverUnconfirmed: return .server
-        case .noAccount, .keychain, .settingsUnreadable, .signIn, .sessionExpiredBeforeStart: return .signIn
+        case .noAccount, .keychain, .settingsUnreadable, .choiceNotSaved, .signIn, .sessionExpiredBeforeStart: return .signIn
         case .helperUnanswered, .helperIncompatible, .helperRefused, .network: return .tunnel
         case .kaistSilent: return .kaist
         }
@@ -155,7 +163,8 @@ extension Problem {
     /// The one action the status panel offers. Nil when only waiting or Retry Now helps.
     var fix: Fix? {
         switch self {
-        case .noNetwork, .asleep, .serverUnreachable, .serverUnconfirmed, .kaistSilent, .sessionExpiredBeforeStart:
+        case .noNetwork, .asleep, .serverUnreachable, .serverUnconfirmed, .kaistSilent, .sessionExpiredBeforeStart,
+             .choiceNotSaved:
             return nil
         case .noAddress, .noDNSServer, .dnsNotAnswering, .internetUnreachable: return .networkSettings
         case .captivePortal: return .signInPage
@@ -186,8 +195,8 @@ extension Problem {
         case .captivePortal, .noDNSServer, .dnsNotAnswering: return true
         case .network(let failure): return !failure.retryable
         case .signIn(.serviceUnreachable(_, let afterSMS)): return afterSMS
-        case .noAccount, .keychain, .settingsUnreadable, .signIn, .helperUnanswered, .helperIncompatible, .helperRefused,
-             .sessionExpiredBeforeStart:
+        case .noAccount, .keychain, .settingsUnreadable, .choiceNotSaved, .signIn, .helperUnanswered, .helperIncompatible,
+             .helperRefused, .sessionExpiredBeforeStart:
             return true
         }
     }
@@ -203,8 +212,8 @@ extension Problem {
         case .network(let failure): return failure.retryable ? 60 : 0
         // KAIST's server is down for maintenance for minutes at a time.
         case .serverUnreachable, .serverUnconfirmed: return 180
-        case .captivePortal, .noAccount, .keychain, .settingsUnreadable, .signIn, .helperUnanswered, .helperIncompatible,
-             .helperRefused, .sessionExpiredBeforeStart:
+        case .captivePortal, .noAccount, .keychain, .settingsUnreadable, .choiceNotSaved, .signIn, .helperUnanswered,
+             .helperIncompatible, .helperRefused, .sessionExpiredBeforeStart:
             return 0
         }
     }
@@ -239,15 +248,19 @@ extension Problem {
             switch problem {
             case .interactionPolicy: return "Keychain access could not be prepared. Open Account Settings and try again."
             case .missing: return "No KAIST password is saved. Save it in Account Settings."
-            case .denied(let status):
-                return "The saved KAIST password is unavailable (Keychain error \(status)). Open Account Settings and choose "
-                    + "Allow Keychain Access. In the macOS dialog, choose Always Allow for future app launches. You do not "
-                    + "need to re-enter the KAIST password."
+            // Each reinstall of the locally signed app loses its silent Keychain access (INS-4). The status number
+            // stays in the renewal evidence, never in the sentence.
+            case .denied:
+                return "Auto KVPN was reinstalled, so macOS needs your permission again to read the KAIST password. Open "
+                    + "Account Settings and choose Allow Keychain Access, then Always Allow. You do not need to re-enter the "
+                    + "KAIST password."
             case .unreadable: return "The saved KAIST password could not be read. Save it again in Account Settings."
             }
         case .settingsUnreadable(let path):
             return "Saved settings could not be read. They have not been overwritten. Restore \(path) from a backup, or "
                 + "move it aside and reopen Auto KVPN to set up again. If you installed an older version, reinstall the newer version first."
+        case .choiceNotSaved(.connect): return "Could not save the connection request. Free disk space and choose Connect again."
+        case .choiceNotSaved(.disconnect): return "Disconnect could not be saved. Free disk space and choose Disconnect again."
         case .signIn(let failure): return failure.sentence
         case .helperUnanswered:
             return "The Auto KVPN system helper did not answer. If it keeps not answering, repair the installation."
@@ -277,7 +290,7 @@ extension Problem {
         case .captivePortal: return .portal
         case .noDNSServer, .dnsNotAnswering, .internetUnreachable: return .internet
         case .serverUnreachable, .serverUnconfirmed: return .server
-        case .noAccount, .keychain, .settingsUnreadable: return .account
+        case .noAccount, .keychain, .settingsUnreadable, .choiceNotSaved: return .account
         case .helperUnanswered, .helperIncompatible, .helperRefused: return .installation
         case .network(let failure): return failure == .runtimeUnavailable ? .installation : .tunnel
         case .kaistSilent: return .kaist
@@ -297,7 +310,7 @@ extension Problem {
         case .noNetwork, .noAddress, .captivePortal, .noDNSServer, .dnsNotAnswering, .internetUnreachable,
              .serverUnreachable, .serverUnconfirmed, .asleep:
             return .path(activityCause)
-        case .noAccount, .settingsUnreadable: return .credentialsUnavailable(keychainStatus: nil)
+        case .noAccount, .settingsUnreadable, .choiceNotSaved: return .credentialsUnavailable(keychainStatus: nil)
         case .keychain(let problem): return .credentialsUnavailable(keychainStatus: problem.status)
         case .helperUnanswered: return .helperUnavailable
         case .helperIncompatible: return .helperIncompatible
@@ -464,31 +477,43 @@ extension NetworkFailure {
 
 // MARK: The worker's codes
 
-extension Problem {
+/// The kinds of the sign-in worker's `error` event (`auth_worker.ERROR_KINDS`). `WorkerCodeTests` compares the
+/// two sets.
+enum WorkerErrorKind: String, CaseIterable {
+    case replacementExpired = "replacement-expired"
+    case session, code, account, verification, security
+    case `protocol`
+    case network, unexpected
+}
+
+extension SignInFailure {
     /// The sign-in worker's `error` event, which carries a kind, a reason and typed numbers, never a sentence.
-    /// `afterSMS` says whether this attempt already requested a text. Nil for `replacement-expired`, which the
-    /// controller handles as an expired confirmation.
-    init?(workerError value: [String: Any], afterSMS: Bool) {
+    /// A network failure reads as before the SMS request. The machine knows the step, so it marks one after it.
+    init(workerError value: [String: Any]) {
         let reason = value["reason"] as? String
         let status = (value["http_status"] as? Int).flatMap { (100...599).contains($0) ? $0 : nil }
-        let failure: SignInFailure
-        switch value["kind"] as? String {
-        case "replacement-expired": return nil
-        case "network": failure = .serviceUnreachable(httpStatus: status, afterSMS: afterSMS)
-        case "account": failure = .accountRejected
-        case "code": failure = .codeTimedOut(unreadable: reason.flatMap(SMSReason.init))
-        case "verification": failure = .codeNotEntered
-        case "session": failure = .otherSessionNotReplaced
-        case "security": failure = reason == "certificate" ? .certificateRejected : .unsafeRedirect
-        case "protocol":
-            if reason == "http", let status { failure = .serviceRejected(httpStatus: status) }
-            else { failure = .pageChanged(reason.flatMap(GatewayStep.init) ?? .unrecognized) }
-        default:
+        switch (value["kind"] as? String).flatMap(WorkerErrorKind.init(rawValue:)) {
+        case .replacementExpired?: self = .consentExpired
+        case .network?: self = .serviceUnreachable(httpStatus: status, afterSMS: false)
+        case .account?: self = .accountRejected
+        case .code?: self = .codeTimedOut(unreadable: reason.flatMap(SMSReason.init))
+        case .verification?: self = .codeNotEntered
+        case .session?: self = .otherSessionNotReplaced
+        case .security?: self = reason == "certificate" ? .certificateRejected : .unsafeRedirect
+        case .protocol?:
+            if reason == "http", let status { self = .serviceRejected(httpStatus: status) }
+            else { self = .pageChanged(reason.flatMap(GatewayStep.init) ?? .unrecognized) }
+        case .unexpected?, nil:
             // Only an identifier is kept, so no page content can reach the status or a notification.
             let type = value["error_type"] as? String ?? ""
             let identifier = type.range(of: "^[A-Za-z_][A-Za-z0-9_]{0,63}$", options: .regularExpression) != nil
-            failure = .unexpected(errorType: identifier ? type : "error")
+            self = .unexpected(errorType: identifier ? type : "error")
         }
-        self = .signIn(failure)
+    }
+
+    /// The same failure, marked as after the SMS request when it was. Only a network failure says so.
+    func afterSMS(_ requested: Bool) -> SignInFailure {
+        guard case .serviceUnreachable(let status, _) = self else { return self }
+        return .serviceUnreachable(httpStatus: status, afterSMS: requested)
     }
 }

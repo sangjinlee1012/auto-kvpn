@@ -928,7 +928,9 @@ final class Controller {
         case "error":
             let kind = value["kind"] as? String
             if kind == "account" { connectionPassword = nil }
-            guard let problem = Problem(workerError: value, afterSMS: smsRequested) else { expireReplacement(); return }
+            let failure = SignInFailure(workerError: value).afterSMS(smsRequested)
+            guard failure != .consentExpired else { expireReplacement(); return }
+            let problem = Problem.signIn(failure)
             record(problem)
             deadline?.invalidate()
             confirmationExpiresAt = nil

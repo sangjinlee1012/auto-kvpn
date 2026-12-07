@@ -278,7 +278,9 @@ struct ControllerTests {
         #expect(fixture.passwordReads == 1)
         #expect(fixture.controller.connection == .actionRequired)
         #expect(fixture.controller.problem?.fix == .account)
-        #expect(fixture.controller.message.contains("-25293"))
+        // INS-4: the sentence names the reinstall and no error number.
+        #expect(!fixture.controller.message.contains("-25293"))
+        #expect(fixture.controller.message.contains("reinstalled"))
         #expect(fixture.controller.renewalContext == nil)
         fixture.controller.measure()
         #expect(fixture.controller.statistics.kaist.last?.milliseconds == 12)

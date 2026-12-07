@@ -14,7 +14,7 @@ struct ActivityTests {
                                   (["kind": "code", "reason": "no-messages"], RenewalIssue.signInCode(.noMessages))] {
             let database = try ActivityDatabase(path: ":memory:", now: now)
             var evidence = RenewalEvidence(trigger: .scheduled, build: "fixture")
-            let problem = try #require(Problem(workerError: event, afterSMS: true))
+            let problem = Problem.signIn(SignInFailure(workerError: event).afterSMS(true))
             _ = evidence.note(problem.renewalIssue, at: now)
             let entry = ActivityEntry(id: UUID(), startedAt: now, cause: nil, outcome: .renewalNeedsAction,
                                       recoverySeconds: nil, renewalEvidence: evidence)
