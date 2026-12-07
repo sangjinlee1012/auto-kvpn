@@ -10,6 +10,7 @@ is any.
 """
 import ast
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -138,13 +139,28 @@ def link_failures(page):
     return failures
 
 
+def root_folders(root):
+    """The repository's top-level folders that hold tracked files, so ignored output such as build/ is skipped.
+    Hidden folders hold tool configuration, and GitHub would show .github/README.md instead of the root README."""
+    listed = subprocess.run(["git", "-C", str(root), "ls-files"], capture_output=True, text=True, check=True).stdout
+    return sorted({root / line.split("/", 1)[0] for line in listed.splitlines()
+                   if "/" in line and not line.startswith(".")})
+
+
 def check(root):
     failures = []
     docs = root / "docs"
     requirements = docs / "requirements"
     tests = root / "tests"
     index = requirements / "index.md"
-    pages_read = sorted(docs.rglob("*.md")) + [root / "README.md"]
+    folders = root_folders(root)
+
+    # A folder's README says what it holds and where to start, so that a reader browsing the repository is led.
+    for folder in folders:
+        if not (folder / "README.md").is_file():
+            failures.append(f"{folder}: a root folder without README.md")
+    folder_readmes = [folder / "README.md" for folder in folders if (folder / "README.md").is_file()]
+    pages_read = sorted(set(docs.rglob("*.md")) | set(folder_readmes)) + [root / "README.md"]
 
     # Which test file names which requirement.
     named = {}
@@ -222,9 +238,10 @@ def check(root):
             failures.append(f"{page}: {words} words, more than the limit of {MAXIMUM_WORDS}")
 
     # A page that nothing links is not read: guides are listed in the README, system pages in the index.
+    # docs/README.md is the folder's own guide, found by opening the folder, so the README need not list it.
     readme = (root / "README.md").read_text()
     listed = {(root / target.partition("#")[0]).resolve() for target in LINK.findall(readme)}
-    for page in sorted(docs.glob("*.md")) + [index]:
+    for page in sorted(path for path in docs.glob("*.md") if path.name != "README.md") + [index]:
         if page.resolve() not in listed:
             failures.append(f"{page}: not listed in the docs table of README.md")
     return failures
