@@ -21,7 +21,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     private var settingsWindow: NSWindow?
     private var setup: SetupModel!
     private var statusPopover: StatusPopover!
-    private var codeEntry: (prompt: UUID, alert: NSAlert)?
+    private var codeEntry: (prompt: WorkID<PromptWork>, alert: NSAlert)?
     private let displayPreferences = DisplayPreferences()
     private let activityStore = ActivityStore()
     private var activityUpdates: AnyCancellable?
@@ -188,7 +188,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         case .retry: controller.retryNow()
         case .connect: controller.connect()
         case .disconnect: controller.disconnect()
-        case .renewSession(let context): controller.renewSession(context)
+        case .renewSession(let times): controller.renewSession(times)
         case .settings: openSettings()
         case .activity: showSettings(tab: "activity")
         case .recentProblems: activityStore.loadRecentProblems()

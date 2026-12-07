@@ -452,6 +452,9 @@ enum NetworkPresence: Equatable {
 struct Comparison: Equatable {
     let id: WorkID<ComparisonWork>
     let tunnel: TransportID
+
+    /// When that tunnel was verified. A rebuilt tunnel is verified again, even with the same transport.
+    let connectedSince: Date
     let destination: String
 }
 

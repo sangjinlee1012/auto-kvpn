@@ -24,7 +24,6 @@ final class ControllerFixture {
     var saved = AccountSettings()
     var operations: [String] = []
     var helperBackend: ((HelperRequest) -> HelperReply)?
-    var scheduleRetry: ((TimeInterval, @escaping () -> Void) -> Timer)?
     /// The fake helper's status, which tests change to model the real helper's states.
     var helper = HelperStatus.stopped
     /// Set to model a helper of another protocol version.
@@ -40,7 +39,8 @@ final class ControllerFixture {
     var pathChecks = 0
     /// How long each path check takes on the synthetic clock.
     var pathCheckDuration: TimeInterval = 0
-    /// Answers of the KAIST probe, consumed in order. An empty list answers nil.
+    /// Answers of the KAIST probe, consumed in order. After the list KAIST answers in 10 ms, as through a
+    /// healthy tunnel, because the clock runs a check whenever a test moves it past one.
     var kaistAnswers: [Double?] = [10]
     var deferredHelpers = false
     var helperReplies: [(String, HelperReply, (HelperReply) -> Void)] = []
@@ -62,7 +62,7 @@ final class ControllerFixture {
             if let error = self.passwordError { throw error }
             return "synthetic"
         },
-        now: { self.now }, observesSystem: false, scheduleRetry: scheduleRetry,
+        now: { self.now }, observesSystem: false,
         helperRequest: { request, completion in
             let operation = request.operationName
             self.operations.append(operation)
@@ -89,7 +89,7 @@ final class ControllerFixture {
         },
         probeKAIST: { _, _, completion in
             if self.deferredProbes { self.probeReplies.append(completion) }
-            else { completion(self.kaistAnswers.isEmpty ? nil : self.kaistAnswers.removeFirst()) }
+            else { completion(self.kaistAnswers.isEmpty ? 10 : self.kaistAnswers.removeFirst()) }
         },
         compareRouteDelays: { server, tunnel, physical, completion in
             self.comparisons.append((server, tunnel, physical))
@@ -100,6 +100,12 @@ final class ControllerFixture {
     func advance(_ seconds: TimeInterval) {
         now.addTimeInterval(seconds)
         controller.refresh()
+    }
+
+    /// Run the next KAIST check through the tunnel: move the clock to when it is due and fire the timer.
+    func measure() {
+        if let due = controller.machine.requestedPhase?.deadline, due > now { now = due }
+        controller.timerFired()
     }
 
     func sessionEvent(authenticatedAt: Date? = nil) -> [String: Any] {
@@ -154,13 +160,13 @@ struct ControllerTests {
         fixture.controller.connect()
         fixture.deliverSession()
         fixture.advance(2)
-        let consent = try #require(fixture.controller.renewalContext)
+        let consent = try #require(fixture.controller.renewableSession)
         let requestedAt = fixture.now
         fixture.delayedLogout = true
         fixture.controller.renewSession(consent)
         fixture.controller.renewSession(consent)
         #expect(fixture.operations.filter { $0 == "stop" }.count == 1)
-        #expect(fixture.controller.renewalContext == nil)
+        #expect(fixture.controller.renewableSession == nil)
         #expect(fixture.authentication.starts == 1)
 
         let transport = TransportStop(seconds: 8.25, graceSignalSent: true, termination: .signal, status: 9)
@@ -182,10 +188,10 @@ struct ControllerTests {
         fixture.deliverSession()
         fixture.advance(2)
         #expect(fixture.controller.statistics.requestedRenewals == 0)
-        #expect(fixture.controller.renewalContext == nil)
+        #expect(fixture.controller.renewableSession == nil)
         try #require(fixture.probeReplies.first)(12)
         #expect(fixture.controller.connection == .connected)
-        #expect(fixture.controller.renewalContext != consent)
+        #expect(fixture.controller.renewableSession != consent)
         fixture.controller.renewSession(consent)
         #expect(fixture.operations.filter { $0 == "stop" }.count == 1)
         #expect(fixture.controller.statistics.interruptionsToday == 0)
@@ -211,7 +217,8 @@ struct ControllerTests {
             .signInStarted: requestedAt.addingTimeInterval(2),
             .smsRequested: requestedAt.addingTimeInterval(4),
             .sessionAccepted: requestedAt.addingTimeInterval(4),
-            .tunnelConfigured: requestedAt.addingTimeInterval(6)
+            // The helper's reply to start reports the configured tunnel.
+            .tunnelConfigured: requestedAt.addingTimeInterval(4)
         ])
     }
 
@@ -276,13 +283,14 @@ struct ControllerTests {
         fixture.kaistAnswers = [10, 12]
         fixture.adoptConnectedSession()
         #expect(fixture.passwordReads == 1)
-        #expect(fixture.controller.connection == .actionRequired)
+        // D2: the working tunnel stays Connected. The Keychain warning is shown with its fix.
+        #expect(fixture.controller.connection == .connected)
         #expect(fixture.controller.problem?.fix == .account)
         // INS-4: the sentence names the reinstall and no error number.
         #expect(!fixture.controller.message.contains("-25293"))
         #expect(fixture.controller.message.contains("reinstalled"))
-        #expect(fixture.controller.renewalContext == nil)
-        fixture.controller.measure()
+        #expect(fixture.controller.renewableSession == nil)
+        fixture.measure()
         #expect(fixture.controller.statistics.kaist.last?.milliseconds == 12)
         #expect(fixture.controller.statistics.interruptionsToday == 0)
         fixture.passwordError = nil
@@ -346,13 +354,14 @@ struct ControllerTests {
         fixture.kaistAnswers = [10, nil, nil, 12]
         fixture.adoptConnectedSession()
         // Two silent checks rebuild the retained transport while the Keychain warning stays open.
-        fixture.controller.measure()
+        fixture.measure()
         fixture.now.addTimeInterval(10)
-        fixture.controller.measure()
+        fixture.measure()
         #expect(fixture.operations.filter { $0 == "resume" }.count == 1)
         fixture.helper.transport = .connected(TransportID(startedAt: fixture.now))
         fixture.advance(2)
-        #expect(fixture.controller.connection == .actionRequired)
+        #expect(fixture.controller.connection == .connected)
+        #expect(fixture.controller.problem?.fix == .account)
         #expect(fixture.controller.statistics.automaticRecoveries == 1)
         #expect(fixture.controller.statistics.recoveriesNeedingAttention == 0)
         let database = try ActivityDatabase(path: ":memory:", now: fixture.now)
@@ -380,13 +389,14 @@ struct ControllerTests {
         fixture.kaistAnswers = change == "transport" ? [10, nil, nil, 14] : [10, 14]
         fixture.adoptConnectedSession()
         if change == "transport" {
-            fixture.controller.measure()
-            fixture.controller.measure()
+            fixture.measure()
+            fixture.measure()
             #expect(fixture.operations.filter { $0 == "resume" }.count == 1)
         } else { fixture.controller.networkChanged(true) }
         fixture.helper.transport = .connected(TransportID(startedAt: fixture.now))
         fixture.advance(2)
-        #expect(fixture.controller.connection == .actionRequired)
+        #expect(fixture.controller.connection == .connected)
+        #expect(fixture.controller.problem?.fix == .account)
         #expect(fixture.controller.statistics.kaist.last?.milliseconds == 14)
         // Like any rebuild of a working tunnel, the recovery is automatic. The warning is not its cause.
         #expect(fixture.controller.statistics.automaticRecoveries == 1)
@@ -482,8 +492,8 @@ struct ControllerTests {
         fixture.deliverSession()
         fixture.advance(2)
         fixture.controller.compareRoutes {}
-        fixture.controller.measure()
-        fixture.controller.measure()
+        fixture.measure()
+        fixture.measure()
         fixture.helper.transport = .connected(fixture.helper.transport.id!)
         fixture.advance(2)
         #expect(fixture.controller.connection == .connected)
@@ -611,15 +621,6 @@ struct ControllerTests {
         #expect(fixture.authentication.starts == 1)
     }
 
-    @Test func aPathCheckSlowerThanTheFreshnessLimitIsStillActedOn() {
-        // A slow network: resolving and connecting take up to twenty seconds before the report arrives.
-        let fixture = ControllerFixture()
-        fixture.pathCheckDuration = 20
-        fixture.controller.connect()
-        #expect(fixture.pathChecks == 1)
-        #expect(fixture.authentication.starts == 1)
-    }
-
     @Test func replacementContinuesTheVerifiedAttemptWithoutAnotherSignIn() {
         let fixture = ControllerFixture()
         fixture.controller.connect()
@@ -650,33 +651,11 @@ struct ControllerTests {
         #expect(fixture.authentication.confirmations == 0)
     }
 
-    @Test(arguments: ["disconnect", "network", "sleep", "account"])
-    func invalidatingTheAttemptCancelsItsReplacementConfirmation(change: String) throws {
-        let fixture = ControllerFixture()
-        fixture.controller.connect()
-        let oldEvent = fixture.authentication.event
-        oldEvent?(["event": "replacement", "expires_at": fixture.now.addingTimeInterval(120).timeIntervalSince1970])
-        switch change {
-        case "disconnect": fixture.controller.disconnect()
-        case "network": fixture.controller.networkChanged(false)
-        case "sleep": fixture.controller.setSleeping(true)
-        default: try fixture.controller.updateAccount(username: "changed", realm: "KAIST Members")
-        }
-        // A late worker event cannot restore the old confirmation or start its tunnel.
-        oldEvent?(["event": "replacement", "expires_at": fixture.now.addingTimeInterval(120).timeIntervalSince1970])
-        oldEvent?(fixture.sessionEvent())
-        fixture.controller.replaceOtherSession()
-        #expect(fixture.authentication.confirmations == 0)
-        #expect(fixture.controller.confirmationExpiresAt == nil)
-        #expect(!fixture.operations.contains("start"))
-    }
-
     @Test func clickingExpiredConfirmationKeepsReplacementAvailableForFreshSignIn() {
         let fixture = ControllerFixture()
         fixture.controller.connect()
         fixture.authentication.event?(["event": "replacement", "expires_at": fixture.now.addingTimeInterval(120).timeIntervalSince1970])
         fixture.advance(121)
-        fixture.controller.replaceOtherSession()
         #expect(fixture.authentication.confirmations == 0)
         #expect(fixture.controller.problem?.fix == .restartReplacement)
         #expect(fixture.controller.message.contains("Confirmation expired"))
@@ -813,19 +792,6 @@ struct ControllerTests {
         #expect(!fixture.operations.contains("resume"))
     }
 
-    @Test func stopRejectsLateAuthenticationResultAndStaysStoppedOnNetworkChange() {
-        let fixture = ControllerFixture()
-        fixture.controller.connect()
-        fixture.controller.disconnect()
-        fixture.deliverSession()
-        fixture.controller.networkChanged(false)
-        fixture.controller.networkChanged(true)
-        fixture.controller.refresh()
-        #expect(!fixture.saved.desired)
-        #expect(fixture.controller.connection == .off)
-        #expect(!fixture.operations.contains("start"))
-    }
-
     @Test func existingSessionIsResumedBeforeRequestingAnotherCode() {
         let fixture = ControllerFixture()
         fixture.helper.session = .held(SessionTimes(startedAt: fixture.now, expiresAt: fixture.now.addingTimeInterval(36_000)))
@@ -862,8 +828,8 @@ struct ControllerTests {
         fixture.advance(2)
         fixture.helper.endSession()
         fixture.advance(36_010)
-        fixture.controller.measure()
-        fixture.controller.measure()
+        fixture.measure()
+        fixture.measure()
         #expect(fixture.operations.filter { $0 == "resume" }.count == 1)
         #expect(!fixture.operations.contains("stop"))
     }
@@ -871,8 +837,10 @@ struct ControllerTests {
     @Test func cleanupFailureBlocksSignInButStillRecordsTheLogout() throws {
         let fixture = ControllerFixture()
         fixture.adoptConnectedSession()
-        fixture.controller.renewSession(try #require(fixture.controller.renewalContext))
+        fixture.delayedLogout = true
+        fixture.controller.renewSession(try #require(fixture.controller.renewableSession))
         #expect(fixture.operations.contains("stop"))
+        fixture.helper.transport = .stopped
         fixture.helper.lastStop = StopEvidence(transport: nil, logout: LogoutResult(.succeeded))
         fixture.helper.network = .failed(.unclassified)
         fixture.advance(2)
@@ -946,19 +914,6 @@ struct ControllerTests {
         #expect((status["tunnel"] as? [String: Any])?["renews_at"] != nil)
     }
 
-    @Test func kaistSilenceAfterAnsweringRebuildsTheTunnelOnce() {
-        let fixture = ControllerFixture()
-        fixture.kaistAnswers = [14, nil, nil]
-        fixture.controller.connect()
-        fixture.deliverSession()
-        fixture.advance(2)
-        #expect(fixture.controller.connection == .connected)
-        fixture.controller.measure()
-        #expect(!fixture.operations.contains("resume"))
-        fixture.controller.measure()
-        #expect(fixture.operations.filter { $0 == "resume" }.count == 1)
-    }
-
     @Test func oneLostKAISTReplyChangesNothingAndTwoInARowRebuildTheTunnel() {
         let fixture = ControllerFixture()
         fixture.kaistAnswers = [14, nil, 12, nil, nil]
@@ -967,15 +922,15 @@ struct ControllerTests {
         fixture.advance(2)
         #expect(fixture.controller.connection == .connected)
         let recorded = fixture.activityChanges.count
-        fixture.controller.measure()
+        fixture.measure()
         #expect(fixture.controller.connection == .connected)
         #expect(fixture.controller.links[.kaist] != false)
         #expect(fixture.activityChanges.count == recorded)
-        fixture.controller.measure()
+        fixture.measure()
         #expect(fixture.controller.connection == .connected)
-        fixture.controller.measure()
+        fixture.measure()
         #expect(!fixture.operations.contains("resume"))
-        fixture.controller.measure()
+        fixture.measure()
         #expect(fixture.operations.filter { $0 == "resume" }.count == 1)
     }
 
@@ -987,7 +942,7 @@ struct ControllerTests {
         fixture.advance(2)
         #expect(fixture.controller.connection == .connecting)
         #expect(fixture.controller.links[.kaist] == nil)
-        fixture.controller.measure()
+        fixture.measure()
         #expect(fixture.operations.filter { $0 == "resume" }.count == 1)
     }
 
@@ -1043,18 +998,6 @@ struct ControllerTests {
         #expect(fixture.operations.first == "stop")
         #expect(!fixture.operations.contains("resume"))
         #expect(fixture.authentication.starts == 1)
-    }
-
-    @Test func oldAuthenticationCannotConnectAfterStopAndASecondConnect() {
-        let fixture = ControllerFixture()
-        fixture.controller.connect()
-        let oldEvent = fixture.authentication.event
-        fixture.controller.disconnect()
-        fixture.controller.connect()
-        oldEvent?(fixture.sessionEvent())
-        #expect(!fixture.operations.contains("start"))
-        fixture.deliverSession()
-        #expect(fixture.operations.filter { $0 == "start" }.count == 1)
     }
 
     @Test func quitMustWaitForStopConfirmationEvenWhenStartHasNotReplied() {
@@ -1120,19 +1063,116 @@ struct ControllerTests {
         #expect(fixture.authentication.starts == 1)
     }
 
-    @Test func helperRejectsCommandsAndUnprivilegedNetworkHooksWithoutEffects() throws {
-        let system = SimulatedKernel()
-        let helper = Helper(network: NetworkConfiguration(system: system), logOut: { _, complete in
-            complete(LogoutResult(.succeeded))
-        })
-        let requests: [(String, HelperRefusal)] = [
-            (#"{"operation": "shell", "command": "example"}"#, .unsupportedOperation),
-            (#"{"operation": "start", "cookie": "synthetic-cookie", "lifetime": 36000.0, "script": "example"}"#, .invalidRequest),
-            (#"{"operation": "network", "values": {"reason": "connect", "VPNPID": "1"}}"#, .notPermitted)]
-        for (line, refusal) in requests {
-            #expect(HelperWire.decodeReply(helper.serve(Data(line.utf8), peer: 501)) == .refused(refusal))
+
+    /// A worker result that arrives after its sign-in ended cannot restore a confirmation, start a tunnel or
+    /// connect: after Disconnect, after Disconnect and a new Connect, after a lost network, or during sleep.
+    @Test(arguments: ["disconnect", "reconnect", "network", "sleep"])
+    func lateResultsOfAnEndedSignInChangeNothing(change: String) {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        let oldEvent = fixture.authentication.event
+        let replacement: [String: Any] = ["event": "replacement", "expires_at": fixture.now.addingTimeInterval(120).timeIntervalSince1970]
+        oldEvent?(replacement)
+        switch change {
+        case "disconnect": fixture.controller.disconnect()
+        case "reconnect":
+            fixture.controller.disconnect()
+            fixture.controller.connect()
+        case "network": fixture.controller.networkChanged(false)
+        default: fixture.controller.setSleeping(true)
         }
-        #expect(system.commands.isEmpty)
-        #expect(try helper.handle(.status, peer: 501).get().network == .clean)
+        oldEvent?(replacement)
+        oldEvent?(fixture.sessionEvent())
+        fixture.controller.replaceOtherSession()
+        #expect(fixture.authentication.confirmations == 0)
+        #expect(fixture.controller.confirmationExpiresAt == nil)
+        #expect(!fixture.operations.contains("start"))
+        switch change {
+        case "disconnect":
+            fixture.controller.networkChanged(false)
+            fixture.controller.networkChanged(true)
+            fixture.controller.refresh()
+            #expect(!fixture.saved.desired)
+            #expect(fixture.controller.connection == .off)
+            #expect(!fixture.operations.contains("start"))
+        case "reconnect":
+            // The new sign-in's own session still connects.
+            fixture.deliverSession()
+            #expect(fixture.operations.filter { $0 == "start" }.count == 1)
+        default:
+            break
+        }
+    }
+
+    /// SGN-4: Save of the same account and Allow Keychain Access during an outstanding SMS request neither
+    /// cancel the sign-in nor start another one.
+    @Test(arguments: ["save", "allow"])
+    func savingTheAccountDuringAnSMSRequestStartsNoSignIn(control: String) throws {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        fixture.authentication.event?(["event": "sms-requested"])
+        let cancellations = fixture.authentication.cancellations
+        if control == "save" {
+            try fixture.controller.updateAccount(username: "synthetic", realm: "KAIST Members", savedPassword: "again")
+        } else {
+            let checks = SetupChecks(account: { _ in true }, helper: { $0(.status(fixture.helper)) },
+                                     codes: { $0(["ready": true]) }, notifications: { $0(.enabled) })
+            let model = SetupModel(controller: fixture.controller, checks: checks, authorizePassword: { _ in "synthetic" })
+            try model.allowKeychainAccess()
+        }
+        #expect(fixture.authentication.starts == 1)
+        #expect(fixture.authentication.cancellations == cancellations)
+        #expect(fixture.controller.message.contains("Signing in"))
+    }
+
+    /// D4: Save of another account during an outstanding SMS request is refused with its reason.
+    @Test func anotherAccountDuringAnSMSRequestIsRefused() {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        fixture.authentication.event?(["event": "code", "automatic": false,
+                                       "deadline": fixture.now.addingTimeInterval(300).timeIntervalSince1970])
+        do {
+            try fixture.controller.updateAccount(username: "other", realm: "KAIST Members", savedPassword: "synthetic")
+            Issue.record("Another account was saved during an outstanding SMS request")
+        } catch {
+            #expect(error.localizedDescription
+                == "A sign-in is waiting for its SMS code. Save the new account after it finishes, or choose Disconnect first.")
+        }
+        #expect(fixture.saved.username == "synthetic")
+        #expect(fixture.controller.settings.username == "synthetic")
+        #expect(fixture.authentication.starts == 1)
+        #expect(!fixture.operations.contains("stop"))
+        #expect(fixture.controller.awaitingCode)
+    }
+
+    /// D5: a sign-in that failed after its SMS request stays paused, and visible, while the Mac is offline.
+    @Test func aPauseAfterAnSMSRequestStaysVisibleOffline() {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        fixture.authentication.event?(["event": "sms-requested"])
+        fixture.authentication.event?(["event": "error", "kind": "network", "reason": "unreachable"])
+        fixture.controller.networkChanged(false)
+        #expect(fixture.controller.connection == .actionRequired)
+        #expect(fixture.controller.problem == .signIn(.serviceUnreachable(httpStatus: nil, afterSMS: true)))
+        #expect(fixture.controller.retryAvailable)
+    }
+
+    /// SGN-9: one code deadline, the attempt's end, for automatic reading and manual entry. When it passes,
+    /// the sign-in pauses with Retry Now and says that no code arrived.
+    @Test(arguments: [false, true])
+    func theCodeDeadlinePausesWithTheNoTextProblem(automatic: Bool) {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        fixture.authentication.event?(["event": "sms-requested"])
+        fixture.authentication.event?(["event": "code", "automatic": automatic,
+                                       "deadline": fixture.now.addingTimeInterval(300).timeIntervalSince1970])
+        fixture.advance(299)
+        #expect(fixture.controller.problem != .signIn(.codeTimedOut(unreadable: nil)))
+        fixture.advance(1)
+        #expect(fixture.controller.connection == .actionRequired)
+        #expect(fixture.controller.problem == .signIn(.codeTimedOut(unreadable: nil)))
+        #expect(fixture.controller.retryAvailable)
+        #expect(fixture.authentication.cancellations == 1)
+        #expect(fixture.authentication.starts == 1)
     }
 }

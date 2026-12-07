@@ -129,5 +129,11 @@ class SMSTests(unittest.TestCase):
         self.assertEqual(caught.exception.reason, "database")
 
 
+class ReasonCodeTests(unittest.TestCase):
+    def test_every_raised_reason_is_in_the_shared_set(self):
+        # The app reads REASONS through WorkerCodeTests, so a reason missing from it has no sentence.
+        import kvpn_sms
+        self.assertEqual(support.string_literals("kvpn_sms.py", call="SMSError"), set(kvpn_sms.REASONS))
+
 if __name__ == "__main__":
     unittest.main()

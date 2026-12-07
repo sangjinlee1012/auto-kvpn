@@ -164,5 +164,12 @@ class RequestDestinationTests(unittest.TestCase):
             gateway._TrustedRedirects().redirect_request(None, None, 302, "", {}, "https://other.test/")
 
 
+class StepCodeTests(unittest.TestCase):
+    def test_every_raised_step_code_is_in_the_shared_set(self):
+        # The app reads GATEWAY_STEPS through WorkerCodeTests, so a code missing from it has no sentence.
+        raised = (support.string_literals("kvpn_gateway.py", call="GatewayError")
+                  | support.string_literals("auth_worker.py", call="GatewayError"))
+        self.assertEqual(raised, set(gateway.GATEWAY_STEPS))
+
 if __name__ == "__main__":
     unittest.main()

@@ -9,7 +9,8 @@ struct StatusSnapshot {
     var links: [PathLink: Bool] = [:]
     var address: String?
     var renewsAt: Date?
-    var renewalContext: RenewalContext?
+    /// The session Renew Session… replaces. The command carries it, so it acts only on the session shown.
+    var renewal: SessionTimes?
     var routes: RouteScope?
     var network: String?
     var traffic: (received: UInt64, sent: UInt64)?
@@ -18,14 +19,15 @@ struct StatusSnapshot {
     var setup: SetupStatus?
     var installationComplete = false
     var problem: Problem?
-    var codePrompt: UUID?
+    var codePrompt: WorkID<PromptWork>?
     var awaitingCode: Bool { codePrompt != nil }
     var confirmationExpiresAt: Date?
     var retryAt: Date?
     var retryAvailable = false
     var requested = false
     var needsDisconnect = false
-    var actionGeneration = 0
+    /// The verified sign-in Replace Other Session continues, as shown.
+    var consentSignIn: WorkID<SignInWork>?
     var comparingRoutes = false
     var comparisonMessage: String?
     var recentProblems = RecentProblems.loading
@@ -69,7 +71,7 @@ extension StatusSnapshot {
         let tunnel = controller.helperStatus?.tunnel
         address = tunnel.flatMap { $0.address.isEmpty ? nil : $0.address }
         renewsAt = controller.renewsAt
-        renewalContext = controller.renewalContext
+        renewal = controller.renewableSession
         routes = tunnel?.routes
         network = controller.path?.network?.service
         statistics = controller.statistics
@@ -83,7 +85,7 @@ extension StatusSnapshot {
         retryAvailable = controller.retryAvailable
         requested = controller.settings.desired
         needsDisconnect = controller.needsDisconnect
-        actionGeneration = controller.actionGeneration
+        consentSignIn = controller.consentSignIn
         comparingRoutes = controller.comparingRoutes
         comparisonMessage = controller.comparisonMessage
     }
@@ -197,8 +199,8 @@ struct StatusCard: View {
                  : "Session expiry reached. Auto KVPN signs in again when KAIST closes it.")
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
-            if let context = snapshot.renewalContext {
-                Button("Renew Session…") { perform(.renewSession(context)) }
+            if let times = snapshot.renewal {
+                Button("Renew Session…") { perform(.renewSession(times)) }
                     .fixedSize()
             }
         }

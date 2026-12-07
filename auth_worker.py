@@ -12,6 +12,11 @@ from kvpn_gateway import (Account, AccountRejected, ExistingSessionError, Gatewa
                           GatewaySecurityError, REALMS, VerificationRejected, sign_in)
 from kvpn_sms import SMSReader, SMSError
 
+# The kinds of the worker's error event. The app's WorkerErrorKind has the same set, which WorkerCodeTests
+# in tests/WorkerCodeTests.swift checks in both directions.
+ERROR_KINDS = ("replacement-expired", "session", "code", "account", "verification", "security", "protocol",
+               "network", "unexpected")
+
 # Causes the person can fix while a code is pending. The others need a code typed by hand.
 RECOVERABLE = {"permission", "no-messages"}
 
@@ -142,7 +147,7 @@ def main():
               "lifetime": min(session.max_session_seconds or 36000, 36000),
               "estimated": session.max_session_seconds is None})
     # Each error carries a kind and a fixed reason code, never a sentence or page content. The app owns
-    # every sentence (macos/App/Problem.swift, Problem.init(workerError:afterSMS:)).
+    # every sentence (macos/App/Problem.swift, SignInFailure(workerError:)).
     except ReplacementExpired:
         emit({"event": "error", "kind": "replacement-expired"})
     except ExistingSessionError as error:

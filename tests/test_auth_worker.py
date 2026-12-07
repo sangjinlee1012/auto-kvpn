@@ -259,5 +259,11 @@ class ExistingSessionTests(unittest.TestCase):
         login.assert_not_called()
         self.assertEqual(emit.call_args.args[0]["event"], "error")
 
+
+class ErrorKindTests(unittest.TestCase):
+    def test_every_emitted_error_kind_is_in_the_shared_set(self):
+        # The app reads ERROR_KINDS through WorkerCodeTests, so a kind missing from it has no sentence.
+        self.assertEqual(support.string_literals("auth_worker.py", key="kind"), set(auth_worker.ERROR_KINDS))
+
 if __name__ == "__main__":
     unittest.main()

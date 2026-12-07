@@ -42,7 +42,7 @@ struct NativeTests {
         fixture.helperBackend = { helper.overTheWire($0) }
         fixture.controller.refresh()
         try #require(fixture.controller.connection == .connected)
-        fixture.controller.renewSession(try #require(fixture.controller.renewalContext))
+        fixture.controller.renewSession(try #require(fixture.controller.renewableSession))
         repeat {
             Thread.sleep(forTimeInterval: 0.005)
             fixture.advance(2)
@@ -109,16 +109,15 @@ struct NativeTests {
         fixture.now = Date()
         fixture.initial.desired = true
         fixture.helperBackend = { helper.overTheWire($0) }
-        fixture.scheduleRetry = { seconds, action in
-            Controller.scheduleTimer(interval: 0.01, repeats: false) { _ in
-                fixture.now.addTimeInterval(seconds)
-                action()
-            }
-        }
         fixture.controller.refresh()
         #expect(fixture.controller.connection == .waiting)
+        // Wait out each retry the controller schedules, on the fixture's clock.
         let resumedBy = Date().addingTimeInterval(1)
-        while launches == 1, Date() < resumedBy { try await Task.sleep(nanoseconds: 5_000_000) }
+        while launches == 1, Date() < resumedBy {
+            if let due = fixture.controller.machine.nextDeadline { fixture.now = max(fixture.now, due) }
+            fixture.controller.timerFired()
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
         #expect(launches == 2)
         #expect(fixture.authentication.starts == 0)
         _ = helper.reply(.networkHook(["reason": "connect", "VPNPID": String(pid),

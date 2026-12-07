@@ -31,9 +31,14 @@ APPLE_EPOCH = 978307200
 SENDER_SEARCH_DAYS = 30
 
 
+# Why codes cannot be read. The app's SMSReason has the same set, which WorkerCodeTests in
+# tests/WorkerCodeTests.swift checks in both directions.
+REASONS = ("permission", "no-messages", "no-sender", "database")
+
+
 class SMSError(Exception):
-    """Why codes cannot be read. `reason` names the cause for the app, which says what to do and offers
-    the matching action: permission, no-messages, no-sender or database. No message text is kept."""
+    """Why codes cannot be read. `reason`, one of REASONS, names the cause for the app, which says what to
+    do and offers the matching action. No message text is kept."""
 
     def __init__(self, reason):
         super().__init__(reason)

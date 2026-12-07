@@ -200,4 +200,20 @@ struct HelperProtocolTests {
         #expect(helper.overTheWire(.resume) == .refused(.sessionRequired))
         #expect(HelperWire.decodeReply(helper.serve(nil, peer: 501)) == .refused(.invalidRequest))
     }
+
+    @Test func helperRejectsCommandsAndUnprivilegedNetworkHooksWithoutEffects() throws {
+        let system = SimulatedKernel()
+        let helper = Helper(network: NetworkConfiguration(system: system), logOut: { _, complete in
+            complete(LogoutResult(.succeeded))
+        })
+        let requests: [(String, HelperRefusal)] = [
+            (#"{"operation": "shell", "command": "example"}"#, .unsupportedOperation),
+            (#"{"operation": "start", "cookie": "synthetic-cookie", "lifetime": 36000.0, "script": "example"}"#, .invalidRequest),
+            (#"{"operation": "network", "values": {"reason": "connect", "VPNPID": "1"}}"#, .notPermitted)]
+        for (line, refusal) in requests {
+            #expect(HelperWire.decodeReply(helper.serve(Data(line.utf8), peer: 501)) == .refused(refusal))
+        }
+        #expect(system.commands.isEmpty)
+        #expect(try helper.handle(.status, peer: 501).get().network == .clean)
+    }
 }

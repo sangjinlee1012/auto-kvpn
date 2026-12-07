@@ -63,8 +63,8 @@ struct PopoverTests {
     @Test func renewalCancelAndConsentApplyOnlyToTheDisplayedSession() {
         _ = NSApplication.shared
         var current = StatusSnapshot()
-        let context = RenewalContext(generation: 1, transport: 10)
-        current.renewalContext = context
+        let context = SessionTimes(startedAt: Date(timeIntervalSince1970: 10), expiresAt: Date(timeIntervalSince1970: 36_010))
+        current.renewal = context
         var commands: [StatusCommand] = []
         var confirmations = 0
         var stale = 0
@@ -75,7 +75,7 @@ struct PopoverTests {
             confirmations += 1
             #expect(alert.buttons.map(\.title) == ["Cancel", "Renew Session"])
             if replaceWhileConfirming {
-                current.renewalContext = RenewalContext(generation: 1, transport: 11)
+                current.renewal = SessionTimes(startedAt: Date(timeIntervalSince1970: 11), expiresAt: Date(timeIntervalSince1970: 36_011))
             }
             return accept
         })
@@ -99,11 +99,13 @@ struct PopoverTests {
         _ = NSApplication.shared
         var current = StatusSnapshot()
         current.problem = .signIn(.consentNeeded)
+        current.consentSignIn = WorkID(value: 1)
         var commands: [StatusCommand] = []
         var stale = false
         let panel = StatusPopover(preferences: preferences(), readSnapshot: { current }, perform: { commands.append($0) }, staleAction: { stale = true })
         let shown = panel.snapshot
-        current.actionGeneration += 1
+        // A later sign-in asks the same question. Consent applies only to the verified sign-in shown (SGN-7).
+        current.consentSignIn = WorkID(value: 2)
         panel.activate(.fix(.replaceSession), from: shown)
         #expect(commands.isEmpty)
         #expect(stale)

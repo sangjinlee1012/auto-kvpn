@@ -187,9 +187,8 @@ final class SetupModel: ObservableObject {
 
     /// Explicit macOS authorization resumes a blocked request and preserves a working tunnel.
     func allowKeychainAccess() throws {
-        let settings = controller.settings
-        let password = try authorizePassword(settings.username)
-        try controller.updateAccount(username: settings.username, realm: settings.realm, savedPassword: password)
+        let password = try authorizePassword(controller.settings.username)
+        controller.keychainAccessAllowed(password: password)
         refresh()
     }
 

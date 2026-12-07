@@ -10,7 +10,7 @@ enum StatusCommand: Equatable {
     case retry
     case connect
     case disconnect
-    case renewSession(RenewalContext)
+    case renewSession(SessionTimes)
     case settings
     case activity
     case recentProblems
@@ -185,25 +185,26 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
     /// A click retains its meaning if a background transition replaces its account or connection.
     func activate(_ command: StatusCommand, from shown: StatusSnapshot) {
         let current = readSnapshot()
-        let sameContext = shown.actionGeneration == current.actionGeneration
+        // Each action carries what the person saw: the problem, the code prompt, the verified sign-in or the session.
         let sameCodePrompt = current.codePrompt != nil && shown.codePrompt == current.codePrompt
         let allowed: Bool
         switch command {
         case .fix(let fix):
-            allowed = sameContext && shown.problem == current.problem && current.problem?.fix == fix
+            allowed = shown.problem == current.problem && current.problem?.fix == fix
                 && (fix != .enterCode || sameCodePrompt)
-        case .enterCode: allowed = sameContext && sameCodePrompt
-        case .retry: allowed = sameContext && current.retryAvailable
-        case .renewSession(let context):
-            allowed = shown.renewalContext == context && current.renewalContext == context
+                && (fix != .replaceSession || (current.consentSignIn != nil && shown.consentSignIn == current.consentSignIn))
+        case .enterCode: allowed = sameCodePrompt
+        case .retry: allowed = shown.retryAvailable && current.retryAvailable && shown.problem == current.problem
+        case .renewSession(let times):
+            allowed = shown.renewal == times && current.renewal == times
         case .setupAction(let step):
-            allowed = sameContext && shown.setup?.action(for: step) != nil
+            allowed = shown.setup?.action(for: step) != nil
                 && shown.setup?.action(for: step) == current.setup?.action(for: step)
         default: allowed = true
         }
         guard allowed else { update(); staleAction(); return }
         switch command {
-        case .renewSession(let context):
+        case .renewSession(let times):
             guard confirmingRenewal == false else { return }
             confirmingRenewal = true
             defer { confirmingRenewal = false }
@@ -215,7 +216,7 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
             alert.addButton(withTitle: "Cancel")
             alert.addButton(withTitle: "Renew Session")
             guard confirmRenewal(alert) else { return }
-            guard readSnapshot().renewalContext == context else { update(); staleAction(); return }
+            guard readSnapshot().renewal == times else { update(); staleAction(); return }
         case .settings, .enterCode, .help, .about, .quit, .activity: popover.performClose(nil)
         case .setupAction(let step) where step != .alerts: popover.performClose(nil)
         case .fix(let fix) where fix != .replaceSession && fix != .restartReplacement: popover.performClose(nil)

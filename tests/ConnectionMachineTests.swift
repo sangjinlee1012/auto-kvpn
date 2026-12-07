@@ -103,6 +103,17 @@ struct ConnectionMachineTests {
         #expect(bench.signIn?.step == .started)
     }
 
+    /// A network report before the helper's first status starts nothing: the status decides, so a tunnel
+    /// that already runs is adopted instead of signed in again.
+    @Test func aNetworkReportBeforeTheFirstStatusWaitsForIt() {
+        var bench = MachineBench()
+        #expect(bench.send(.networkChanged(.online)).isEmpty)
+        #expect(bench.phase == .observing(Observing(request: nil, reason: .launch)))
+        let effects = bench.answerPoll(.connected(startedAt: bench.now, expiresAt: bench.now.addingTimeInterval(36_000)))
+        #expect(!effects.startsSignIn)
+        guard case .verifying? = bench.phase else { Issue.record("the running tunnel was not adopted"); return }
+    }
+
     /// SGN-4: no control, and no repeated event, starts or cancels a sign-in once its SMS was requested.
     @Test(arguments: [
         Event.connect(.saved), .retryNow, .refresh, .keychainAccessAllowed,

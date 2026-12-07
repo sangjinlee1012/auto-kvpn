@@ -49,13 +49,16 @@ MAXIMUM_PAGE_BYTES = 1_048_576
 REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 
 
-class GatewayError(Exception):
-    """The sign-in stopped. The message is a fixed reason code naming the step, never a sentence or page
-    content. The app owns every sentence (macos/App/Problem.swift, GatewayStep).
+# The reason codes of GatewayError, one per sign-in step. The app's GatewayStep has the same set, which
+# WorkerCodeTests in tests/WorkerCodeTests.swift checks in both directions.
+GATEWAY_STEPS = ("notice-ambiguous", "notice-destination", "notice-redirect", "login-form", "login-destination",
+                 "session-cookie", "portal-code", "verification-response", "oauth-status", "oauth-token",
+                 "large-page", "cancelled")
 
-    Codes: notice-ambiguous, notice-destination, notice-redirect, login-form, login-destination,
-    session-cookie, portal-code, verification-response, oauth-status, oauth-token, large-page, cancelled.
-    """
+
+class GatewayError(Exception):
+    """The sign-in stopped. The message is a fixed reason code from GATEWAY_STEPS naming the step, never a
+    sentence or page content. The app owns every sentence (macos/App/Problem.swift, GatewayStep)."""
 
 
 class AccountRejected(GatewayError):

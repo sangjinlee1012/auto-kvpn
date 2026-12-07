@@ -67,7 +67,7 @@ extension Machine {
             return []
         }
         let id: WorkID<ComparisonWork> = ids.next()
-        comparison = Comparison(id: id, tunnel: up.tunnel, destination: destination)
+        comparison = Comparison(id: id, tunnel: up.tunnel, connectedSince: up.since, destination: destination)
         comparisonNotice = nil
         return [.compareRoutes(id, destination: destination, tunnel: up.network.interface, physicalInterface: physical)]
     }
@@ -78,7 +78,7 @@ extension Machine {
         guard let current = comparison, current.id == id else { return [] }
         comparison = nil
         guard case .requested(let request) = connection, case .connected(let up) = request.phase,
-              up.tunnel == current.tunnel else {
+              up.tunnel == current.tunnel, up.since == current.connectedSince else {
             comparisonNotice = .connectionChanged
             return []
         }
@@ -248,8 +248,9 @@ extension Machine {
     private mutating func networkChanged(_ presence: NetworkPresence, at now: Date) -> [Effect] {
         switch phase {
         // A pause after an SMS request stays visible while offline and after the network returns (SGN-5, D5).
-        // A closing session finishes in the helper whatever the network does.
-        case .asleep, .paused, .needsKeychainPermission, .blocked, .closingSession:
+        // A closing session finishes in the helper whatever the network does. An observation waits for the
+        // helper's status, which decides with the network as it then is.
+        case .asleep, .paused, .needsKeychainPermission, .blocked, .closingSession, .observing:
             return []
         case .signingIn(let signIn) where signIn.smsRequested:
             phase = .paused(Pause(problem: .signIn(signIn.interruption), since: now))
@@ -263,6 +264,8 @@ extension Machine {
             return effects
         }
         request.backoff.networkChanged()
+        // Without any status yet, nothing is known about a transport or a session to keep.
+        guard helper.status != nil else { return effects + observe(.connect) }
         // A running transport is rebuilt over the new network with the session it holds (REC-1). An expired
         // session is not resumed: the helper would refuse it, and its renewal follows when KAIST closes it.
         if let status = helper.status, status.transport.id != nil || status.session.heldTimes != nil,
