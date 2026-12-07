@@ -635,6 +635,21 @@ extension SignIn {
         if case .awaitingConsent = step { return .consentInterrupted }
         return .interruptedAfterSMS
     }
+
+    /// The problem the current step shows, or nil when it shows progress. The one owner of this choice: the
+    /// phase's problem, which Activity and renewal evidence record, and `Display` both read it.
+    var problem: Problem? {
+        switch step {
+        case .awaitingCode(let wait):
+            switch wait.entry {
+            case .manual(let reason): return .signIn(.codeNeeded(unreadable: reason))
+            case .automatic(late: true): return .signIn(.textNotArrived(deadline: wait.deadline))
+            case .automatic(late: false): return nil
+            }
+        case .awaitingConsent: return .signIn(.consentNeeded)
+        case .started, .requestingSMS, .finishing: return nil
+        }
+    }
 }
 
 extension Phase {
@@ -643,17 +658,7 @@ extension Phase {
         switch self {
         case .checkingPath(let check): return check.rechecking
         case .recovering(let recovery): return recovery.cause == .kaistSilent ? .kaistSilent : nil
-        case .signingIn(let signIn):
-            switch signIn.step {
-            case .awaitingCode(let wait):
-                switch wait.entry {
-                case .manual(let reason): return .signIn(.codeNeeded(unreadable: reason))
-                case .automatic(late: true): return .signIn(.textNotArrived(deadline: wait.deadline))
-                case .automatic(late: false): return nil
-                }
-            case .awaitingConsent: return .signIn(.consentNeeded)
-            default: return nil
-            }
+        case .signingIn(let signIn): return signIn.problem
         case .waiting(let wait): return wait.problem
         case .paused(let pause): return pause.problem
         case .needsKeychainPermission(let wait): return .keychain(wait.problem)

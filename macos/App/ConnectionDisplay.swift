@@ -254,19 +254,15 @@ private struct Shown {
         case .closingSession:
             self.init(.connecting, "Closing the previous session before signing in.")
         case .signingIn(let signIn):
+            // `SignIn.problem` decides which step shows a problem. The steps without one show their progress.
+            if let problem = signIn.problem { self.init(problem); return }
             switch signIn.step {
-            case .started, .requestingSMS: self.init(.connecting, "Signing in to KAIST.")
-            case .awaitingCode(let wait):
-                switch wait.entry {
-                case .automatic(late: false):
-                    self.init(.connecting, "Waiting for the KAIST text. You may need to confirm an existing session next.")
-                case .automatic(late: true): self.init(.signIn(.textNotArrived(deadline: wait.deadline)))
-                case .manual(let reason): self.init(.signIn(.codeNeeded(unreadable: reason)))
-                }
-            case .awaitingConsent: self.init(.signIn(.consentNeeded))
+            case .awaitingCode:
+                self.init(.connecting, "Waiting for the KAIST text. You may need to confirm an existing session next.")
             case .finishing(after: .code): self.init(.connecting, "Verifying the SMS code.")
             case .finishing(after: .consent):
                 self.init(.connecting, "Finishing the verified sign-in and replacing the other session. No new SMS is needed.")
+            case .started, .requestingSMS, .awaitingConsent: self.init(.connecting, "Signing in to KAIST.")
             }
         case .startingTunnel:
             self.init(.connecting, "Starting the tunnel.")
