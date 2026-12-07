@@ -83,6 +83,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             }
             item.button?.target = self
             item.button?.action = #selector(toggleStatus)
+            NSApp.mainMenu = mainMenu()
             controller.changed = { [weak self] in
                 self?.update()
                 self?.finishQuitIfPossible()
@@ -137,6 +138,103 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     func applicationWillTerminate(_ notification: Notification) {
         if !quitRequested { exit(EX_TEMPFAIL) }
     }
+
+    /// A Quit from the Dock asks first, while the app has a Dock icon (STA-12).
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard item != nil else { return .terminateNow }
+        switch displayPreferences.presence.termination(quitChosen: quitRequested, systemEnding: systemIsEnding) {
+        case .terminate: return .terminateNow
+        case .ask:
+            confirmQuit()
+            // A confirmed quit terminates again once the helper confirms the disconnect.
+            return .terminateCancel
+        }
+    }
+
+    /// Whether the terminate request is macOS's own at logout, restart or shutdown, which carries a quit reason.
+    private var systemIsEnding: Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+              event.eventClass == kCoreEventClass, event.eventID == kAEQuitApplication else { return false }
+        return event.attributeDescriptor(forKeyword: kAEQuitReason) != nil
+    }
+
+    /// Closing the window keeps the app and the connection running (STA-12).
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// ⌘Q and the Dock's Quit: "Quit Auto KVPN and disconnect KVPN?"
+    @objc private func confirmQuit() {
+        NSApp.activate(ignoringOtherApps: true)
+        if AppPresence.quitConfirmation().runModal() == .alertSecondButtonReturn { quit() }
+    }
+
+    /// The Dock icon's menu: Connect or Disconnect, Renew Session… and Settings…, enabled from the display it
+    /// was built from, and acting only while the current display still offers the same (STA-3, STA-12).
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let shown = readStatus()
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for entry in DockMenuItem.items(shown.display, readiness: shown.readiness) {
+            let item = NSMenuItem(title: entry.title, action: #selector(dockMenuItemChosen(_:)), keyEquivalent: "")
+            item.target = self
+            item.isEnabled = entry.command != nil
+            item.representedObject = DockMenuChoice(command: entry.command, shown: shown)
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    /// What a Dock menu item carries: its command and the status the menu showed.
+    private final class DockMenuChoice {
+        let command: StatusCommand?
+        let shown: StatusSnapshot
+        init(command: StatusCommand?, shown: StatusSnapshot) {
+            self.command = command
+            self.shown = shown
+        }
+    }
+
+    @objc private func dockMenuItemChosen(_ sender: NSMenuItem) {
+        guard let choice = sender.representedObject as? DockMenuChoice, let command = choice.command else { return }
+        status.activate(command, from: choice.shown)
+    }
+
+    /// The menu bar of a Dock app: the app menu with a Quit that asks first, Edit for text fields, and Window.
+    /// An accessory app shows no menu bar, but its key equivalents, such as ⌘Q, still work.
+    private func mainMenu() -> NSMenu {
+        let main = NSMenu()
+        let app = NSMenu(title: "Auto KVPN")
+        app.addItem(withTitle: "About Auto KVPN", action: #selector(about), keyEquivalent: "").target = self
+        app.addItem(.separator())
+        app.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        app.addItem(.separator())
+        app.addItem(withTitle: "Hide Auto KVPN", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let others = app.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        others.keyEquivalentModifierMask = [.command, .option]
+        app.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Quit Auto KVPN", action: #selector(confirmQuit), keyEquivalent: "q").target = self
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let window = NSMenu(title: "Window")
+        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        window.addItem(.separator())
+        window.addItem(withTitle: "Status", action: #selector(showStatusWindow), keyEquivalent: "").target = self
+        for menu in [app, edit, window] {
+            main.addItem(withTitle: menu.title, action: nil, keyEquivalent: "").submenu = menu
+        }
+        NSApp.windowsMenu = window
+        return main
+    }
+
+    @objc private func showStatusWindow() { showConnectionStatus() }
 
     /// The first run and each installation open Setup once its first check round has answered (RDY-3).
     /// Login and renewal update the shield.
@@ -319,19 +417,19 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     // MARK: Commands
 
     @objc private func openSettings() { showSettings(tab: nil) }
+    /// A click on the Dock icon, or opening the app from Finder or Spotlight while it runs (STA-12).
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         guard item != nil else { return true }
-        showCurrentScreen()
+        switch displayPreferences.presence.reopenShows(connectBlocked: setup.readiness.connectBlocker != nil) {
+        case .window: status.showWindow()
+        case .setup: showSettings(tab: "setup")
+        case .panel: showConnectionStatus()
+        }
         return false
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
         if checkedOnce { setup.refresh() }
-    }
-
-    private func showCurrentScreen() {
-        if setup.readiness.connectBlocker != nil { showSettings(tab: "setup") }
-        else { showConnectionStatus() }
     }
 
     /// The current status in the window when the app has one, otherwise in the panel at the shield (STA-4).

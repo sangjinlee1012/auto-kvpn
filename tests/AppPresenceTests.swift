@@ -33,4 +33,55 @@ struct AppPresenceTests {
         #expect(DisplayPreferences(defaults: defaults).presence == .menuBar)
         #expect(defaults.string(forKey: "presence") == "tray")
     }
+
+    /// Closing the window sends no command, so the connection stays requested. The Dock icon and reopening show
+    /// the window. A Quit from the Dock asks first while the app is in the Dock, never at logout or after Quit
+    /// and Disconnect, and the question is the one the requirement states.
+    /// Checks STA-12.
+    @MainActor @Test func closingIsNotQuittingAndQuitAsksFirst() {
+        _ = NSApplication.shared
+        var commands: [StatusCommand] = []
+        let presenter = StatusPresenter(preferences: DisplayPreferences(defaults: UserDefaults(suiteName: "AutoKVPN.AppPresenceTests")!),
+                                        readSnapshot: { StatusSnapshot(display: Display(DisplayTests.machine(.connected(DisplayTests.up)), at: DisplayTests.now)) },
+                                        perform: { commands.append($0) }, staleAction: {})
+        let window = presenter.makeWindow()
+        presenter.windowDidShow()
+        window.close()
+        #expect(commands.isEmpty)
+        #expect(!presenter.isOpen)
+
+        #expect(AppPresence.allCases.map { $0.reopenShows(connectBlocked: false) } == [.panel, .window, .window])
+        #expect(AppPresence.allCases.map { $0.reopenShows(connectBlocked: true) } == [.setup, .window, .window])
+
+        for presence in AppPresence.allCases {
+            #expect(presence.termination(quitChosen: true, systemEnding: false) == .terminate)
+            #expect(presence.termination(quitChosen: false, systemEnding: true) == .terminate)
+        }
+        #expect(AppPresence.menuBar.termination(quitChosen: false, systemEnding: false) == .terminate)
+        #expect(AppPresence.dockAndWindow.termination(quitChosen: false, systemEnding: false) == .ask)
+        #expect(AppPresence.both.termination(quitChosen: false, systemEnding: false) == .ask)
+        let question = AppPresence.quitConfirmation()
+        #expect(question.messageText == "Quit Auto KVPN and disconnect KVPN?")
+        #expect(question.buttons.map(\.title) == ["Cancel", "Quit and Disconnect"])
+    }
+
+    /// The Dock menu offers Connect or Disconnect, Renew Session… and Settings…, enabled only from the display's
+    /// actions and the readiness the status view's Connect needs, each carrying what the menu showed.
+    /// Checks STA-12 and STA-3.
+    @Test func theDockMenuIsEnabledFromTheDisplay() {
+        let times = DisplayTests.times
+        let connected = Display(DisplayTests.machine(.connected(DisplayTests.up)), at: DisplayTests.now)
+        #expect(DockMenuItem.items(connected, readiness: nil) == [
+            DockMenuItem(title: "Disconnect", command: .act(.disconnect)),
+            DockMenuItem(title: "Renew Session…", command: .act(.renewSession(times))),
+            DockMenuItem(title: "Settings…", command: .settings)])
+        let signingIn = Display(DisplayTests.machine(DisplayTests.signingIn(.started)), at: DisplayTests.now)
+        #expect(DockMenuItem.items(signingIn, readiness: nil).map(\.command) == [.act(.disconnect), nil, .settings])
+        var off = MachineBench(requested: false)
+        off.answerPoll(.stopped)
+        #expect(DockMenuItem.items(off.display, readiness: nil).map(\.command) == [.act(.connect), nil, .settings])
+        let missing = Readiness.Shortfall(label: "KAIST account not saved", detail: "", fix: .account)
+        let blocked = Readiness(states: [.helper: .ready(""), .password: .problem(missing)])
+        #expect(DockMenuItem.items(off.display, readiness: blocked).first == DockMenuItem(title: "Connect", command: nil))
+    }
 }

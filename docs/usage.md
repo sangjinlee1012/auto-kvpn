@@ -39,6 +39,8 @@ The app keeps the KAIST password in memory while a connection is requested, incl
 
 The status window shows the same status as the panel, with the same controls. Its title names the state, such as "Auto KVPN: Connected", and the Dock icon carries the state's shield on a badge in the same colors as the menu bar. The window stays open while you work in other apps, keeps its place and size between launches, and can be made wider for a wider history bar. A notification click shows the status in the window when there is one, otherwise in the panel.
 
+Closing the window keeps the app and the connection running, and the Dock icon keeps showing the state. Click the Dock icon, or open Auto KVPN from Finder or Spotlight, to show the window again. The Dock icon's menu offers **Connect** or **Disconnect**, **Renew Session…** and **Settings…**, enabled as in the status. **Quit** from the Dock or ⌘Q asks "Quit Auto KVPN and disconnect KVPN?", because quitting disconnects: choose **Cancel** to keep the connection, or **Quit and Disconnect**. Logging out or shutting down the Mac does not ask.
+
 ## Reading the status
 
 | Shield | State | Meaning |

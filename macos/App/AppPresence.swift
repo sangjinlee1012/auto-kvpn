@@ -49,6 +49,67 @@ enum AppPresence: String, CaseIterable, Identifiable {
     /// Where a notification click shows the current status (STA-4): the window when the app has one, otherwise
     /// the panel at the menu bar shield.
     var statusSurface: StatusSurface { showsDock ? .window : .panel }
+
+    // MARK: Closing, reopening and quitting (STA-12)
+
+    /// What a click on the Dock icon, or opening the app from Finder or Spotlight while it runs, shows: the
+    /// window when the app has one. Without one, Setup while Connect is blocked, otherwise the panel.
+    func reopenShows(connectBlocked: Bool) -> Reopen {
+        if showsDock { return .window }
+        return connectBlocked ? .setup : .panel
+    }
+
+    enum Reopen: Equatable {
+        case window
+        case panel
+        case setup
+    }
+
+    /// Whether a request to terminate from outside the app quits at once or asks first. Quit and Disconnect
+    /// has already chosen, and logout, restart and shutdown must not wait on a dialog. A Quit from the Dock asks,
+    /// because in a Dock app it is a habit and quitting disconnects (PRG-1). Without a Dock icon, the request
+    /// comes from macOS, such as the Quit & Reopen that System Settings sends, and launchd starts the app again.
+    func termination(quitChosen: Bool, systemEnding: Bool) -> Termination {
+        quitChosen || systemEnding || !showsDock ? .terminate : .ask
+    }
+
+    enum Termination: Equatable {
+        case terminate
+        case ask
+    }
+
+    /// The question that ⌘Q and the Dock's Quit ask. Its second button quits and disconnects.
+    static func quitConfirmation() -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = "Quit Auto KVPN and disconnect KVPN?"
+        alert.informativeText = "Auto KVPN keeps KVPN connected only while it runs. To keep the connection, close the window instead."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Quit and Disconnect")
+        return alert
+    }
+}
+
+/// One item of the Dock icon's menu (STA-12). A control is enabled only from `Display.actions`, as in the status
+/// view, and carries what the menu showed, so it acts only on that (STA-3).
+struct DockMenuItem: Equatable {
+    let title: String
+    /// Nil when the item cannot act now, which disables it.
+    let command: StatusCommand?
+
+    /// Connect or Disconnect, Renew Session… and Settings…. Connect needs the readiness the status view's
+    /// Connect needs.
+    static func items(_ display: Display, readiness: Readiness?) -> [DockMenuItem] {
+        let request: DockMenuItem
+        if display.actions.contains(.disconnect) {
+            request = DockMenuItem(title: "Disconnect", command: .act(.disconnect))
+        } else {
+            let ready = display.actions.contains(.connect) && readiness?.readyToConnect ?? true
+            request = DockMenuItem(title: "Connect", command: ready ? .act(.connect) : nil)
+        }
+        return [request,
+                DockMenuItem(title: "Renew Session…", command: display.renewableSession.map { .act(.renewSession($0)) }),
+                DockMenuItem(title: "Settings…", command: .settings)]
+    }
 }
 
 /// The two places the one status view is shown (STA-11).
