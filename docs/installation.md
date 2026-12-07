@@ -29,6 +29,8 @@ cd auto-kvpn
 ./scripts/install.sh
 ```
 
+Build from a clone, not from a downloaded archive, because the version comes from the repository's release tags. A build of a release tag is named by it, such as 0.4.0, and a build of a later commit adds the commits since, such as 0.4.0+3.g1a2b3c4. A clone without tags stops with a message that says to run `git fetch --tags`.
+
 Run the installer as your normal Mac user, without putting `sudo` before it. It builds the checked-out source, checks the packaged runtime, then asks `sudo` to install the helper. Terminal shows no characters while you type the administrator password. The app never receives that password.
 
 Each of the four installer stages shows the current operation and the percentage of operations completed in that stage. Each operation counts once, regardless of its duration. A terminal shows elapsed time during long build operations. Redirected output and dumb terminals get plain milestone lines. `NO_COLOR` disables color. A failed build names the operation and shows recent diagnostics. Each run replaces `build/install.log`.
@@ -55,7 +57,7 @@ git pull --ff-only
 ./scripts/install.sh
 ```
 
-If Git reports local modifications, preserve or commit them before switching. A fast-forward-only pull stops if your branch has diverged. Review the branch before building. **About Auto KVPN** identifies the installed commit and whether the build included local changes.
+If Git reports local modifications, preserve or commit them before switching. A fast-forward-only pull stops if your branch has diverged. Review the branch before building. **About Auto KVPN** names the installed version, the commit and whether the build included local changes.
 
 The installer builds before stopping the installed app. Installing restarts the VPN transport, so SSH sessions, transfers and downloads may be interrupted. Choose a suitable time. The account, Keychain password and saved Connect/Disconnect choice are kept. An installed version of 0.3.17 or later hands its working session to the new helper, so the VPN reconnects without a sign-in or SMS code. An upgrade from an older version signs in once. The status, in the panel or the window, shows what happens next. If the VPN was requested, follow the sign-in progress there. If it was off, choose **Connect** when ready. KAIST may still report a session left by a failed logout. Choose **Replace Other Session** if that session can be disconnected.
 

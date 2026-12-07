@@ -100,10 +100,14 @@ The [user guides](usage.md) are written for people using the app, and this page 
 
 ## Releasing
 
-1. Update the changelog and the user guides together, then tag the release commit `vX.Y.Z`.
-2. Run `./scripts/test.sh` and `./scripts/build.sh` on the final commit, and inspect changed interface interactions.
-3. Build from the clean commit so that About names it exactly.
-4. Publish a `vX.Y.Z` tag and a GitHub pre-release that lists the checks actually run and the live checks still open. Never move a published tag or attach a locally signed binary as a general download.
+A release is a commit with an annotated tag `vX.Y.Z`. The tag is the version, so nothing else is edited to set it.
+
+1. Move the lines under **Unreleased** in `CHANGELOG.md` to a new heading `## X.Y.Z — YYYY-MM-DD (installation candidate)` and leave **Unreleased** empty. Update the user guides in the same commit.
+2. Run `./scripts/test.sh` and `./scripts/build.sh` on that commit, and inspect changed interface interactions.
+3. Tag it: `git tag -a vX.Y.Z -m "Auto KVPN X.Y.Z installation candidate"`.
+4. Run `./scripts/check-release.sh`. It fails unless HEAD is exactly on the tag, the changelog heading names the same version, Unreleased is empty and the working tree is clean.
+5. Build from the tag with `./scripts/build.sh`, so that About and `auto-kvpn --version` show exactly `X.Y.Z`.
+6. Push the commit and the tag, and publish a GitHub pre-release that lists the checks actually run and the live checks still open. Never move a published tag or attach a locally signed binary as a general download.
 
 A stable release needs every [live check](#live-checks) recorded on the installed build.
 
