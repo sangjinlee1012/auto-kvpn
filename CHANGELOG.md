@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Developers: `./scripts/check-release.sh` fails unless HEAD is exactly on a tag `vX.Y.Z`, the top released heading of the changelog names `X.Y.Z`, the Unreleased section is empty and the working tree is clean.
 - Developers: the version comes from the git tag `vX.Y.Z`, and the `VERSION` file is gone. A build between tags is named by semantic-versioning build metadata, such as `0.3.17+42.g56852a9`, in About, `auto-kvpn --version` and `status --json`, so app and helper of two builds no longer share a version. A copy without git history or tags fails to build and says how to fix it.
 - Developers: `./scripts/render-views.sh` draws the app's real views, the status panel in five states, the window at 720 points, Setup, General and the Dock icon, to PNG files in `build/views/` from fixed example values, without running the app. The panel's height rule is `StatusPresenter.panelHeight(for:)`, which the panel and the pictures share.
 - At login in **Dock and Window** or **Both**, the window opens only when action is required or Setup has a problem. Otherwise only the Dock icon appears. Opening the app from Finder or Spotlight shows the window.
