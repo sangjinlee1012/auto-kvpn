@@ -2,7 +2,7 @@
 
 Auto KVPN is a small macOS menu bar app for KAIST KVPN. Choose **Connect** once. It keeps trying to restore and renew the connection until you choose **Disconnect**. It uses OpenConnect and KAIST's web sign-in, and can read verification codes from Messages.
 
-**0.3.17 is an installation candidate on `main`.** Live requested and unattended renewals, sleep and network-movement checks are required before 1.0.0. See the [changelog](CHANGELOG.md) and [releases](https://github.com/sangjinlee1012/auto-kvpn/releases). Auto KVPN is an independent project.
+**The current version, 0.3.17, is an installation candidate on `main`.** Version 1.0.0 follows the [live checks](docs/development.md#live-checks): requested and unattended renewals, sleep and network moves on the installed app. See the [changelog](CHANGELOG.md) and [releases](https://github.com/sangjinlee1012/auto-kvpn/releases). Auto KVPN is an independent project.
 
 ## Start here
 
@@ -36,7 +36,7 @@ A healthy icon confirms a configured tunnel and a successful KAIST DNS check. It
 
 Read [troubleshooting](docs/usage.md#troubleshooting) first. Report reproducible problems through [GitHub Issues](https://github.com/sangjinlee1012/auto-kvpn/issues), with the version, macOS version, expected behavior and what happened. Review diagnostics before sharing them. Never post credentials, cookies, SMS codes or the Messages database. There is no guaranteed support response time.
 
-Changes should include the affected tests and documentation. The [development guide](docs/development.md) explains the offline checks, local build and live qualification needed for a release.
+Changes should include the affected tests and documentation. The [development guide](docs/development.md) explains the project's tools, the offline checks, the local build and the live checks a release needs.
 
 ## License and acknowledgments
 

@@ -21,7 +21,7 @@ Failures are classified by the operation that failed and the state still owned b
 
 A renewal at expiry is credential preflight → fresh authentication → tunnel configuration → KAIST verification, after KAIST has ended the session. A requested renewal is credential preflight → transport termination → route/DNS cleanup → HTTPS logout → fresh authentication → tunnel configuration → KAIST verification. These are separate observations. For example, a failed disconnect hook can coexist with successful helper cleanup and logout. That case can continue automatically.
 
-Saved **Activity → Renewals → Renewal Details** records stage times, required action, process termination, fixed hook/network outcomes and the logout HTTP or URL error when available. It retains evidence through later launches within the Activity retention limits. Old records contain only what their version observed. Raw OpenConnect output, passwords, codes and cookies are discarded.
+Saved **Activity → Renewals → Renewal Details** records stage times, required action, process termination, fixed hook/network outcomes and the logout HTTP or URL error when available. It retains evidence through later launches within the Activity retention limits. Raw OpenConnect output, passwords, codes and cookies are discarded.
 
 The logout request uses only this helper's cookie and has a 15-second timeout. HTTP acceptance cannot prove that KAIST released the session slot. A remaining conflict still requires consent. Auto KVPN cannot guarantee unattended renewal when the gateway changes, permission is revoked, forwarding fails or the Mac is asleep. Recovering a tunnel cannot restore every interrupted SSH session or transfer. Concurrent VPN clients or external route changes are unsupported.
 
@@ -31,7 +31,7 @@ The offline suite covers each category at its owning boundary: synthetic HTTPS p
 
 The packaged-runtime lane additionally exercises the copied OpenConnect binary under the actual sandbox and checks its fixed network-hook launch path. It does not establish successful privileged routing on a live VPN.
 
-Before stable release, the [live qualification checklist](development.md#before-promoting-to-a-stable-release) requires actual requested renewals and renewals at expiry, sleep/network transitions, upgrades and removal. A passing offline suite does not replace those observations. A dated audit is evidence about one source revision, not proof that every external failure is impossible.
+A stable release needs the [live checks](development.md#live-checks): requested renewals and renewals at expiry, sleep and network moves, upgrades and removal on the installed app. A passing offline suite does not replace those observations.
 
 ## Sources
 
