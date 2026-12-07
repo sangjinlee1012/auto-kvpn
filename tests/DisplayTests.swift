@@ -204,7 +204,8 @@ struct DisplayTests {
     }
 
     /// D2: a Keychain warning on a working tunnel shows Connected with the warning and its fix, and no renewal.
-    /// Checks RNW-3.
+    /// INS-4: the denial after a reinstall names the reinstall, never the error number.
+    /// Checks RNW-3 and INS-4.
     @Test func aKeychainWarningOnAWorkingTunnelShowsConnected() {
         var machine = Self.machine(.connected(Self.up))
         guard case .requested(var request) = machine.connection else { return }
@@ -215,5 +216,17 @@ struct DisplayTests {
         #expect(display.problem == .keychain(.denied(-25293)))
         #expect(display.fix == .account)
         #expect(display.renewableSession == nil)
+        #expect(display.sentence == "Connected. Renews at " + Self.clock(Self.times.expiresAt) + ". Auto KVPN was reinstalled, "
+                + "so macOS needs your permission again to read the KAIST password. Open Account Settings and choose Allow "
+                + "Keychain Access, then Always Allow. You do not need to re-enter the KAIST password.")
+    }
+
+    /// D4: while the SMS is outstanding, Save of another account is withheld, and Settings says why.
+    /// Checks SGN-4.
+    @Test func anotherAccountIsWithheldWhileTheSMSIsOutstanding() {
+        let display = Display(Self.machine(Self.signingIn(.requestingSMS(at: Self.now))), at: Self.now)
+        #expect(!display.actions.contains(.changeAccount))
+        #expect(Display.accountChangeRefused
+                == "A sign-in is waiting for its SMS code. Save the new account after it finishes, or choose Disconnect first.")
     }
 }

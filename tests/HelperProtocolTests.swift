@@ -53,20 +53,6 @@ extension TransportPhase {
     }
 }
 
-extension HelperRequest {
-    /// The operation's name on the wire, which controller tests record.
-    var operationName: String {
-        switch self {
-        case .status: return "status"
-        case .start: return "start"
-        case .resume: return "resume"
-        case .stop: return "stop"
-        case .handOver: return "handover"
-        case .networkHook: return "network"
-        }
-    }
-}
-
 extension SessionGrant {
     static func synthetic(_ cookie: String = "synthetic-cookie") -> SessionGrant {
         SessionGrant(cookie: cookie, lifetime: 36_000)!

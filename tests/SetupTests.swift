@@ -32,7 +32,7 @@ struct SetupTests {
         fixture.controller.connect()
         fixture.deliverSession()
         fixture.advance(2)
-        let before = fixture.operations
+        let before = fixture.requests
         var authorized = false
         let checks = SetupChecks(account: { _ in authorized }, helper: { $0(.status(fixture.helper)) },
                                  codes: { $0(["ready": true]) }, notifications: { $0(.enabled) })
@@ -45,7 +45,7 @@ struct SetupTests {
         #expect(!model.readyToConnect)
         try model.allowKeychainAccess()
         #expect(model.readyToConnect)
-        #expect(fixture.operations == before)
+        #expect(fixture.requests == before)
         #expect(fixture.controller.display.connection == .connected)
     }
 
@@ -85,7 +85,7 @@ struct SetupTests {
         fixture.deliverSession()
         fixture.advance(2)
         #expect(fixture.controller.display.connection == .connected)
-        let operationsBeforeTest = fixture.operations
+        let requestsBeforeTest = fixture.requests
         var availability = AlertAvailability.enabled
         var submitted: [AlertAvailability] = []
         var complete: ((Bool) -> Void)?
@@ -118,7 +118,7 @@ struct SetupTests {
         #expect(model.testNotification == .acceptedWithChangedSettings)
 
         #expect(fixture.controller.display.connection == .connected)
-        #expect(fixture.operations == operationsBeforeTest)
+        #expect(fixture.requests == requestsBeforeTest)
         #expect(fixture.authentication.starts == 1)
     }
 
