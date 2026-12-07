@@ -216,7 +216,8 @@ def check(root):
         for name in sorted(names):
             if re.search(r"\b" + re.escape(name) + r"\b", text):
                 failures.append(f"{page}: names the test function {name}")
-        words = len(text.split())
+        # Table rules and pipes are not read, so only tokens with a letter or digit count as words.
+        words = len(re.findall(r"\S*\w\S*", text))
         if words > MAXIMUM_WORDS:
             failures.append(f"{page}: {words} words, more than the limit of {MAXIMUM_WORDS}")
 

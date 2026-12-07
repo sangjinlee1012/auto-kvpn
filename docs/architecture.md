@@ -1,127 +1,245 @@
 # Architecture and security
 
-Auto KVPN has one connection controller in the logged-in user's menu app. The command client requests operations from that same controller. The system helper owns the tunnel and network changes. The authentication worker exists only during sign-in. launchd owns the lifetime of both the helper (a LaunchDaemon) and the menu app (a LaunchAgent).
+This page explains how Auto KVPN is built, for a developer new to the code. The [requirements](requirements/index.md) say what the program must do, and the [development guide](development.md) how it is checked.
+
+## Processes
+
+Four programs of Auto KVPN run on the Mac, and two more are started by them.
 
 ```mermaid
 flowchart LR
-  Menu[Menu app] --> Controller[Connection controller]
-  CLI[auto-kvpn command] --> Controller
-  Controller --> Auth[Unprivileged authentication worker]
-  Controller --> Helper[Installed root helper]
-  Auth --> KAIST[KAIST HTTPS sign-in services]
-  Helper --> OC[Installed OpenConnect]
-  OC --> Hook[Validated network hook]
-  Hook --> Helper
+  CLI[auto-kvpn command] -->|app socket| App
+  subgraph App[Menu app, user session]
+    Runner[Controller] --> Machine[Connection machine]
+  end
+  App -->|pipes| Worker[Sign-in worker, Python]
+  Worker -->|HTTPS| KAIST[KAIST sign-in]
+  Worker -->|read only| Messages[(Messages database)]
+  App -->|helper socket| Helper[Root helper]
+  Helper --> OC[OpenConnect, sandboxed]
+  OC -->|network hook| Helper
 ```
 
-## Ownership
+| Program | Runs as | Lifetime | Source | Does |
+| --- | --- | --- | --- | --- |
+| Menu app `AutoKVPN` | The logged-in user | A LaunchAgent: started at login, restarted after any exit except **Quit** | [`macos/App/`](../macos/App/) | Holds the connection machine, the status panel, Settings, Activity and the Keychain password. Decides everything. |
+| Root helper `AutoKVPNHelper` | root | A LaunchDaemon that launchd keeps alive | [`macos/Helper/`](../macos/Helper/) | Owns the one OpenConnect process, the tunnel's routes and DNS, and the logout. Decides nothing about when to connect. |
+| Command `auto-kvpn` | The calling user | One request | [`macos/Client/`](../macos/Client/) | Sends a fixed operation to the app and prints the reply. |
+| Sign-in worker `auth_worker.py` | The logged-in user | One sign-in attempt | [`auth_worker.py`](../auth_worker.py), [`kvpn_gateway.py`](../kvpn_gateway.py), [`kvpn_sms.py`](../kvpn_sms.py) | Signs in to KAIST over HTTPS, reads the SMS code from Messages or receives a typed one, and returns a session cookie. |
+| OpenConnect | root, under a sandbox profile | One transport | Copied from Homebrew at build time | Carries the tunnel. Runs the helper as its network hook. |
 
-- `macos/` holds the Swift sources in one folder per binary: `Shared/` for all three, `Helper/` for the root helper, `App/` for the menu app and `Client/` for the `auto-kvpn` command. Each binary is built from whole folders, so adding a file edits no source list. `macos/README.md` lists the folders.
-- `macos/App/MenuApp.swift` owns the menu bar icon, the code dialog, the About panel, the fixes the buttons perform and the app's lifetime under launchd.
-- `macos/App/StatusPopover.swift` owns the native popover, visible-only refresh timer and renewal confirmation. `macos/App/StatusCard.swift` arranges the connection summary, actions, history and disclosure headings. `macos/App/StatusDetails.swift` presents matched routes, routine probes and connection readings. `macos/App/ConnectionHistory.swift` owns interactive time selection. `macos/App/DisplayPreferences.swift` stores the icon style and display interval separately from account settings. `macos/App/SettingsWindow.swift` owns the Settings views and their shared inner tab margins. `macos/App/Setup.swift` owns checklist checks, the account-save handoff and readiness to connect. Automatic SMS and notifications are optional. Enable Alerts requests macOS permission from Setup or the status panel.
-- `macos/App/ConnectionActivity.swift` groups typed problem observations and verified outcomes. `macos/App/ActivityStore.swift` owns the private SQLite record and its background queue. `macos/App/ActivityView.swift` browses it in Settings. The existing diagnostic messages remain in memory, capped at 200 entries and the 16 KiB encoded command-response budget. Each message is truncated at 2 KiB of UTF-8 input. The newest messages are retained.
-- `macos/App/Notifications.swift` owns the policy for connection alerts and the shared macOS delivery code. Test notifications use their own identifier so they cannot clear a connection alert.
-- The connection is decided by one state machine. `macos/App/ConnectionState.swift` holds its state: Off, Disconnecting, or a requested connection in exactly one phase, such as checking the path, signing in, connected or paused. `macos/App/ConnectionMachine.swift`, `SignInTransitions.swift` and `TunnelTransitions.swift` decide each next state from one event and the time, and return the work to do as effects (`macos/App/ConnectionEvent.swift`). They perform nothing themselves, so every decision is tested without a helper, a worker or a timer. `macos/App/ConnectionDisplay.swift` derives what the person sees from the state. `macos/App/Controller.swift` runs the machine: it saves the Connect choice, turns helper replies, worker messages, path checks, sleep, network changes and its one timer into events, and executes the effects.
-- `macos/App/Problem.swift` owns the one closed classification of what stops, interrupts or holds the requested connection. It is the only place that writes a user sentence about a problem, and it derives each problem's link, fix, notification delay, Activity cause and stored renewal issue. The sign-in worker, the helper and the path check report codes, which the app turns into a `Problem`. Activity keeps the cause and issue names 0.3 saved, so older rows still load.
-- `macos/App/PathCheck.swift` checks the way to KAIST before sign-in and reports the first broken link as a `Problem`. `macos/App/Statistics.swift` owns bounded history, recovery/renewal accounting, delay summaries and the tunnel's byte counters.
-- `macos/App/Credentials.swift` owns serialized file-based Keychain access. `macos/App/Authentication.swift` owns account preferences and private pipes to `auth_worker.py`. The Python worker reuses `kvpn_gateway.py` and `kvpn_sms.py`.
-- `macos/Helper/Helper.swift` owns exactly one OpenConnect child. It signals its own child, never a caller-supplied process ID. `macos/Helper/SessionLogout.swift` owns the fixed, bounded HTTPS logout after transport cleanup. `macos/Helper/SessionHandoff.swift` owns the file that carries a session from one helper to the next during an upgrade.
-- `macos/Helper/NetworkConfiguration.swift` validates gateway network values and performs a route transaction through `macos/Helper/SystemNetwork.swift`. It decides and verifies against one read of the kernel routing table, which `macos/Helper/RoutingTable.swift` decodes.
-- `macos/Shared/HelperProtocol.swift` owns the typed app-helper protocol: the fixed requests, the helper's status (transport phase, tunnel, session, network condition, last Stop evidence), refusal codes and the protocol version, with their JSON coding. The helper, the app and the test fakes share these types. Requests are decoded with exact keys, so an unknown field is refused. `macos/Helper/Helper.swift` keeps its transport and logout in one private state value from which the reported phase is derived.
-- `macos/Shared/IPC.swift` owns bounded local messages, one line of JSON each, and Unix socket peer checks. Its server answers up to four clients at once. While a network hook or cleanup holds the helper, a status request gets the helper's latest status instead of waiting. The network hook waits up to 60 seconds for its reply. Other requests wait 10 seconds.
-- `scripts/` owns building, installation, removal and testing. `docs/usage.md` and `docs/installation.md` are the user guides. Pandoc generates their bundled HTML through `scripts/build-help.sh`. The generated HTML is not committed.
+Code shared by the app, the helper and the command, such as the socket framing, the helper protocol and the retry policy, is in [`macos/Shared/`](../macos/Shared/). The [folder README](../macos/README.md) lists the folders.
 
-## Privilege boundary
+### How they talk
 
-The helper accepts `status`, `start`, `resume`, `stop` from the UID selected at installation. Its network-hook operation requires a root peer and the managed OpenConnect process identity. The helper socket directory is root-owned. The socket is accessible to the selected user. Clients verify the server's peer UID.
+- **App and helper**: one line of JSON per request and per reply over the Unix socket `/var/run/auto-kvpn-helper/control.sock`, in the typed [helper protocol](#the-helper-protocol). The socket's directory is root's, the socket is open to the installing user only, and each side checks the other's user ID.
+- **Command and app**: one line of JSON over `~/Library/Application Support/auto-kvpn/control.sock`. The operations are `connect`, `disconnect`, `status` and `activity`.
+- **App and worker**: the worker's standard input and output, one JSON message per line. The app sends the account, the password and later a typed code or the consent to replace another session. The worker sends its progress and the session.
+- **OpenConnect and helper**: OpenConnect runs the helper's network-hook mode, which hands the tunnel's addresses and routes to the running helper over the helper socket. Only a root peer that is the helper's own OpenConnect process may send it.
 
-Requests cannot name an executable, script, destination, route, process ID or command to run. Start accepts only a bounded session cookie and remaining lifetime. The destination is fixed to `kvpn.kaist.ac.kr`. The installer copies OpenConnect and its complete dynamically linked Homebrew library chain into a root-owned directory. The compiled helper starts OpenConnect under a fixed macOS sandbox profile. The profile blocks Homebrew and user configuration reads, and restricts executable mappings to the installed runtime and macOS. It also restricts subprocesses to OpenConnect and its fixed network-hook invocation. This closes the optional plug-in loading path that copying linked libraries alone would leave open. OpenConnect starts the hook with `/bin/sh`, which on macOS hands off to bash, dash or zsh, so those read-only system shells are allowed too.
+## The connection machine
 
-TLS verification uses a root-owned snapshot exported from the macOS System Roots keychain during the build. Default library trust stores are disabled. Homebrew certificate/configuration paths are not trusted by the privileged process. Reinstall after dependency or system-root updates. Runtime requests cannot change the sandbox profile, trusted roots or executable paths. The transport is still privileged code and is not a defense against vulnerabilities in OpenConnect or the operating system.
+Every decision about the connection is made by one value, `Machine`, and one function, `Machine.handle(event, at: now) -> [Effect]`. It changes the machine and returns the work to do, but performs nothing, so a test checks any decision without a helper, a worker or a timer.
 
-The profile uses Apple's deprecated `sandbox-exec` facility because this is a local installation without Developer ID provisioning. Build checks fail if the facility cannot load the runtime. Future macOS compatibility is not promised.
-
-The privileged helper receives a session cookie through a local socket and forwards it through OpenConnect's standard input. The KAIST password stays in the user session. Passwords, cookies and codes are not arguments or log output. Passwords and codes are never persistent state. A cookie is written to disk only while an upgrade replaces the helper, as [Upgrade compatibility and shutdown](#upgrade-compatibility-and-shutdown) describes. The app retains one KAIST password in memory for the requested connection. Disconnect, a different account, password rejection and process exit discard it. The memory copy avoids reopening Keychain on each renewal. A session adopted from an earlier run of the app has no copy yet, so the app reads the password as soon as it adopts the session. Background access serializes Security calls with file-based Keychain interaction disabled. Only explicit Account Save or Allow Keychain Access permits a macOS dialog. Existing access-control lists are preserved, and the app never grants other executables access. Setup checks secret readability instead of item attributes. The file-based API is deprecated but supports this locally signed app without a provisioning profile. OpenConnect output is classified into fixed status messages. A redacted copy goes to the transport log, `/Library/Logs/auto-kvpn/transport.log`, together with the helper's own network steps. `macos/Helper/TransportLog.swift` removes the helper's session cookie wherever it appears, values after credential, session and personal keys, e-mail addresses, phone numbers, runs of six or more digits and long mixed letter-digit tokens. Lines are cut at 512 bytes. The file is root-owned, readable by the admin group, and moves to `transport.log.1` at 1 MiB, so the log never exceeds 2 MiB. No Mac administrator password is handled by the program.
-
-Repair and removal ask macOS for administrator authorization. Repair uses fixed launchd commands. Removal runs only the script installed in the root-owned helper directory, never a script from a development app or writable checkout.
-
-This is a local single-user trust model. Processes already running as the authorized Mac user can request connection changes. It does not defend against compromise of that user account or an administrator. The locally installed Python interpreter is unprivileged, but it still participates in authentication and must be trusted.
-
-## Network changes
-
-The network transaction uses an IPv4 tunnel and gateway-provided routes. A full tunnel uses two half-default routes so the physical default route is retained. As in vpnc-script, the helper first adds a host route to the VPN server through the current physical router. Without it, a pushed route that covers the server sends the transport's own packets into the tunnel: KAIST's 143.248.0.0/16 covers `kvpn.kaist.ac.kr`. OpenConnect runs the hook with `attempt-reconnect` before each reconnection attempt. The helper then points that host route at the router of the network the Mac is on now. A host route to the server that someone else installed is kept. macOS keeps its own per-destination copies of routes, marked WASCLONED. They are a cache that disappears when a covering route is added, so they never count as an existing server route.
-
-Decisions and verification use one read of the kernel routing table (sysctl `NET_RT_DUMP`) before the changes and one after, instead of a route(8) lookup per route. An existing route to a pushed network is a conflict, and nothing is installed. Route intent is committed to the journal before a route is added. Exit status alone is not accepted as proof: macOS route(8) can exit zero after reporting a routing-socket error. The table read after the additions must show every recorded route with its destination, mask, interface and, for the server route, router. It must also show the server outside the tunnel. Otherwise the recorded routes are removed again.
-
-Cleanup deletes only recorded routes that the table shows with the same destination, mask, interface and, where relevant, router. A route with the same destination on another interface belongs to someone else. A failed table read leaves ownership unconfirmed. Ownership is retained until a later table read shows the route gone and a journal commit succeeds. Failed DNS removal is also retained as incomplete cleanup. The helper retries transient cleanup failures with capped backoff, including after Disconnect. A cleanup pass starts deletions for at most eight seconds, plus at most one already-running five-second system command. Routes it did not reach stay recorded for the next pass. Corrupt or unreadable ownership is never silently replaced by an empty journal. DNS uses a temporary SystemConfiguration Dynamic Store key owned by the helper, as a supplemental resolver. In a split tunnel it matches only KAIST names: `kaist.ac.kr`, `248.143.in-addr.arpa` and the validated domains the gateway passes in `CISCO_DEF_DOMAIN` and `CISCO_SPLIT_DNS`. Every other name keeps using the network's own DNS. This avoids sending unrelated lookups through the KAIST resolver. Reachability and response times still depend on both networks. A full tunnel matches every name. The key disappears on helper exit. Saved Wi-Fi/Ethernet DNS, primary service DNS dictionaries and `/etc/resolv.conf` are never rewritten.
-
-The old terminal implementation delegated to the installed `vpnc-script`, whose macOS cleanup could clear manually configured service DNS. The helper does not invoke that script or arbitrary `/etc/vpnc` hooks. It reproduces only the script's server route and its `attempt-reconnect` repair.
-
-## States and the path to KAIST
-
-The controller reports one of five states. `off`: no connection is requested. `connecting`: signing in, waiting for an SMS code that is read automatically, or starting the tunnel. `waiting`: an automatically retried operation or unavailable path prevents progress. `needs-you` (displayed as Action required): user action is needed to continue. `connected`: the tunnel is configured and KAIST's DNS has answered through it, with no two checks in a row unanswered since. Until the first answer, the state is Connecting. A known offline path overrides cached helper status.
-
-Before a fresh sign-in or resuming a stopped session, the controller checks the physical path. A network change can directly close and rebuild an existing transport without authentication. The path is reported in this order:
-
-| Link | How it is checked | Typical cause and fix |
+| Part | Source | Role |
 | --- | --- | --- |
-| Network | The primary network service and its IPv4 address in SystemConfiguration | No network: wait. A dock on another port: name the service with the saved settings. |
-| Internet | A DNS lookup and Apple's captive check (`captive.apple.com`), bound to the physical interface | A network sign-in page: open it. No DNS server or no answer: open Network Settings. |
-| KVPN server | A TCP connection to `kvpn.kaist.ac.kr:443`, bound to the physical interface | Blocked or down: wait. |
-| Sign-in | The authentication worker | Account, code or Messages access: the matching button. |
-| Tunnel | The helper's report | Three status checks in a row unanswered: Repair Installation. |
-| KAIST | A DNS question bound to the actual tunnel interface, once a minute while configured | One unanswered check: check again after ten seconds, with no visible change. Two in a row: rebuild the transport. |
+| State | [`ConnectionState.swift`](../macos/App/ConnectionState.swift) | What the connection is doing, and the facts known about the helper and the Mac |
+| Events and effects | [`ConnectionEvent.swift`](../macos/App/ConnectionEvent.swift) | Everything that can change the machine, and everything it can ask for |
+| Transitions | [`ConnectionMachine.swift`](../macos/App/ConnectionMachine.swift), [`SignInTransitions.swift`](../macos/App/SignInTransitions.swift), [`TunnelTransitions.swift`](../macos/App/TunnelTransitions.swift) | The rules, grouped by phase |
+| Runner | [`Controller.swift`](../macos/App/Controller.swift) | Turns callbacks into events and executes effects |
+| Display | [`ConnectionDisplay.swift`](../macos/App/ConnectionDisplay.swift) | What the person sees, derived from the machine |
 
-A confirmed reachable KVPN server permits sign-in even if the separate Apple check fails. An unobserved gateway is not treated as ready. New network checks do not reuse an already-running probe from the previous request. The probes are bounded by timeouts of a few seconds and run off the main thread. Each problem is one sentence and at most one fix. The status panel and `auto-kvpn status --json` (`fix`) expose the action. Notifications open the current panel for review. The sign-in worker sends only codes: an error's kind and reason, an HTTP status or a Python exception type, and the reason Messages could not be read (`permission`, `no-messages`, `no-sender`, `database`). `kvpn_sms.py --check` gives the Setup checklist the same reason without signing in. The app writes every sentence from these codes.
+### State
 
-## Recovery and cost
+The machine holds the connection in exactly one of three regions:
 
-The app listens for macOS power and network-path events. It checks the helper every ten seconds while awake. While the tunnel is configured it checks the supplied KAIST DNS servers within a shared five-second budget and runs one physical-network check each minute. Each server's question is sent up to three times within its share, because one UDP datagram can be lost. An unanswered check is repeated after ten seconds. It retains at most 1,440 samples per check, with summaries covering up to 24 hours. Routine probe rounds do not overlap. An explicit Compare Routes additionally runs two concurrent requests to the same DNS endpoint, each with a three-second deadline, bound separately to the tunnel and physical interface. Comparisons coalesce and reject obsolete results. They never request authentication or change network configuration. A connected UDP socket accepts only the requested DNS endpoint, and the response must match the question and report an answer. At most two uncancellable system resolver calls can remain outstanding. It reads the tunnel's byte counters only when the menu or the status is shown. It does not scan processes or capture traffic. Sign-in runs in a short-lived Python process. Messages is queried every two seconds only while a fresh code is pending, until the attempt's end. A code read or typed at any time before that end is accepted, and the worker's code event reports that deadline. Reads stream the relevant time window with a two-second query budget. The sender is filtered in SQL when known. Unrelated messages cannot consume a row limit and hide a valid code. When several fresh codes arrived, the newest is used. An incomplete lookup requests manual entry instead of guessing from partial results. A whole authentication attempt has a five-minute bound. Authentication pages are limited to 1 MiB. Cancelling a worker sends termination and force-stops that owned child after one second if necessary, so a blocked worker cannot hold the next attempt's reader queue. The worker checks its monotonic deadlines after reading input and before accepting a code or consent. An ended code prompt closes its dialog, and its identifier cannot submit to a new attempt.
+- **Off**: no connection is requested, and the helper has confirmed that no transport or session remains, that routes and DNS are removed and that the logout finished.
+- **Disconnecting**: no connection is requested, and the helper has not confirmed all of that yet.
+- **Requested**: a connection is requested and saved. A *phase* says what happens now.
 
-The status item opens a transient NSPopover with one persistent hosting controller. Controller and setup callbacks push state changes to the visible view immediately. A common-mode timer copies statistics every 2, 5, 10 or 30 seconds while the panel is open, defaulting to five seconds. Closing invalidates the timer. The interval is a presentation preference in macOS UserDefaults and does not change helper polling, DNS probing, sign-in or SMS reading. Context-sensitive actions check the controller generation before acting. A displayed Disconnect always means Disconnect. Sections expand inside a scrolling viewport. History clicks retain an absolute selected time across updates and never fill unknown observations.
+| Phase | What happens | Shown as |
+| --- | --- | --- |
+| Observing | Waiting for one helper status before deciding, after launch, Connect, wake, or a helper that answers again | Connecting |
+| Checking path | Checking network, internet and the KVPN server before a sign-in or resume | Connecting |
+| Reading password | Reading the password from Keychain without a dialog | Connecting |
+| Recovering | Rebuilding the transport with the session the helper holds | Connecting |
+| Closing session | Stopping the transport, removing routes and DNS and logging out, before a requested renewal or an account change | Connecting |
+| Signing in | The worker runs. Its steps are started, SMS requested, awaiting code, awaiting consent, finishing | Connecting, or Action required when a code or consent is needed |
+| Starting tunnel | The helper starts OpenConnect with the new session | Connecting |
+| Verifying | The tunnel is configured, and KAIST has not answered through it yet | Connecting |
+| Connected | KAIST answered through the tunnel | Connected |
+| Waiting | An automatic retry is due at a known time, or an event such as the network returning ends the wait | Waiting, or Action required when the cause needs the person |
+| Paused | A sign-in failed after its SMS request, so automatic sign-in waits for **Retry Now** | Action required |
+| Needs Keychain permission | A sign-in or renewal needs the password, and a silent read was refused | Action required |
+| Blocked | Only the person can fix the cause, or the fix is observed from outside, such as a reinstall | Action required, or Waiting when the cause clears by itself |
+| Asleep | The Mac sleeps, and nothing runs | Waiting |
 
-The controller's one timer, set to the machine's next deadline (status poll, retry, KAIST check or sign-in deadline), uses common run-loop modes so native menu tracking and modal dialogs do not pause connection management. History calculations and rendering happen on visible state updates, selected-period changes and the configured visible-only display timer. There is no continuous animation loop. History keeps at most 4,096 state intervals, recovery events and renewal timestamps per collection, and 1,440 comparisons, with summaries limited to a day. Old entries are pruned as new observations arrive. Adjacent observed states coalesce. A long scheduling gap is not filled with assumed health. The live timeline, probes and comparisons are held in memory. Auto KVPN does not run continuous speed tests or send telemetry.
+Data lives only in the state that uses it: a sign-in's deadline only inside Signing in, a retry time only inside Waiting or Recovering, so leaving a state drops them. Beside the connection, the machine keeps facts that every event may update in any state: the helper's last status, its protocol compatibility and how many polls in a row went unanswered, and whether the Mac is awake and online.
 
-Saved Activity is separate from live statistics. The controller supplies typed outcomes and observation times to both. Activity uses the start when completion time is unavailable. The app writes one bounded row per renewal in the user’s SQLite database on a utility queue. Row updates retain the origin, app build, first time of each named stage, first and latest distinct issues, and observed transport stop and logout results. Repeated observations of the same stage or issue create no rows. Opening the store marks unfinished entries from the previous run as unknown and preserves a prior required action. Late updates only affect rows still present, including after Clear Activity.
+Two values outlive phases inside Requested. The *renewal record* follows one renewal until its new tunnel answers KAIST, through pauses, sleep and recovery, so one Activity row describes it. The *credential* says whether the password is in memory, not read yet, or unavailable.
 
-Each write and its retention pruning commit together. Pruning also runs when opening the store or paging through Activity. The store retains up to 1,000 entries from the last 30 days, preserving unresolved rows before retaining the newest completed entries under the count limit. A single writer uses SQLite's rollback journal. Full auto-vacuum reclaims free pages when the store prunes or clears rows. Older files receive a one-time rebuild outside the schema migration transaction. SQLite can retain unused space within partially occupied pages. The UI fetches up to 30 rows per page and up to three recent problems. The visible statistics timer never queries the database. Storage failure leaves connection management available.
+```mermaid
+stateDiagram-v2
+  [*] --> Observing: Connect or launch
+  Observing --> CheckingPath: no usable transport
+  Observing --> Recovering: helper holds a session
+  CheckingPath --> SigningIn: path works, password in memory
+  CheckingPath --> Waiting: a link is broken
+  SigningIn --> StartingTunnel: session received
+  SigningIn --> Paused: failure after the SMS request
+  StartingTunnel --> Verifying: tunnel configured
+  Recovering --> Verifying: tunnel configured
+  Verifying --> Connected: KAIST answers
+  Connected --> Recovering: network change, or KAIST silent twice
+  Connected --> SigningIn: KAIST ended the session at expiry
+  Waiting --> CheckingPath: retry time or network returns
+  Paused --> CheckingPath: Retry Now
+```
 
-The controller subtracts elapsed time since successful authentication from the gateway's reported session lifetime. The helper reports this estimated expiry and the session start separately from transport start. Resume preserves the session times. A working session is never ended early, as with the command-line tool Auto KVPN replaced. After the expiry the controller waits for the transport to close, which happens when KAIST ends the session. It then signs in again without a stop or a logout, because the session has already ended. The helper refuses to restart an expired session, so a tunnel that stops answering past its expiry is closed by the ordinary rebuild and renewed. The menu and CLI show the expiry as the renewal time. Whether KAIST still counts an expired session as active, and would ask to replace it, has not been observed live. **Renew Session…** requires a verified current tunnel and carries the session the person saw. The popover checks that session both before and after confirmation, and the machine renews only when it is still the current one. A new session makes earlier consent obsolete.
+The diagram shows the main paths only. Reading password, Closing session, Needs Keychain permission, Blocked and Asleep sit beside them, and Disconnect leaves every phase for Disconnecting.
 
-A requested renewal verifies credential availability, then stops the transport, removes its routes and DNS, and logs out before signing in. A credential failure leaves the usable tunnel open and records the renewal as needing action. The password of an adopted session is read without a dialog when the session is adopted. A failure keeps the tunnel Connected and shows the Keychain sentence with Open Account Settings, while the working tunnel and its health checks continue, so the grant is repaired while the person is likely present rather than at expiry. Such a warning is not an outage. If it is still open when KAIST ends the session, the renewal begins and records that it needs action. The retained transport keeps its health checks, including after recovery. History and Activity receive the same connectivity observation, independent of credential readiness. The controller saves the origin when renewal begins and counts the outcome once the new tunnel passes the KAIST check. Planned renewal downtime alone does not count as a recovery.
+### Events and effects
 
-Connection intent remains enabled during outages and errors. Missing account access, failed credentials and unsupported configurations stop automatic authentication until corrected. A session cookie already held by the helper is resumed before requesting another sign-in.
+Events come from four sources:
 
-A gateway conflict pauses the existing verified worker inside its HTTPS exchange. It emits a replacement event and deadline, then accepts only an explicit boolean confirmation through its private input pipe until the whole attempt deadline. Replace Other Session continues that exchange without a second sign-in or SMS. Permission is never supplied at worker startup, persisted or inferred from an expiry time. Stop, account changes, sleep, network changes, pipe closure or expiry cancel it. Late replies cannot act on a newer request. An expired or interrupted exchange shows Sign In Again. Consent must come from the current verified exchange.
+- **The person and the command**: Connect, Disconnect, Retry Now, Renew Session, Replace Other Session, a typed code, Save in Account settings, Allow Keychain Access, Compare Routes, and a refresh when the panel opens.
+- **Results of effects**: a helper reply, a worker message or its end, a path report, a KAIST probe result, a route comparison, a password read.
+- **macOS**: a network change, sleep and wake.
+- **The clock**: one tick when the machine's next deadline arrives.
 
-No hourly quota is applied. Retry backoff is capped at thirty seconds and restarts after a network change. Before sending an SMS request, the worker emits an event because delivery may succeed even if its HTTP response is lost. Errors and network/sleep cancellation after that point pause automatic sign-in, with an immediate Retry Now action. The failure and required action remain visible after network recovery. Account rejection, rejected verification, changed pages, unsafe redirects and certificate failures remain distinct. Only explicit account rejection discards the cached password. Explicit Retry, Connect or account changes clear the pause. The pause is in memory, so app restart can attempt the requested connection again. Normal successful renewals remain automatic. Retry is unavailable while authentication is pending.
+Effects ask the outside world to act: send a helper request, start, feed or cancel the worker, read or forget the password, check the path, probe KAIST, compare routes, add a statistics sample, or change an Activity row.
 
-Setup tracks required prerequisites separately from tunnel health and optional permissions. The installer writes a one-time user-owned installation notice once the system payload is installed. The app consumes it on launch and opens Setup or the status panel after its initial checks. A blocked installation cancels any unconsumed notice.
+### Stale replies
 
-launchd starts the menu app after login and starts it again after any exit other than Quit and Disconnect: the app exits with `EX_TEMPFAIL` when macOS or another app quits it, and its LaunchAgent restarts only unsuccessful exits. A copy started outside launchd, from Finder or by `open`, starts the LaunchAgent and leaves, so only launchd's copy runs. A restarted app reconciles the helper's existing tunnel. The helper is a LaunchDaemon that launchd keeps alive.
+Each piece of asynchronous work gets a `WorkID` when it starts, and its result carries that ID back. The state holds the IDs it waits for. A reply whose ID the state does not hold changes nothing. IDs are typed by kind of work, so a probe's ID cannot answer a path check, and they are never reused in one run of the app. This is how a late sign-in result after Disconnect, or a path report from before a network change, is ignored.
 
-The helper reports connected only after the network hook has configured the tunnel address and routes. OpenConnect can keep an encrypted link open when its setup hook fails. A setup-hook failure therefore closes the transport and retries with the retained session. A disconnect-hook failure records teardown evidence and lets the helper's own verified cleanup decide whether to continue. It is never reclassified as failure to set up a new tunnel. Known network outcomes and their retry policy live in `macos/Shared/Recovery.swift`. Unexpected outcomes pause with an explicit unknown diagnosis. See the [failure model](recovery.md).
+### One timer
 
-Notification policy requests an alert for a required action or a sustained online outage. The app checks macOS authorization and banner settings, replaces stale alerts, and records the scheduling result as a fixed diagnostic. Clicking an alert opens current status. The shield uses the same state and warning colors as the panel, with a monochrome preference that preserves the symbol and its accessible description.
+Time is data in the state: a retry time, a sign-in deadline, the next KAIST probe, the next helper poll. `Machine.nextDeadline` is the earliest of them. The runner keeps one timer at that time and sends a clock event when it fires. The timer runs in the common run-loop modes, so menu tracking and modal dialogs do not pause connection management.
 
-The icon is an operational indication, not an end-to-end reachability measurement. No transport can preserve arbitrary application sessions through every network transition. The [usage guide](usage.md#limits) states the supported limits.
+### The runner
 
-## Upgrade compatibility and shutdown
+`Controller` owns no decisions. It writes the saved Connect or Disconnect choice before telling the machine, then feeds events one at a time, executes the returned effects in order, and turns each result back into an event. It holds the KAIST password in memory, because the machine must never contain a secret. It also observes macOS: network changes are coalesced into one event per real change, because a dock produces bursts of path updates.
 
-The helper protocol has its own `major.minor` version, independent of the product version: 2.0 since 0.4.0. A minor version only adds optional fields, which older readers ignore. Status includes the version and the installed helper/runtime identities. Another major version, or a reply without one, is refused by name (for example, a 0.3 helper's protocol 1 reads as 1.0), stops new authentication and offers installation help. Only a complete compatible helper response can confirm Disconnected. The installer uses a read-only readiness check on the new helper before committing replacement. Rollback can restart an older helper without invoking newer command flags on it.
+The status panel, the menu bar icon, notifications and `auto-kvpn status` read the machine through `ConnectionDisplay`, which derives the shown state, the sentence and the problem with its fix. Nothing displayed is stored separately, so the display cannot disagree with the state.
 
-Preferences have a separately versioned format. The original unversioned fields are read as format 1. Unknown formats, malformed files and read errors are preserved and reported. Saving is refused until the file is recovered. Passwords remain separate in Keychain. These compatibility boundaries and release steps are described in [development](development.md).
+## Sign-in
 
-Every intent, account or network change invalidates earlier authentication, helper-response and path-check callbacks. Saving the same account preserves its recovery and renewal identity. A healthy tunnel stays running. Repair during recovery remains an assisted outcome in both statistics and Activity. Tunnel changes also invalidate delay samples. Requests already sent to the helper remain ordered on a serial worker, so Disconnect queues Stop after an in-flight Start and waits for a confirmed stopped state. Changing accounts clears even a stopped helper session before another account can sign in.
+The sign-in worker follows KAIST's web sign-in in [`kvpn_gateway.py`](../kvpn_gateway.py) and reports each step to the app. Before it asks KAIST to send the SMS, it announces the request, because the text may be delivered even if the reply is lost. From that moment every failure pauses automatic sign-in instead of retrying, so that one problem cannot send many texts, and no control may start another sign-in.
 
-The helper signals only its owned OpenConnect child. Transport recovery and shutdown use SIGHUP, which closes the transport without OpenConnect's own logout. Repeated requests preserve the original eight-second force-stop deadline. For renewal or Disconnect, the helper keeps its own cookie privately until the child exits and connection-owned routes and DNS are removed. It reports the observed stop duration from a monotonic clock, process termination reason and status, and whether its grace timer sent SIGKILL. This evidence is available while logout is pending and remains available when logout finishes.
+The code comes from Messages when the app has Full Disk Access: [`kvpn_sms.py`](../kvpn_sms.py) reads the Messages database read-only every two seconds and takes the newest code from the KVPN sender that arrived after the request. Without access, or when the sender is not known, the app asks the person to type it. Automatic reading and typing share one deadline, the end of the whole attempt, five minutes after it started.
 
-A separate ephemeral URLSession sends one GET to the fixed KAIST logout endpoint after teardown, with a 15-second request/resource timeout. It uses the same installed system-root snapshot as OpenConnect, validates the gateway hostname, disables cookie/credential storage and caching, follows no redirects, and downloads no response body. A same-origin redirect to sign-in or a successful HTTP response records request acceptance. Rejection, timeout, DNS, connection and TLS-verification failures have distinct fixed outcomes. Unclassified failures remain marked as failed. The helper status includes an optional HTTP status or Foundation URL error code alongside the existing outcome. Request acceptance and replacement tunnel verification are separate observations.
+When KAIST reports another active session, the worker stops inside its verified exchange and asks for consent. **Replace Other Session** sends an explicit confirmation through the worker's input and the same sign-in continues without a second SMS. Consent is never given at worker start, saved, or inferred.
 
-OpenConnect's NC logout closes its tunnel connection before opening HTTPS for logout. Doing the request separately after cleanup avoids depending on a stopped tunnel for routing or DNS, and gives HTTP logout its own timeout instead of the child process's shutdown deadline. The helper remains in stopping state through logout, so a fresh sign-in cannot race it. Only the helper's own session cookie is used. Other-session confirmation remains explicit.
+The worker reports only codes: an error kind and reason, an HTTP status, a Python exception type, or why Messages could not be read (`permission`, `no-messages`, `no-sender`, `database`). The app turns them into a [`Problem`](#problems).
 
-An upgrade or reinstall keeps the session. Before stopping the installed helper, the installer runs that helper's `--hand-over` request. The helper writes the session cookie and its times to `/var/run/auto-kvpn-helper/session.json`, which only root can read, and closes OpenConnect. When launchd then stops it, it does not log out. The new helper reads and deletes the file when it starts. It ignores a file that is not a private root-owned regular file, one written before the Mac last started or more than ten minutes ago, and a session that has expired or claims more than ten hours. `macos/Helper/SessionHandoff.swift` owns these checks. The restarted app finds the session available and resumes it without a sign-in or SMS. An explicit Stop deletes the file and logs out. A restart of the Mac and removal stop the helper without a hand-over, so they log out as before. Helpers before 0.3.17 cannot hand over, so an upgrade from them logs out once. If installation fails and rolls back, the restored helper adopts the kept session in the same way.
+## Recovery and renewal
 
-Without a hand-over, route cleanup and logout on helper shutdown are best effort within the ten-second exit limit set in the service definition. A restart or removal can therefore still leave a gateway session that requires confirmation. The retained journal lets the next helper retry cleanup. Removal does not erase an incomplete journal.
+- **Path check.** Before a sign-in or resume, [`PathCheck.swift`](../macos/App/PathCheck.swift) checks the links Network › Internet › KVPN server in order, bound to the physical interface, and reports the first broken one. No SMS is requested before the server answers. Apple's captive check is supporting evidence only and cannot block a reachable server.
+- **Resume first.** After wake or a network change, the helper's held session is resumed before any new sign-in is considered, so a move costs no SMS while KAIST accepts the session.
+- **KAIST probe.** While connected, the app asks KAIST's DNS through the tunnel once a minute. One unanswered check is repeated after ten seconds, and only the second in a row rebuilds the transport, because one UDP reply can be lost.
+- **Retries.** Automatic retries wait 2, 5, 10, 20, then 30 seconds ([`macos/Shared/Recovery.swift`](../macos/Shared/Recovery.swift)). A network change and a verified connection reset the delay.
+- **Renewal at expiry.** A working session is never ended early. Past the session's expiry, the app waits until KAIST ends the session and the transport closes, then signs in again without a logout, because the session is already gone. The helper refuses to restart an expired session, so a tunnel that stops answering after expiry also leads to a sign-in.
+- **Requested renewal.** **Renew Session…** acts only on the session the person saw. It reads the password first and keeps the tunnel if that fails, then stops the transport, removes routes and DNS, logs out and signs in.
+- **Counting.** A renewal or recovery counts once its new tunnel answers KAIST, with whether it needed the person, the same in History, Activity and `status --json`.
 
-The saved password's Keychain access list trusts the app that created it. This app is signed with a local certificate that has no Apple Team ID. For such apps macOS appears to record the trust by a hash of the code, which changes with every build, so a rebuilt app can lose silent access even with the same certificate. This is inferred from the Keychain error seen after a reinstall, not verified. A Team ID from the Apple Developer Program, or the data-protection keychain with a provisioning profile, would keep access across builds. Neither is available to this local installation. Auto KVPN therefore checks access as soon as it adopts a session after an upgrade, and asks then. Choosing **Always Allow** restores silent access for that build.
+## Problems
+
+Everything that stops, interrupts or holds a requested connection is one case of the closed enum `Problem` in [`Problem.swift`](../macos/App/Problem.swift). A new cause is a new case, and the compiler then lists every derivation to complete. From each case the app derives:
+
+- the **link** of the path it breaks: Network, Internet, KVPN server, Sign-in, Tunnel or KAIST.
+- the one **sentence** the person reads, and the one **fix** the panel offers, such as *Open Network Settings…* or *Replace Other Session*.
+- whether it **needs the person** (Action required) or Auto KVPN keeps trying (Waiting).
+- how long to wait before a **notification**.
+- the **Activity cause** and **renewal issue** names it is saved under. These names are a stored format, so they stay stable when cases change.
+
+| Link | Example cases |
+| --- | --- |
+| Network | no network, no address, asleep |
+| Internet | captive portal, no DNS server, DNS not answering, internet unreachable |
+| KVPN server | server unreachable, server not confirmed |
+| Sign-in | no account, Keychain problem, unreadable settings, choice not saved, a sign-in failure (code needed, consent needed, account rejected, code timed out, page changed, and others), session expired before start |
+| Tunnel | helper unanswered, helper incompatible, helper refused, a network failure reported by the helper |
+| KAIST | KAIST silent through the tunnel |
+
+An unknown cause stays unknown: an unclassified reply becomes an unexpected-error case with Retry, never a guessed fix.
+
+## The helper protocol
+
+The app and the helper exchange the types of [`HelperProtocol.swift`](../macos/Shared/HelperProtocol.swift), which the app, the helper and the test fakes all compile, so a renamed field fails to build.
+
+- **Requests** are fixed operations: `status`, `start` with a session grant (a bounded cookie and its remaining lifetime), `resume`, `stop`, `hand-over` and the network hook's values. None can name a program, a server, a route or a process. Requests are decoded with exact keys, so an unknown field is refused.
+- **Status** reports the transport phase (stopped, starting, connected, reconnecting, stopping or logging out), the tunnel's interface, address, DNS and route scope, the session's times, the network condition (clean, failed, or failed with cleanup pending), the evidence of the last stop and logout, and the installed build.
+- **Refusals** are fixed codes: invalid request, unsupported operation, not permitted, session required, operation failed.
+
+The protocol carries its own `major.minor` version, independent of the product version. A reader accepts its own major version with any minor version, because a minor version only adds optional fields. Another major version, or a reply without a version, is refused by name: the app shows that the helper is incompatible, starts no sign-in, and offers installation help. Dates are ISO 8601 in UTC.
+
+The helper keeps its own state in one private value, from which the reported phase is derived. It owns exactly one OpenConnect child and signals only that child: SIGHUP to close the transport without OpenConnect's own logout, and SIGKILL if it has not exited after eight seconds. While a network hook or cleanup runs, status is answered from the latest state, so a slow hook never looks like a dead helper.
+
+## The helper's network changes
+
+[`NetworkConfiguration.swift`](../macos/Helper/NetworkConfiguration.swift) applies the gateway's IPv4 routes as one transaction:
+
+- It reads the kernel routing table once before and once after the changes ([`RoutingTable.swift`](../macos/Helper/RoutingTable.swift)). An existing route to a pushed network, an IPv6 tunnel address or an excluded route is a conflict, and nothing is installed.
+- It adds a host route to the VPN server through the physical router first, because KAIST's 143.248.0.0/16 covers the server. Before each OpenConnect reconnection (`attempt-reconnect`) it points that route at the current network's router, as vpnc-script does.
+- A full tunnel uses two half-default routes, so the physical default route stays.
+- Each route is written to the journal `/var/run/auto-kvpn-helper/routes.json` before it is added. The table read afterwards must show every recorded route as intended. The exit status of route(8) is not trusted, because it can exit zero after a routing-socket error.
+- Cleanup deletes only recorded routes that the table still shows unchanged, and keeps the record until a later read shows the route gone. Unreadable or corrupt ownership is kept, never treated as empty. Transient failures are retried with a capped delay, also after Disconnect.
+
+DNS is a supplemental resolver in a temporary SystemConfiguration Dynamic Store key owned by the helper. In a split tunnel it matches only KAIST names: `kaist.ac.kr`, `248.143.in-addr.arpa` and the validated domains the gateway sends. In a full tunnel it matches every name. The key disappears with the helper. Saved Wi-Fi and Ethernet DNS and `/etc/resolv.conf` are never written.
+
+After a Stop, a separate HTTPS request logs the session out, once the transport has ended and its routes and DNS are removed, so the logout does not depend on a closing tunnel. It has its own 15-second timeout, follows no redirects and records a fixed outcome with any HTTP status or URL error.
+
+## Upgrades keep the session
+
+Before the installer stops the installed helper, it asks that helper to hand over. The helper writes the session cookie and its times to `/var/run/auto-kvpn-helper/session.json`, readable by root only, and closes OpenConnect without a logout. The new helper reads and deletes the file at start. It ignores a file that is not a private root-owned regular file, that was written before the Mac last started or more than ten minutes ago, or whose session has expired or claims more than ten hours ([`SessionHandoff.swift`](../macos/Helper/SessionHandoff.swift)). The restarted app then finds a held session and resumes it. Disconnect, removal and a restart of the Mac do not hand over, so they log out.
+
+## Secrets and privilege
+
+| Secret | Where it lives | Never |
+| --- | --- | --- |
+| KAIST password | The login Keychain, and the app's memory while a connection is requested | In the machine, arguments, logs, Activity or status |
+| Session cookie | The worker until it returns, the helper's memory, OpenConnect's standard input | In arguments, logs or status. On disk only in the hand-over file during an upgrade |
+| SMS code | The worker, and the code event in the app, whose description is redacted | Saved anywhere |
+| Mac administrator password | macOS's own prompt during install, repair and removal | Seen by the app |
+
+The app reads Keychain with file-based Keychain interaction turned off, so a background read never opens a dialog. Only **Save** and **Allow Keychain Access** may. A failed read is not a wrong password and never deletes the item. The app is signed locally without an Apple Team ID, so macOS appears to tie Keychain trust to each build, and a reinstall can lose silent access. The app therefore reads the password as soon as it adopts a session after an upgrade, and asks while the tunnel still works.
+
+The helper's privilege is narrow. It accepts the fixed requests above from the installing user's ID only, and the network hook only from a root peer that is its own OpenConnect process. The destination is fixed to `kvpn.kaist.ac.kr`. OpenConnect and its whole library chain are copied into the root-owned `/Library/PrivilegedHelperTools/local.auto-kvpn`, and it runs under the fixed sandbox profile [`Transport.sb`](../macos/Helper/Transport.sb). The profile blocks Homebrew and user configuration, limits executable mappings to the installed runtime and macOS, and limits subprocesses to the network hook started through `/bin/sh` and the system shells it hands to. TLS trusts a root-owned snapshot of the macOS system roots taken at build time.
+
+The transport log keeps OpenConnect's messages and the helper's network steps with the cookie, credentials, e-mail addresses, phone numbers and long digit runs removed ([`TransportLog.swift`](../macos/Helper/TransportLog.swift)).
+
+This is a single-user trust model. Any program running as the installing user can request connection changes through the command. It does not defend against a compromised user account or administrator. The sandbox uses Apple's deprecated `sandbox-exec`, because a local installation has no Developer ID provisioning. The build fails if the profile cannot load the runtime.
+
+## Data on disk
+
+| Location | Owner | Holds |
+| --- | --- | --- |
+| `~/Library/Application Support/auto-kvpn/preferences.json` | App | Account name, realm, the saved Connect choice and its format version. Unknown or damaged files are kept and reported, never overwritten. |
+| `~/Library/Application Support/auto-kvpn/activity.sqlite3` | App | Saved Activity: problems and renewals with their stages and outcomes, for 30 days or 1,000 entries, unresolved entries kept first. One writer on a background queue. A storage error leaves the connection working. |
+| `~/Library/Preferences/local.auto-kvpn.app.plist` | App | Icon style and the panel's refresh interval |
+| Login Keychain | App | The KAIST password |
+| `/var/run/auto-kvpn-helper/routes.json` | Helper | The route journal. Under `/var/run`, so a restart of the Mac clears it with the routes. |
+| `/var/run/auto-kvpn-helper/session.json` | Helper | The session during an upgrade only |
+| `/Library/Logs/auto-kvpn/transport.log` | Helper | The redacted transport log, at most two files of 1 MiB |
+
+Live history, probe samples and recent diagnostic messages are held in memory with fixed caps and reset with the app.
+
+## Timing
+
+| Constant | Value | Reason |
+| --- | --- | --- |
+| Helper status poll | 10 s while awake | Notices a stopped transport soon, at little cost |
+| Helper counted as unanswered | 3 polls in a row (30 s) | A loaded Mac can delay one reply |
+| KAIST probe | every 60 s, one recheck after 10 s | A dead tunnel is noticed within about seventy seconds, and one lost reply changes nothing |
+| KAIST probe budget | 5 s for all DNS servers, each question sent up to three times | One UDP datagram can be lost |
+| Retry delays | 2, 5, 10, 20, then 30 s | Fast first retries, and a cap so a down server is retried twice a minute |
+| Sign-in attempt | 300 s | Long enough to notice a notification and type a code, short enough that a stuck sign-in cannot hold a renewal. The code deadline is the same. |
+| Notification delay | at once when only the person can act, 60 s for a local network problem, 180 s for an unreachable KVPN server, 300 s for an outage without a known cause while online | A dock or Wi-Fi often settles within a minute, and KAIST's server is down for maintenance for minutes at a time |
+| Route comparison | 3 s per path | Bounded, so a blocked direct path ends the comparison |
+| Transport stop | SIGKILL after 8 s | OpenConnect must not hold the helper |
+| Route cleanup pass | starts deletions for at most 8 s | The helper's lock and launchd's ten-second exit limit are not held up. Routes not reached stay in the journal. |
+| Logout request | 15 s | Its own limit, separate from the transport's stop |
+| Socket replies | 10 s, 60 s for the network hook | A hook may be installing many routes |
+| Hand-over file | at most 10 minutes old | The installer starts the new helper within seconds |
+| History and samples | 24 hours, at most 1,440 samples and 4,096 intervals | A day of one-minute samples, bounded memory |

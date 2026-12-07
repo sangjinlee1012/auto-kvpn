@@ -12,4 +12,4 @@ new file needs no source list.
 | `Client/` | The `auto-kvpn` command | `auto-kvpn` |
 
 A resource sits in the folder of the binary that ships it, and the build copies it from there.
-[docs/architecture.md](../docs/architecture.md) describes what each file owns.
+[docs/architecture.md](../docs/architecture.md) explains how the parts work together.
