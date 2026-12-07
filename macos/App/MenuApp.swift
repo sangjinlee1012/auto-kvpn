@@ -79,11 +79,11 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
                 self?.finishQuitIfPossible()
             }
             try server.start(path: appSocket, owner: getuid()) { [weak self] line, _ in
-                let reply: [String: Any]
+                let reply: CommandReply
                 if let line, let body = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] {
-                    reply = DispatchQueue.main.sync { self?.controller.handle(body) ?? ["error": "App is stopping."] }
-                } else { reply = ["error": "Invalid or incomplete request."] }
-                return (try? JSONSerialization.data(withJSONObject: reply, options: [.sortedKeys])) ?? Data()
+                    reply = DispatchQueue.main.sync { self?.controller.handle(body) ?? .error("App is stopping.") }
+                } else { reply = .error("Invalid or incomplete request.") }
+                return reply.encoded()
             }
             update()
             if !setup.installationComplete && UserDefaults.standard.bool(forKey: "settingsOpenAtExit") {

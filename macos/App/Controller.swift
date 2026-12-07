@@ -276,21 +276,22 @@ final class Controller {
 
     // MARK: Requests from the menu and the command
 
-    func handle(_ body: [String: Any]) -> [String: Any] {
-        guard body.count == 1, let operation = body["operation"] as? String else { return ["error": "Invalid request."] }
+    /// One request of the `auto-kvpn` command.
+    func handle(_ body: [String: Any]) -> CommandReply {
+        guard body.count == 1, let operation = body["operation"] as? String else { return .error("Invalid request.") }
         switch operation {
         case "connect":
             connect()
-            if !settings.desired { return ["error": display.sentence] }
+            if !settings.desired { return .error(display.sentence) }
         case "disconnect":
             if case .failed(let problem) = disconnect() {
-                return ["error": "The tunnel is stopping, but the saved connection choice could not be updated. " + problem.sentence]
+                return .error("The tunnel is stopping, but the saved connection choice could not be updated. " + problem.sentence)
             }
         case "status": break
-        case "activity": return ["activity": activity]
-        default: return ["error": "Unsupported operation."]
+        case "activity": return .activity(activity)
+        default: return .error("Unsupported operation.")
         }
-        return status()
+        return .status(status())
     }
 
     /// Save Connect, then request the connection. A repeated Connect only retries what waits for the person.
@@ -392,57 +393,48 @@ final class Controller {
         waiting.forEach { $0() }
     }
 
-    /// The machine-readable state for `auto-kvpn status --json`. Never contains a password, cookie or code.
-    func status() -> [String: Any] {
-        let iso = ISO8601DateFormatter()
-        let shown = display
-        var tunnelStatus: [String: Any] = [:]
-        if shown.connection == .connected {
-            tunnelStatus["interface"] = helperStatus?.tunnel?.interface ?? ""
-            tunnelStatus["address"] = helperStatus?.tunnel?.address ?? ""
-            tunnelStatus["routes"] = helperStatus?.tunnel?.routes.rawValue ?? ""
-            if let since = statistics.connectedSince { tunnelStatus["connected_at"] = iso.string(from: since) }
-            if let renewsAt { tunnelStatus["renews_at"] = iso.string(from: renewsAt) }
-            if case .held(let times)? = helperStatus?.session {
-                tunnelStatus["session_started_at"] = iso.string(from: times.startedAt)
-            }
+    /// The machine-readable state for `auto-kvpn status --json` (CLI-2).
+    func status() -> StatusReport {
+        let time = now()
+        let shown = Display(machine, at: time)
+        let connected = shown.connection == .connected
+        var tunnel = StatusReport.Tunnel()
+        if connected {
+            tunnel.interface = helperStatus?.tunnel?.interface ?? ""
+            tunnel.address = helperStatus?.tunnel?.address ?? ""
+            tunnel.routes = helperStatus?.tunnel?.routes.rawValue ?? ""
+            tunnel.connectedAt = statistics.connectedSince
+            tunnel.renewsAt = renewsAt
+            if case .held(let times)? = helperStatus?.session { tunnel.sessionStartedAt = times.startedAt }
         }
         var path: [String: String] = [:]
-        let known = shown.links
-        for link in PathLink.allCases { path[link.rawValue] = known[link].map { $0 ? "ok" : "broken" } ?? "unknown" }
-        var measured: [String: Any] = ["interruptions_today": statistics.interruptionsToday,
-                                       "longest_gap_today_seconds": Int(statistics.longestGapToday),
-                                       "monitoring_since": iso.string(from: statistics.monitoringSince),
-                                       "automatic_recoveries": statistics.automaticRecoveries,
-                                       "recoveries_needing_attention": statistics.recoveriesNeedingAttention,
-                                       "expiry_renewals": statistics.scheduledRenewals,
-                                       "requested_renewals": statistics.requestedRenewals]
-        if let recovery = statistics.lastRecovery {
-            measured["last_recovery"] = ["completed_at": iso.string(from: recovery.completedAt),
-                                         "seconds": recovery.seconds, "needed_attention": recovery.neededAttention]
+        for link in PathLink.allCases { path[link.rawValue] = shown.links[link].map { $0 ? "ok" : "broken" } ?? "unknown" }
+        let recovery = statistics.lastRecovery.map {
+            StatusReport.LastRecovery(completedAt: $0.completedAt, seconds: $0.seconds, neededAttention: $0.neededAttention)
         }
-        if let first = statistics.firstConnectedAt { measured["first_connected_at"] = iso.string(from: first) }
-        if let renewal = statistics.lastRenewalAt { measured["last_renewal_at"] = iso.string(from: renewal) }
-        for (name, history) in [("vpn_check", statistics.kaist), ("network_check", statistics.internet)] {
-            let summary = ProbeSummary(history, at: now())
-            var value: [String: Any] = ["samples_last_hour": summary.samples.count, "answered_last_hour": summary.answered,
-                                       "fresh": summary.isFresh, "interpretation": summary.interpretation]
-            if let latest = summary.latest { value["checked_at"] = iso.string(from: latest.time) }
-            if let median = summary.median { value["median_ms_last_hour"] = median }
-            measured[name] = value
+        // One decimal place: the probes' resolution, without float noise.
+        let tenth: (Double) -> Double = { ($0 * 10).rounded() / 10 }
+        var measured = StatusReport.Measured(
+            interruptionsToday: statistics.interruptionsToday, longestGapTodaySeconds: Int(statistics.longestGapToday),
+            monitoringSince: statistics.monitoringSince, automaticRecoveries: statistics.automaticRecoveries,
+            recoveriesNeedingAttention: statistics.recoveriesNeedingAttention, expiryRenewals: statistics.scheduledRenewals,
+            requestedRenewals: statistics.requestedRenewals, lastRecovery: recovery,
+            firstConnectedAt: statistics.firstConnectedAt, lastRenewalAt: statistics.lastRenewalAt,
+            vpnCheck: StatusReport.Check(ProbeSummary(statistics.kaist, at: time)),
+            networkCheck: StatusReport.Check(ProbeSummary(statistics.internet, at: time)),
+            kaistDelayMs: statistics.kaist.last?.milliseconds.map(tenth),
+            internetDelayMs: statistics.internet.last?.milliseconds.map(tenth))
+        if connected, let interface = helperStatus?.tunnel?.interface, let traffic = Statistics.traffic(interface: interface) {
+            measured.receivedBytes = traffic.received
+            measured.sentBytes = traffic.sent
         }
-        if let value = statistics.kaist.last?.milliseconds { measured["kaist_delay_ms"] = (value * 10).rounded() / 10 }
-        if let value = statistics.internet.last?.milliseconds { measured["internet_delay_ms"] = (value * 10).rounded() / 10 }
-        if shown.connection == .connected, let interface = helperStatus?.tunnel?.interface,
-           let traffic = Statistics.traffic(interface: interface) {
-            measured["received_bytes"] = traffic.received
-            measured["sent_bytes"] = traffic.sent
-        }
-        return ["version": applicationVersion, "requested": settings.desired, "connection": shown.connection.rawValue,
-                "build": ["app": applicationVersion, "helper": helperStatus?.build.version ?? "unknown",
-                          "openconnect": helperStatus?.build.openConnect ?? "unknown"],
-                "message": shown.sentence, "fix": shown.fix?.rawValue ?? NSNull(), "path": path,
-                "tunnel": tunnelStatus, "statistics": measured]
+        return StatusReport(
+            format: FormatVersions.statusReport, version: applicationVersion, requested: settings.desired,
+            connection: shown.connection,
+            build: StatusReport.Build(app: applicationVersion, helper: helperStatus?.build.version ?? "unknown",
+                                      openconnect: helperStatus?.build.openConnect ?? "unknown"),
+            message: shown.sentence, fix: shown.fix?.rawValue, deadline: shown.deadline?.date, path: path,
+            tunnel: tunnel, statistics: measured)
     }
 
     // MARK: macOS

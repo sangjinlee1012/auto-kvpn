@@ -144,10 +144,12 @@ While connecting or connected, repeated Connect requests keep the same attempt o
 
 | JSON field | Meaning |
 | --- | --- |
+| `format` | The report's format, `"1.0"`. A new minor number only adds fields. A script should refuse another major number. |
 | `version`, `build` | Running app version, plus app, helper and OpenConnect identities. |
 | `requested` | Whether the connection is requested. |
-| `connection` | `off`, `connecting`, `waiting`, `needs-you` (shown as Action required) or `connected`. |
+| `connection` | `off`, `connecting`, `renewing`, `waiting`, `needs-you` (shown as Action required) or `connected`. |
 | `message`, `fix` | Explanation and offered action, or null for no action. |
+| `deadline` | Until when a typed code or a consent to replace another session is accepted, or null. |
 | `path` | Each link as `ok`, `broken` or `unknown`. |
 | `tunnel` | When connected: interface, address, split or full routing, and the `connected_at`, `session_started_at` and `renews_at` times when available. |
 | `statistics` | Today's recovered interruptions and longest observed gap in seconds, latest delays in milliseconds, and tunnel byte counts when available. |

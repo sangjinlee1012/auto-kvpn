@@ -147,8 +147,7 @@ struct ControllerTests {
     @Test func recentDiagnosticsAlwaysFitTheCommandProtocolAndKeepTheLatestMessage() throws {
         let fixture = ControllerFixture()
         for index in 0..<250 { fixture.controller.note("\(index) " + String(repeating: "문제 ", count: 100)) }
-        let response = fixture.controller.handle(["operation": "activity"])
-        let bytes = try JSONSerialization.data(withJSONObject: response)
+        let bytes = fixture.controller.handle(["operation": "activity"]).encoded()
         #expect(bytes.count + 1 <= maximumMessage)
         #expect(fixture.controller.activity.last?.contains("249 ") == true)
     }
@@ -206,9 +205,9 @@ struct ControllerTests {
         #expect(fixture.operations.filter { $0 == "stop" }.count == 1)
         #expect(fixture.controller.statistics.interruptionsToday == 0)
         #expect(fixture.controller.statistics.renewalCount(in: .hour, at: fixture.now) == 1)
-        let statistics = try #require(fixture.controller.status()["statistics"] as? [String: Any])
-        #expect(statistics["expiry_renewals"] as? Int == 0)
-        #expect(statistics["requested_renewals"] as? Int == 1)
+        let statistics = fixture.controller.status().statistics
+        #expect(statistics.expiryRenewals == 0)
+        #expect(statistics.requestedRenewals == 1)
 
         let database = try ActivityDatabase(path: ":memory:", now: fixture.now)
         for change in fixture.activityChanges { try database.record(change, at: fixture.now) }
@@ -519,7 +518,7 @@ struct ControllerTests {
 
     /// The old command-line tool's policy: a working session is never logged out early. Renewal begins when
     /// KAIST has ended the session and its transport has closed, and it is counted once the new tunnel answers.
-    /// Checks PRG-2 and RNW-1.
+    /// Checks PRG-2, RNW-1, RNW-2 and CLI-2.
     @Test func aSessionIsRenewedAfterKAISTEndsItAtExpiryWithoutALogout() throws {
         let fixture = ControllerFixture()
         let signedInAt = fixture.now
@@ -540,6 +539,9 @@ struct ControllerTests {
         fixture.controller.refresh()
         #expect(fixture.authentication.starts == 2)
         #expect(!fixture.operations.contains("stop"))
+        // The renewal is shown, and reported to scripts, as Renewing.
+        #expect(fixture.controller.display.connection == .renewing)
+        #expect(fixture.controller.status().connection == .renewing)
         let added = fixture.activityChanges.compactMap { change -> ActivityEntry? in
             if case .add(let entry) = change { return entry }
             return nil
@@ -604,9 +606,9 @@ struct ControllerTests {
     @Test func aFailedSaveIsNotReportedAsAnAcceptedCommand() {
         let fixture = ControllerFixture()
         fixture.saveError = KVPNError.message("Disk unavailable.")
-        #expect(fixture.controller.handle(["operation": "connect"])["error"] != nil)
+        guard case .error = fixture.controller.handle(["operation": "connect"]) else { Issue.record("connect was accepted"); return }
         #expect(fixture.authentication.starts == 0)
-        #expect(fixture.controller.handle(["operation": "disconnect"])["error"] != nil)
+        guard case .error = fixture.controller.handle(["operation": "disconnect"]) else { Issue.record("disconnect was accepted"); return }
         #expect(fixture.operations.contains("stop"))
     }
 
@@ -725,7 +727,7 @@ struct ControllerTests {
         fixture.controller.connect()
         #expect(fixture.controller.display.connection == .actionRequired)
         #expect(fixture.controller.display.problem?.fix == .signInPage)
-        #expect(fixture.controller.status()["fix"] as? String == "sign-in-page")
+        #expect(fixture.controller.status().fix == "sign-in-page")
         // Signing in to the portal is noticed by the next check, without Retry Now.
         fixture.internet = .reachable(milliseconds: 9)
         fixture.server = .reachable(milliseconds: 8)
@@ -746,7 +748,7 @@ struct ControllerTests {
         #expect(fixture.authentication.cancellations == cancellations)
         // The app owns the sentence: the worker sends only the reason.
         #expect(fixture.controller.display.sentence.contains("Turn on Auto KVPN in Full Disk Access"))
-        #expect(fixture.controller.status()["fix"] as? String == "full-disk-access")
+        #expect(fixture.controller.status().fix == "full-disk-access")
         fixture.authentication.event?(["event": "error", "kind": "code", "reason": "permission"])
         #expect(fixture.controller.display.connection == .actionRequired)
         #expect(fixture.controller.display.sentence.contains("allow Auto KVPN in Full Disk Access"))
@@ -927,19 +929,42 @@ struct ControllerTests {
         #expect(fixture.controller.display.actions.contains(.retryNow))
     }
 
+    /// The real `status --json` output decodes as `StatusReport`, with exactly the declared fields, every link,
+    /// the renewal time and the measured delay.
     /// Checks CLI-2.
-    @Test func connectedTunnelReportsEveryLinkAndItsRenewal() {
+    @Test func statusReportsEveryLinkAndItsRenewalInTheDeclaredFormat() throws {
         let fixture = ControllerFixture()
         fixture.kaistAnswers = [14]
         fixture.controller.connect()
         fixture.deliverSession()
         fixture.advance(2)
         #expect(fixture.controller.display.connection == .connected)
-        let status = fixture.controller.status()
-        #expect(status["connection"] as? String == "connected")
-        #expect((status["path"] as? [String: String])?.values.allSatisfy { $0 == "ok" } == true)
-        #expect((status["statistics"] as? [String: Any])?["kaist_delay_ms"] as? Double == 14)
-        #expect((status["tunnel"] as? [String: Any])?["renews_at"] != nil)
+        let bytes = fixture.controller.handle(["operation": "status"]).encoded()
+        let report = try StatusReport.decode(bytes)
+        #expect(report == fixture.controller.status())
+        #expect(report.format == FormatVersion(major: 1, minor: 0))
+        #expect(report.connection == .connected)
+        #expect(report.path.count == 6 && report.path.values.allSatisfy { $0 == "ok" })
+        #expect(report.statistics.kaistDelayMs == 14)
+        #expect(report.tunnel.renewsAt == fixture.now.addingTimeInterval(36_000 - 2))
+        let json = try #require(try JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        #expect(json["format"] as? String == "1.0")
+        #expect(json["connection"] as? String == "connected")
+        #expect(json["fix"] is NSNull)
+        #expect(json["deadline"] is NSNull)
+        #expect(Set(json.keys) == ["format", "version", "requested", "connection", "build", "message", "fix", "deadline",
+                                   "path", "tunnel", "statistics"])
+        #expect(Set((json["build"] as? [String: Any] ?? [:]).keys) == ["app", "helper", "openconnect"])
+        #expect(Set((json["tunnel"] as? [String: Any] ?? [:]).keys)
+            == ["interface", "address", "routes", "connected_at", "renews_at", "session_started_at"])
+        let statistics = try #require(json["statistics"] as? [String: Any])
+        // The traffic counters read the real interface of that name, which a Mac may or may not have.
+        #expect(Set(statistics.keys).subtracting(["received_bytes", "sent_bytes"]) == ["interruptions_today", "longest_gap_today_seconds", "monitoring_since",
+                                         "automatic_recoveries", "recoveries_needing_attention", "expiry_renewals",
+                                         "requested_renewals", "first_connected_at", "vpn_check", "network_check",
+                                         "kaist_delay_ms", "internet_delay_ms"])
+        #expect(Set((statistics["vpn_check"] as? [String: Any] ?? [:]).keys)
+            == ["samples_last_hour", "answered_last_hour", "fresh", "interpretation", "checked_at", "median_ms_last_hour"])
     }
 
     /// Checks REC-4.
