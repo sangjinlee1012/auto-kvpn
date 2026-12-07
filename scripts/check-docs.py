@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the documentation rules that a program can judge.
 
-docs/development.md lists these rules under "Project tools". Each check below states its reason.
+docs/development.md lists these rules under "Documentation check". Each check below states its reason.
 Rules that only a reader can judge, such as whether a page explains rather than restates code,
 are left to review.
 

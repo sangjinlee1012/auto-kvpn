@@ -1,82 +1,148 @@
 # Development and verification
 
-See [installation requirements](installation.md#requirements). The normal development entry points are:
+This guide is for working on Auto KVPN: the tools of the project, how the tests are built, how a version is released, and the live checks that only the installed app on a real network can pass. [Architecture](architecture.md) explains how the program is built, and the [requirements](requirements/index.md) say what it must do.
+
+A development Mac needs the [installation requirements](installation.md#requirements). Everyday work uses three commands:
 
 ```sh
-./scripts/test.sh
-./scripts/create-signing-certificate.sh
-./scripts/build.sh
+./scripts/test.sh                        # offline checks, about 10 s plus the help build
+./scripts/create-signing-certificate.sh  # once per Mac
+./scripts/build.sh                       # signed app and helper payload in build/
 ```
 
-The build is local and signed with the **Auto KVPN Local Signing** certificate, which `scripts/create-signing-certificate.sh` creates once. The same identity is intended to preserve privacy and Keychain access across rebuilds. Recheck Setup after installation. `macos/App/AppIcon.icns` is a committed image.
+## Project tools
 
-The build runs the separate packaged-runtime test lane, which checks that the transport loads, that its sandbox lets OpenConnect's `/bin/sh` start the network hook, and that it blocks user configuration reads and unapproved subprocesses. It produces `build/AutoKVPN.app` and a helper payload. `scripts/bundle-runtime.py` follows OpenConnect's dynamic library dependencies, copies them into the payload and rewrites their load paths to the private directory. Unknown non-absolute dependencies and conflicting library names fail the build. Runtime binaries are not committed.
+| Tool | Purpose | How to run | What it enforces |
+| --- | --- | --- | --- |
+| `scripts/test.sh` | The one offline check of a change. It never connects, reads real credentials or changes network settings. | `./scripts/test.sh` | Runs, in order: the docs check, the Python tests, the Swift tests, a type check of the app with its entry point, `bash -n` on every script, and the help build. Exits non-zero at the first failure. |
+| `scripts/check-docs.py` | Checks the documentation rules a program can judge. | `python3 scripts/check-docs.py` | The rules listed under [Documentation check](#documentation-check). |
+| `scripts/build.sh` | Builds the app, the command and the root helper from whole source folders, bundles the runtime, signs, and runs the packaged-runtime tests. | `./scripts/build.sh` | The runtime starts under its sandbox profile, runs its network hook, and cannot read user configuration or start other programs (`tests/test_runtime.py`). |
+| `scripts/bundle-runtime.py` | Copies OpenConnect and its whole chain of dynamic libraries into the helper payload and points their load paths at the private directory. Called by `build.sh`. | Through `build.sh` | Fails the build on an unknown relative dependency or two libraries with one name. |
+| `scripts/build-help.sh` | Renders `docs/usage.md` and `docs/installation.md` into offline HTML with Pandoc, using `docs/help.css` and `scripts/help-links.lua`, which keeps links between the two guides working offline. | `./scripts/build-help.sh`, then `open build/help/usage.html` | The two guides render. |
+| `scripts/create-signing-certificate.sh` | Creates the **Auto KVPN Local Signing** identity in the login Keychain, so every build keeps one signature. | Once per Mac | None. |
+| `scripts/install.sh` | Builds and installs as the normal user, with one administrator step that runs `install-system.sh`. | `./scripts/install.sh` | An upgrade completes or restores the earlier installation ([INS-2](requirements/installation.md)). Its stages and failures are tested by `tests/test_install.py` with launchd substituted. |
+| `scripts/install-system.sh` | The privileged part of installation: payload, launchd jobs, session hand-over, rollback. | Only through `install.sh` | As `install.sh`. |
+| `scripts/uninstall.sh`, `scripts/uninstall-system.sh` | Disconnect and remove the app, the helper and their launchd jobs. The app runs the copy installed in the helper directory. | `./scripts/uninstall.sh` | Removal refuses to erase files while route cleanup is incomplete ([INS-5](requirements/installation.md)). |
+| `.github/workflows/checks.yml` | Runs `scripts/test.sh` on a macOS runner without an account, a password or a signing key. | Manual dispatch on GitHub | As `scripts/test.sh`, except the packaged-runtime tests, which need a local build. |
 
-Python tests use standard `unittest` discovery with synthetic gateway pages and Messages databases. Native tests use Swift Testing and substitute the helper, clock and network operations. `tests/ConnectionMachineTests.swift` checks the connection machine's decisions alone: each test sends events to a machine and checks its next state and effects. `tests/ControllerTests.swift` runs the same machine through the controller against fakes, for what also involves statistics and Activity. `tests/WorkerCodeTests.swift` runs Python to compare the sign-in worker's code sets (`GATEWAY_STEPS`, `REASONS`, `ERROR_KINDS`) with the app's types in both directions. The Python tests check that each module raises only codes from its set. Keychain tests substitute Security results and also create and delete one isolated Keychain containing only synthetic credentials. They never read the login Keychain. Logout tests use a private URLProtocol without network access. Installer tests use real temporary file moves with launchd operations substituted. Test commands never connect to a VPN, read real credentials or modify network settings.
+Generated files and local evidence go under the ignored `build/`, and disposable experiments under the ignored `_scratch/`. Neither belongs in a commit. Never upload a personal signing identity to CI.
 
-## Failure coverage
+## Tests
 
-The [failure and recovery model](recovery.md) owns the lifecycle categories, automatic versus manual recovery, preserved state and verification boundaries. Tests exercise actual controller/helper exchanges with private child processes and substituted network effects, not only a helper stub that clears every error on Stop. They include failed disconnect hooks, failed route observation and mutation, journal errors, cleanup retry, stale callbacks, worker cancellation and diagnostic size limits. Apple route-command failure is simulated with exit status zero and unchanged route state.
+Tests check behavior at its owner with stand-ins for everything outside the Mac's user session. None signs in to KAIST, reads Messages or the login Keychain, or changes routes.
 
-Offline tests establish those transitions and invariants. They do not establish that a particular installed gateway, root service or macOS permission will behave identically. The live checklist below covers that remaining boundary.
+- **Python** (`tests/test_*.py`, standard `unittest`) checks the sign-in worker, the gateway client and the Messages reader against synthetic gateway pages and Messages databases, and the installer with real temporary files and launchd substituted.
+- **Swift** (`tests/*.swift`, Swift Testing) checks the app and the helper with the helper, the clock and network operations substituted. `tests/SimulatedKernel.swift` stands in for the kernel routing table.
+- **The connection machine** is checked twice. `tests/ConnectionMachineTests.swift` sends events to a machine and checks its next state and effects alone. `tests/ControllerTests.swift` runs the same machine through the controller against a fake helper and worker, for what also involves statistics and Activity.
+- **Shared codes.** `tests/WorkerCodeTests.swift` runs Python to compare the worker's code sets (`GATEWAY_STEPS`, `REASONS`, `ERROR_KINDS`) with the app's types in both directions. The Python tests check that each module raises only codes from its set.
+- **Keychain** tests substitute Security results, and create and delete one isolated keychain with synthetic credentials.
 
-The old terminal supervisor and its sudo-ticket/single-session interface were retired. Its command-specific tests were removed with that behavior. Authentication and SMS protections remain. Native coverage replaces route ownership, cookie validation and recovery-delay protections. Live privilege, lifecycle and transport behavior needs the separate checks below.
+A test that checks a requirement names it, so that the requirement page can link the test file and the docs check can confirm the link:
 
-## Repository checks and documentation
-
-Automatic GitHub Actions runs are paused during pre-1.0 development. The workflow retains manual dispatch only. Use focused local tests and a build during interface iteration. Restore push and pull-request triggers when preparing 1.0.0, then run the full offline suite and the live checklist below. The retained workflow runs `scripts/test.sh` on macOS. It requires no KAIST account, administrator password, Messages access or signing key. It runs offline Python/Swift behavior tests, type-checks the application views, checks shell syntax and generates help. Packaged-runtime tests are skipped in this lane because they require a locally built payload. A separate local `scripts/build.sh` run performs those tests and signs the app. The same ordered build operations drive the installer’s stage-two progress. Installer tests exercise both successful progress and failure before completion. Do not upload a personal signing identity to CI.
-
-Swift test files use ordinary package discovery. Sources are declared by folder: `Package.swift` tests every file under `macos/` except the three entry points and the resources, and `scripts/build.sh` builds each binary from its folders (see `macos/README.md`), so adding a source file edits no list. The README is the project entry point. `docs/installation.md` owns installation, upgrades and removal. `docs/usage.md` owns everyday behavior and troubleshooting. `docs/architecture.md` owns component and security boundaries. `docs/recovery.md` owns the cross-component failure model. This page owns development and release verification. `CHANGELOG.md` records public release history.
-
-The build generates `usage.html` and `installation.html` with Pandoc from the two Markdown guides, using `docs/help.css` and `scripts/help-links.lua` to preserve offline links. Edit the Markdown, not generated HTML. Preview with:
-
-```sh
-./scripts/build-help.sh
-open build/help/usage.html
+```swift
+/// Checks SGN-3.
+@Test func ...
 ```
 
-Generated files and local evidence belong under ignored `build/`. Disposable experiments belong under ignored `_scratch/` and are removed afterwards. Neither belongs in a release commit. Inspect the final source and affected callers in addition to running tests.
+```python
+def test_...(self):
+    """Checks SGN-3. ..."""
+```
 
-## Versioning and maintenance
+Offline tests show that the transitions and invariants hold against stand-ins. They do not show that the installed gateway, root service or macOS permissions behave the same. The [live checks](#live-checks) cover that.
 
-`VERSION` is the product-version authority. The build copies it and the source commit into app/helper metadata. About and the command report that installed build. Local builds depend on this Mac's compiler, Homebrew libraries and certificate snapshot, so source tags are reproducible source selections, not a promise of byte-identical binaries.
+## Documentation check
 
-The helper protocol version, `ProtocolVersion.helper` in `macos/Shared/HelperProtocol.swift`, changes its major number only for incompatible request or response changes, and its minor number when optional fields are added. The helper, the app and the test fakes share its types, so a renamed field fails to compile. `tests/HelperProtocolTests.swift` checks the coding and the version rule. Preferences have an independent format version in `AccountSettings`. A format change needs explicit migration of supported older data, tests for malformed/future data and upgrade notes. Do not silently default damaged preferences or overwrite an unknown format. Password storage remains separate.
+`scripts/check-docs.py` fails on each of these, with the reason it exists:
 
-Before 1.0.0, interfaces can change with explicit release notes. After 1.0.0, use patch versions for compatible fixes, minor versions for compatible additions and major versions for breaking supported behavior. A pre-release designation states that live qualification remains incomplete, even if the numeric source version has three components.
+- **A requirement page without the table `| Number | Requirement | Checked by |`**, so that every page reads the same and the check can read its rows.
+- **A malformed, duplicated or wrongly coded requirement number**, because a number names one requirement forever.
+- **A requirement with an empty Checked by**, because every requirement says what shows it holds, or that nothing does yet.
+- **A Checked-by link to a test file in which no test names the requirement, or a test that names a requirement whose row does not link its file**, so that the page and the tests agree in both directions.
+- **A `/// Checks` line not directly above its `@Test`**, so that the tag belongs to one test.
+- **A date or history word in a requirement page** (`today`, `earlier version`, `used to`, `no longer`, `the owner said`, `this replaced`), because requirement pages state the current set. Code spans are skipped, since they quote formats.
+- **A relative link to a missing file or heading** in any page under `docs/` or the README, because a broken link strands the reader.
+- **A test function name in a page**, because the name changes with the test. Pages link the test file.
+- **A page under `docs/` not linked from the README, or a requirement page missing from the index**, because a page nobody can reach is not read.
+- **A page over 4,000 words**, about 20 minutes of reading, because a longer page should be split by subject.
 
-To update dependencies, review the OpenConnect release notes and the Homebrew packages being copied, rebuild, run the sandbox/runtime checks, then install and exercise the live checklist. Keep the installed Python interpreter available, or reinstall to record its replacement. Recheck `sandbox-exec` and system-root compatibility after macOS upgrades. Only one Swift toolchain is required for local installation. Run another available toolchain when qualifying portability, and report which were actually used.
+Whether a page explains the system for its reader, rather than recording history or restating code, is judged in review.
 
-For a candidate release, update VERSION, changelog and user guides together, run local checks appropriate to the change and build the packaged runtime, inspect changed UI interactions, commit and integrate into main. Avoid repeating broad qualification during interface iteration. Make the final build from the clean commit so About identifies it precisely. Publish a matching `vX.Y.Z` source tag and GitHub pre-release with the tests actually run and remaining live checks. Do not move published tags or attach locally signed binaries as generally installable downloads. A stable release requires the live evidence below. Maintenance does not guarantee a support response time.
+The [user guides](usage.md) are written for people using the app, and this page and [architecture](architecture.md) for developers. The README is the entry point and lists every page. `CHANGELOG.md` holds the history of releases, so the pages do not.
 
-## Before promoting to a stable release
+## Versions and formats
 
-Use the current installed build and record actual results:
+- `VERSION` is the product version. The build copies it and the source commit into the app and helper. About and `auto-kvpn status --json` report the installed build. Local builds depend on this Mac's compiler, Homebrew libraries and certificate snapshot, so a tag selects source, not a byte-identical binary.
+- The helper protocol has its own `major.minor` version, `ProtocolVersion.helper` in `macos/Shared/HelperProtocol.swift`. The minor number grows when optional fields are added, and the major number for any other change. The app, the helper and the test fakes share its types, so a renamed field fails to compile.
+- Account preferences have their own format version in `AccountSettings`. A format change needs migration of supported older data, tests for malformed and future data, and upgrade notes. Damaged preferences are never silently replaced, and an unknown format is never overwritten.
+- Before 1.0.0, interfaces can change with release notes. After 1.0.0, patch versions are compatible fixes, minor versions compatible additions, and major versions breaking changes to supported behavior.
+- Each change adds its line under Unreleased in `CHANGELOG.md` in the same commit.
 
-1. Start with a clean supported installation. Verify that Setup opens and Account Save returns to a visible Connect action. Upgrade and reinstall with the saved connection both on and off. With it on and connected, a reinstall of 0.3.17 or later must reconnect without an SMS code, record no logout in Activity, and leave no `/var/run/auto-kvpn-helper/session.json`. If the panel then asks for Keychain access, the tunnel must keep working while it asks. Check that Installation complete and the next action appear once, while a normal login uses the shield. Connect with manual SMS and notifications disabled, then verify the optional setup actions. Confirm Keychain access and that no password, cookie or code appears in status, events, process arguments, the transport log or persistent state, apart from the root-only hand-over file while an upgrade replaces the helper.
-2. Verify automatic SMS with Full Disk Access and manual SMS without it. Cancel and stop during every authentication stage. Confirm stale replies cannot restart a stopped connection.
-3. Connect and verify a known authorized KAIST service. Check with `scutil --dns` that the tunnel's resolver matches only KAIST domains, that a KAIST name resolves and that other names use the network's DNS. Record saved Wi-Fi/Ethernet DNS before connection, during connection and after disconnection. Saved values must remain identical. Confirm with `route -n get kvpn.kaist.ac.kr` that the VPN server's own route uses the physical interface, not `utun`.
-4. Disconnect and reconnect physical internet, switch Wi-Fi and Ethernet, move the dock to another port, close the lid for two minutes and for an hour, and try a captive network if one is available. Check the named link, recovery without a new SMS code where the session is still valid, bounded retries, explicit Stop and absence of overlapping sign-ins. After each move, repeat the server-route check once the tunnel is back, and find the `attempt-reconnect` steps in `/Library/Logs/auto-kvpn/transport.log`.
-5. Open the app repeatedly and send concurrent Connect requests. Confirm one app, one transport and no extra SMS. Kill the app and the helper separately, and quit the app from System Settings' Quit & Reopen. Confirm launchd recovery, adoption of the running tunnel, route cleanup, no unwanted new connection after Stop and no orphan transport process.
-6. With a working connection and no active transfer, open **Renew Session…** and cancel. Confirm the session stays in place. Open it again and choose **Renew Session**. Confirm that the new tunnel reaches KAIST, the next renewal moves to the new expiry, and Activity records a requested renewal. Leave a working connection requested through its expiry with automatic SMS available. Confirm that the tunnel stays up until KAIST ends the session, that the renewal row shows no logout, and whether KAIST asked to replace the ended session. Check logout outcomes, stage times and observed errors in **Renewal Details**. Restart the app and verify the rows remain. Offline checks cover case ordering, duplicate and stale consent, Keychain failure on adoption and before teardown, logout results, same-account repair and verified completion. Both live renewal checks need the installed app and gateway.
-7. Review every state of the menu and the complete Settings window with all four tabs, including inner margins, long setup failures, notification refusal and replacement consent. Verify a failed sign-in after an SMS request pauses across network changes and offers immediate Retry Now. Confirmation must continue the verified attempt without another SMS, and expiry must expose Sign In Again, which starts a new sign-in and asks for fresh confirmation if the conflict remains. Test desktop and quiet notification delivery without disturbing an active tunnel. Confirm that an alert opens the panel and that alert refusal leaves the action visible. Switch between Color and Monochrome in General and verify green Connected, amber required actions, and the attention symbol in both styles. An expired SMS dialog must close and show current status. Hold the panel open through sign-in and a controller change, and confirm the state and actions update without reopening. Change the display interval, click a history point and confirm its time remains fixed as the axis advances. Clear it without adding panel height. Across midnight, the selected time retains seconds and gains a date. Connection Details milestones always show a date. Exercise all four history periods, disclosures, scrolling and reopening at the top. Compare Routes must show a matched result or an explicit unavailable result. Measure idle CPU and memory over a stated observation interval. Verify an upgrade over a running connection, retained Stop intent, failed-upgrade recovery, Repair Installation and both removal paths. Confirm helper/app versions and saved permissions afterwards.
+## Releasing
 
-Do not describe those live checks as passed based on an offline build or test suite. Version 1.0.0 is released only after this qualification.
+1. Update `VERSION`, the changelog and the user guides together.
+2. Run `./scripts/test.sh` and `./scripts/build.sh` on the final commit, and inspect changed interface interactions.
+3. Build from the clean commit so that About names it exactly.
+4. Publish a `vX.Y.Z` tag and a GitHub pre-release that lists the checks actually run and the live checks still open. Never move a published tag or attach a locally signed binary as a general download.
 
-Verify saved Activity with repeated retries, a successful recovery, a restart during an unresolved issue, both retention bounds and Clear Activity. Check filter totals, paging and the three latest problems from the popover. A storage error must leave the live connection and controls available.
+A stable release needs every [live check](#live-checks) recorded on the installed build.
+
+To update dependencies, read the OpenConnect release notes and the Homebrew packages being copied, rebuild, run the packaged-runtime tests, then install and repeat the live checks. After a macOS upgrade, recheck `sandbox-exec` and the system roots. Keep the installed Python interpreter, or reinstall to record its new path. Build with every available Swift toolchain when qualifying portability, and report which were used.
+
+## Live checks
+
+These need the installed app, the KAIST gateway and a person, so no offline run can pass them. Each records its actual result. An offline build or test suite never counts as one of them.
+
+### Install and upgrade
+
+Start from a clean installation. Setup opens, and **Save** in Account returns to a visible **Connect**. Upgrade and reinstall with the saved connection both on and off. With it on and connected, a reinstall of 0.3.17 or later reconnects without an SMS code, Activity records no logout, and `/var/run/auto-kvpn-helper/session.json` is gone afterwards. If the panel then asks for Keychain access, the tunnel keeps working while it asks. Installation complete and its next action appear once, and a normal login shows only the shield. No password, cookie or code appears in status, Activity, process arguments, the transport log or saved state, apart from the root-only hand-over file while the helper is replaced.
+
+### SMS codes
+
+Sign in with Full Disk Access (automatic codes) and without it (typed codes). Cancel and stop during every sign-in stage, and confirm that a late reply cannot restart a stopped connection. Record, from Activity, when each code arrived and when it was accepted or rejected, to measure how long a code stays valid.
+
+### Routes and DNS
+
+Connect and reach a known authorized KAIST service. `scutil --dns` shows the tunnel's resolver for KAIST domains only, a KAIST name resolves, and other names use the network's DNS. The saved Wi-Fi and Ethernet DNS is identical before, during and after the connection. `route -n get kvpn.kaist.ac.kr` names the physical interface, not `utun`.
+
+### Network moves and sleep
+
+Unplug and replug the network, switch between Wi-Fi and Ethernet, move the dock to another port, close the lid for two minutes and for an hour, and try a captive network if one is available. Each time the panel names the broken link, the connection returns without a new SMS code while the session is valid, retries stay bounded, and no sign-ins overlap. Once the tunnel is back, repeat the server-route check and find the `attempt-reconnect` steps in `/Library/Logs/auto-kvpn/transport.log`.
+
+### Restarts and one instance
+
+Open the app repeatedly and send concurrent Connect requests: one app, one transport and no extra SMS. Kill the app and the helper separately, and quit the app from **Quit & Reopen** in System Settings. launchd restarts each, the app adopts the running tunnel, and after Disconnect no new connection or orphan transport appears.
+
+### Renewal
+
+With a working connection and no transfer running, open **Renew Session…** and cancel: the session stays. Open it again and choose **Renew Session**: the new tunnel reaches KAIST, the renewal time moves to the new expiry, and Activity records a requested renewal. Then leave the connection requested through its expiry with automatic SMS available. The tunnel stays up until KAIST ends the session, the renewal completes with no human step, its row shows no logout, and the check records whether KAIST asked to replace the ended session. Restart the app and confirm the rows remain, with stage times and outcomes in **Renewal Details**.
+
+### The interface
+
+Review every state of the panel and all four Settings tabs, including long setup failures, refused notifications and replacement consent. A sign-in that fails after its SMS request pauses across network changes with **Retry Now**. Confirmation continues the verified sign-in without another SMS, and an expired confirmation offers **Sign In Again**. Send desktop and quiet test notifications without disturbing the tunnel, and confirm that an alert opens the panel. Switch between Color and Monochrome. An expired code dialog closes and shows the current status. Keep the panel open through a sign-in: its state and actions update without reopening. Select a history point, let the axis advance, cross midnight, clear the selection, and use all four periods. **Compare Routes** shows a result or says why none is available.
+
+### Idle cost
+
+Measure the app's CPU and memory while connected and idle over a stated interval, and record the interval with the result.
+
+### Saved Activity
+
+Produce repeated retries, a recovery, a restart during an unresolved problem, and both retention limits, then **Clear Activity**. Filter totals, paging and the three latest problems in the panel match. A storage error leaves the connection and its controls working.
+
+### Removal
+
+Remove the app both from Settings and with `./scripts/uninstall.sh`. No Auto KVPN process, launchd job or helper file remains, and the account preferences, Keychain item and Activity stay. Also check a failed upgrade's rollback and **Repair Installation…**, then the app and helper versions and saved permissions.
 
 ## References
 
 - [OpenConnect manual](https://www.infradead.org/openconnect/manual.html): transport, signals and reconnect options.
-- [OpenConnect network script](https://www.infradead.org/openconnect/vpnc-script.html): separation of transport and routing/DNS configuration.
-- [Apple popovers](https://developer.apple.com/documentation/appkit/nspopover): native content controllers and presentation lifecycle for interactive status panels.
-- [Apple timers](https://developer.apple.com/documentation/foundation/timer): run-loop modes determine when timers execute.
-- [Apple launchd jobs](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html): background service lifecycle.
-- [Apple network reachability guidance](https://developer.apple.com/documentation/systemconfiguration/scnetworkreachability-g7d): network observations and actual connection attempts.
-- [Apple file-based Keychain interaction](https://developer.apple.com/documentation/security/seckeychainsetuserinteractionallowed(_:)): suppressing unattended permission dialogs.
-- [Apple Keychain access controls](https://developer.apple.com/documentation/security/access-control-lists): locked or denied access does not establish that an item is absent.
-- [AWS retry guidance](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/): timeouts, safe repeated requests and bounded retry load.
-- [Pandoc manual](https://pandoc.org/MANUAL.html): generating standalone offline guides from Markdown.
-- [Apple Keychain guidance](https://developer.apple.com/documentation/security/using-the-keychain-to-manage-user-secrets): credential storage.
-
-The transport isolation design also follows the [p11-kit configuration model](https://p11-glue.github.io/p11-glue/p11-kit/manual/pkcs11-conf.html). Copied library load paths alone do not control optional module loading.
+- [OpenConnect network script](https://www.infradead.org/openconnect/vpnc-script.html): the split between transport and routes and DNS.
+- [Apple launchd jobs](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html): background service lifetime.
+- [Apple timers](https://developer.apple.com/documentation/foundation/timer): run-loop modes decide when timers fire.
+- [Apple popovers](https://developer.apple.com/documentation/appkit/nspopover): the status panel's presentation.
+- [Apple network reachability](https://developer.apple.com/documentation/systemconfiguration/scnetworkreachability-g7d): observations versus real connection attempts.
+- [Apple file-based Keychain interaction](https://developer.apple.com/documentation/security/seckeychainsetuserinteractionallowed(_:)): suppressing dialogs during unattended reads.
+- [Apple Keychain access control lists](https://developer.apple.com/documentation/security/access-control-lists): a denied read does not mean the item is missing.
+- [p11-kit configuration](https://p11-glue.github.io/p11-glue/p11-kit/manual/pkcs11-conf.html): why copied load paths alone do not stop optional module loading.
+- [AWS timeouts, retries and backoff](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/): bounded retries.
+- [Pandoc manual](https://pandoc.org/MANUAL.html): offline guides from Markdown.
