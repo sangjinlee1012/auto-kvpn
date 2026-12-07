@@ -646,8 +646,11 @@ extension Phase {
         case .signingIn(let signIn):
             switch signIn.step {
             case .awaitingCode(let wait):
-                if case .manual(_, let reason) = wait.entry { return .signIn(.codeNeeded(unreadable: reason)) }
-                return nil
+                switch wait.entry {
+                case .manual(let reason): return .signIn(.codeNeeded(unreadable: reason))
+                case .automatic(late: true): return .signIn(.textNotArrived(deadline: wait.deadline))
+                case .automatic(late: false): return nil
+                }
             case .awaitingConsent: return .signIn(.consentNeeded)
             default: return nil
             }
@@ -678,7 +681,10 @@ extension Phase {
         case .signingIn(let signIn):
             switch signIn.step {
             case .awaitingConsent(let consent): return min(consent.deadline, signIn.deadline)
-            case .awaitingCode(let wait): return min(wait.deadline, signIn.deadline)
+            case .awaitingCode(let wait):
+                // The time the text is expected wakes the timer once, to ask for a typed code (SGN-1).
+                let textDue = wait.entry == .automatic(late: false) ? wait.textDueAt : .distantFuture
+                return min(wait.deadline, signIn.deadline, textDue)
             default: return signIn.deadline
             }
         case .verifying(let verifying): return verifying.probe.inFlight == nil ? verifying.probe.nextAt : nil

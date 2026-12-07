@@ -45,6 +45,9 @@ enum SignInFailure: Equatable {
     /// The code must be typed, because Messages cannot be read for the given reason, or nil when only
     /// automatic reading was not set up.
     case codeNeeded(unreadable: SMSReason?)
+    /// Messages is read, but the KVPN text has not reached this Mac within `SignIn.textExpected`. A code
+    /// typed before `deadline` still finishes the sign-in.
+    case textNotArrived(deadline: Date)
     /// The SMS was verified and KAIST asks whether to replace another session of this account.
     case consentNeeded
     /// Retried automatically before the SMS request, paused after it so no second code is sent.
@@ -176,6 +179,7 @@ extension Problem {
         case .signIn(let failure):
             switch failure {
             case .codeNeeded(let reason): return reason?.fix ?? .enterCode
+            case .textNotArrived: return .enterCode
             case .codeTimedOut(let reason): return reason?.fix
             case .consentNeeded: return .replaceSession
             case .accountRejected: return .account
@@ -321,6 +325,7 @@ extension Problem {
         case .signIn(let failure):
             switch failure {
             case .codeNeeded(let reason): return .verificationCodeRequired(reason.map(RenewalIssue.SMSReason.init))
+            case .textNotArrived: return .verificationCodeRequired(nil)
             case .consentNeeded: return .replacementConfirmation
             case .serviceUnreachable: return .signInNetwork
             case .serviceRejected, .pageChanged: return .signInProtocol
@@ -349,6 +354,9 @@ extension SignInFailure {
     var sentence: String {
         switch self {
         case .codeNeeded(let reason): return reason?.sentence ?? "Enter the SMS code sent to your phone."
+        case .textNotArrived(let deadline):
+            let time = ReadingFormat.time(deadline, relativeTo: deadline, seconds: true)
+            return "The KVPN text has not reached this Mac. If it is on your iPhone, choose Enter Verification Code… and type it by \(time)."
         case .consentNeeded: return "Your SMS was verified. Replacing the active session ends that connection."
         case .serviceUnreachable(let status, let afterSMS):
             let cause = status.map { "The sign-in service returned HTTP \($0)." } ?? "The sign-in service could not be reached."
@@ -358,10 +366,12 @@ extension SignInFailure {
         case .accountRejected:
             return "The gateway rejected the login: wrong password, a locked account, or the sign-in took too long."
         case .codeTimedOut(let reason):
-            var sentence = "No SMS code was received before the sign-in's deadline. This sign-in has ended."
+            var sentence = reason == nil
+                ? "No KVPN text reached this Mac, and no code was typed before the sign-in's deadline. This sign-in has ended."
+                : "No SMS code was received before the sign-in's deadline. This sign-in has ended."
             if reason == .permission { sentence += " For automatic SMS entry, allow Auto KVPN in Full Disk Access." }
             if reason == .noMessages { sentence += " For automatic SMS entry, enable Text Message Forwarding to this Mac." }
-            return sentence + " Choose Retry Now to request a new code, or Disconnect to stop."
+            return sentence + " Choose Retry Now to request a new code, which invalidates the earlier one, or Disconnect to stop."
         case .codeNotEntered: return "No verification code was entered. Choose Retry Now to request a new code."
         case .otherSessionNotReplaced: return "The other session of this account was not replaced." + Self.restart
         case .consentExpired: return "Confirmation expired." + Self.restart

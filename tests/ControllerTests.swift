@@ -775,12 +775,29 @@ struct ControllerTests {
         }
     }
 
-    @Test func automaticCodeWaitKeepsConnecting() {
+    /// While Messages is read the panel shows progress and offers Enter Verification Code…. The runner's one
+    /// timer asks for the code from the iPhone 20 s after the request, and a code read from Messages ends the
+    /// prompt, so no typed code follows it.
+    /// Checks SGN-1.
+    @Test func automaticCodeWaitOffersTypingAndAsksForItWhenTheTextIsLate() throws {
         let fixture = ControllerFixture()
         fixture.controller.connect()
-        fixture.authentication.event?(["event": "code", "automatic": true])
+        fixture.authentication.event?(["event": "sms-requested"])
+        fixture.authentication.event?(["event": "code", "automatic": true,
+                                       "deadline": fixture.now.addingTimeInterval(300).timeIntervalSince1970])
         #expect(fixture.controller.display.connection == .connecting)
         #expect(fixture.controller.display.problem == nil)
+        let prompt = try #require(fixture.controller.display.codePrompt)
+        fixture.now.addTimeInterval(20)
+        fixture.controller.timerFired()
+        #expect(fixture.controller.display.connection == .actionRequired)
+        #expect(fixture.controller.display.fix == .enterCode)
+        #expect(fixture.controller.display.codePrompt == prompt)
+        fixture.authentication.event?(["event": "code-read"])
+        #expect(fixture.controller.display.codePrompt == nil)
+        #expect(throws: KVPNError.self) { try fixture.controller.submitCode("123456", for: prompt) }
+        #expect(fixture.authentication.submitted == 0)
+        #expect(fixture.authentication.starts == 1)
     }
 
     @Test func missingPasswordPointsToAccountSettings() {

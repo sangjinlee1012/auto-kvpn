@@ -63,6 +63,7 @@ extension WorkerMessage {
             self = .waitingForCode(automatic: value["automatic"] as? Bool == true,
                                    unreadable: (value["reason"] as? String).flatMap(SMSReason.init(rawValue:)),
                                    deadline: deadline)
+        case "code-read": self = .codeRead
         case "replacement":
             guard let expiry = value["expires_at"] as? Double else { return nil }
             self = .consentNeeded(deadline: Date(timeIntervalSince1970: expiry))

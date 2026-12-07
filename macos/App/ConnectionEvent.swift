@@ -78,6 +78,9 @@ enum WorkerMessage: Equatable {
     /// worker stops accepting a code.
     case waitingForCode(automatic: Bool, unreadable: SMSReason?, deadline: Date?)
 
+    /// The worker read the code from Messages and sends it. It never carries the code.
+    case codeRead
+
     /// KAIST verified the code and asks whether to replace another session, until `deadline`.
     case consentNeeded(deadline: Date)
 

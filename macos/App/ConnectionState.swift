@@ -272,6 +272,11 @@ struct SignIn: Equatable {
     /// stuck sign-in cannot hold a renewal (decision D3). The worker accepts a code until the same end.
     static let attemptLength: TimeInterval = 300
 
+    /// Seconds after the SMS request by which Messages has normally supplied the code. Observed automatic
+    /// arrivals took about 7 s. After this the person is asked to type the code if it is on the iPhone, while
+    /// automatic reading continues until the attempt's end (SGN-1).
+    static let textExpected: TimeInterval = 20
+
     let id: WorkID<SignInWork>
     let startedAt: Date
 
@@ -314,16 +319,23 @@ struct CodeWait: Equatable {
     /// Automatic reading and manual entry share it.
     let deadline: Date
 
+    /// The prompt a typed code answers. A code can be typed during the whole wait, also while Messages is
+    /// read, and the prompt ties the dialog to this wait (SGN-1).
+    let prompt: WorkID<PromptWork>
+
+    /// When the KVPN text should have reached this Mac: the SMS request plus `SignIn.textExpected`.
+    let textDueAt: Date
+
     var entry: CodeEntry
 }
 
 enum CodeEntry: Equatable {
-    /// Read from Messages without a person.
-    case automatic
+    /// Read from Messages. `late` once the text has not arrived by `CodeWait.textDueAt`: the person is then
+    /// asked to type the code, while reading continues.
+    case automatic(late: Bool)
 
-    /// Typed by the person. The prompt ties the dialog to this wait. The reason says why Messages cannot
-    /// supply the code.
-    case manual(prompt: WorkID<PromptWork>, unreadable: SMSReason?)
+    /// Only a typed code can finish the wait. The reason says why Messages cannot supply the code.
+    case manual(unreadable: SMSReason?)
 }
 
 struct Consent: Equatable {

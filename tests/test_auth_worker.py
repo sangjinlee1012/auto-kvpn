@@ -76,7 +76,24 @@ class CodeWaitTests(unittest.TestCase):
         self.assertEqual(code, "123456")
         reader.fresh_code.assert_called_once_with("KAIST-SENDER", (42, 100))
         sender.assert_called_once_with("sms")
-        self.assertEqual(emit.call_args.args[0], {"event": "code", "automatic": True, "deadline": EXPIRES_AT})
+        self.assertEqual([call.args[0] for call in emit.call_args_list],
+                         [{"event": "sms-requested"}, {"event": "code", "automatic": True, "deadline": EXPIRES_AT},
+                          {"event": "code-read"}])
+
+    def test_a_typed_code_counts_while_messages_is_read_and_wins_a_tie(self):
+        """Checks SGN-1: a code typed during automatic reading is sent, and no code-read follows it."""
+        reader = Mock()
+        reader.find_sender.return_value = "KAIST-SENDER"
+        reader.mark.return_value = (42, 100)
+        reader.fresh_code.return_value = "123456"
+        incoming = io.StringIO('{"code":"654321"}\n')
+        with patch.object(auth_worker, "SMSReader", return_value=reader), \
+             patch.object(auth_worker, "emit") as emit, patch.object(auth_worker.sys, "stdin", incoming), \
+             patch.object(auth_worker.time, "time", return_value=NOW), \
+             patch.object(auth_worker.select, "select", return_value=([incoming], [], [])):
+            self.assertEqual(auth_worker.obtain_code(Mock(), EXPIRES_AT), "654321")
+        reader.fresh_code.assert_not_called()
+        self.assertNotIn({"event": "code-read"}, [call.args[0] for call in emit.call_args_list])
 
     def test_uncertain_sms_delivery_is_reported_before_the_request_fails(self):
         events = []
@@ -143,7 +160,8 @@ class CodeWaitTests(unittest.TestCase):
             self.assertEqual(auth_worker.obtain_code(Mock(), 800.0), "123456")
         # Texts older than the request cannot supply the code, although the mark came late.
         reader.fresh_code.assert_called_once_with("KAIST-SENDER", (0, 500))
-        self.assertEqual(emit.call_args.args[0], {"event": "code", "automatic": True, "deadline": 800.0})
+        self.assertEqual(emit.call_args_list[-2].args[0], {"event": "code", "automatic": True, "deadline": 800.0})
+        self.assertEqual(emit.call_args.args[0], {"event": "code-read"})
 
     def test_timeout_keeps_the_reason_codes_were_not_read(self):
         reader = Mock()

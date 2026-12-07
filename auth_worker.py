@@ -31,6 +31,8 @@ def obtain_code(send, expires_at):
     A code is accepted until the attempt's end, `expires_at` in Unix seconds, so a text that
     arrives late still completes the sign-in. When Messages cannot be read, the code event
     carries the reason code, so the app can say exactly what to fix. The app owns the sentences.
+    A code can be typed while Messages is read. The first code wins, a typed one in a tie, and a
+    code read from Messages is announced with `code-read`, so the app sends no typed code after it.
     """
     reader = SMSReader()
     sender = None
@@ -77,6 +79,7 @@ def obtain_code(send, expires_at):
             try:
                 code = reader.fresh_code(sender, mark)
                 if code and time.monotonic() < deadline:
+                    emit({"event": "code-read"})
                     return code
             except SMSError as error:
                 sender = None

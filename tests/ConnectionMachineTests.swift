@@ -242,15 +242,20 @@ struct ConnectionMachineTests {
     func theAttemptDeadlinePausesWithTheNoTextProblem(automatic: Bool) {
         var bench = MachineBench()
         bench.awaitCode(automatic: automatic)
-        guard let signIn = bench.signIn else { Issue.record("no sign-in"); return }
+        guard let signIn = bench.signIn, case .awaitingCode(let wait) = signIn.step else { Issue.record("no code wait"); return }
         #expect(signIn.deadline == bench.now.addingTimeInterval(SignIn.attemptLength))
+        #expect(wait.deadline == signIn.deadline)
+        if automatic { bench.advance(to: wait.textDueAt) }
         #expect(bench.phase?.deadline == signIn.deadline)
         #expect(!bench.advance(to: signIn.deadline.addingTimeInterval(-1)).cancelsSignIn)
-        #expect(bench.signIn == signIn)
+        #expect(bench.signIn?.id == signIn.id)
         let effects = bench.advance(to: signIn.deadline)
         #expect(effects.contains(.cancelSignIn(signIn.id)))
         #expect(bench.phase?.problem == .signIn(.codeTimedOut(unreadable: nil)))
         guard case .paused? = bench.phase else { Issue.record("not paused"); return }
+        #expect(bench.display.sentence == "No KVPN text reached this Mac, and no code was typed before the sign-in's deadline. "
+                + "This sign-in has ended. Choose Retry Now to request a new code, which invalidates the earlier one, or "
+                + "Disconnect to stop.")
         let retry = bench.send(.retryNow)
         guard case .checkingPath? = bench.phase else { Issue.record("Retry Now did not check the path"); return }
         #expect(!retry.startsSignIn)
@@ -262,14 +267,86 @@ struct ConnectionMachineTests {
         var bench = MachineBench()
         bench.awaitCode(automatic: true)
         let signIn = try #require(bench.signIn)
+        guard case .awaitingCode(let automatic) = signIn.step else { Issue.record("no code wait"); return }
         bench.now = signIn.startedAt.addingTimeInterval(200)
         bench.send(.worker(signIn.id, .waitingForCode(automatic: false, unreadable: .noMessages, deadline: signIn.deadline)))
-        guard case .awaitingCode(let wait) = try #require(bench.signIn).step,
-              case .manual(let prompt, .noMessages) = wait.entry else { Issue.record("no manual prompt"); return }
+        guard case .awaitingCode(let wait) = try #require(bench.signIn).step else { Issue.record("no code wait"); return }
+        #expect(wait.entry == .manual(unreadable: .noMessages))
         #expect(wait.deadline == signIn.deadline)
+        let prompt = wait.prompt
+        #expect(prompt == automatic.prompt)
         bench.now = signIn.deadline.addingTimeInterval(-5)
         let code = try #require(SMSCode("123456"))
         #expect(bench.send(.submitCode(prompt, code)) == [.submitCode(signIn.id, code)])
+        #expect(bench.signIn?.step == .finishing(after: .code))
+    }
+
+    /// SGN-1: a code can be typed while Messages is still read, and it finishes the wait without another request.
+    /// Checks SGN-1 and SGN-4.
+    @Test func aCodeCanBeTypedDuringAnAutomaticWait() throws {
+        var bench = MachineBench()
+        bench.awaitCode(automatic: true)
+        let signIn = try #require(bench.signIn)
+        let prompt = try #require(bench.display.codePrompt)
+        #expect(bench.display.connection == .connecting)
+        let code = try #require(SMSCode("123456"))
+        #expect(bench.send(.submitCode(prompt, code)) == [.submitCode(signIn.id, code)])
+        #expect(bench.signIn?.step == .finishing(after: .code))
+    }
+
+    /// SGN-1: a typed code and a code read from Messages race safely. The first one sent wins, and the other
+    /// emits nothing: no second code and no new sign-in.
+    /// Checks SGN-1 and SGN-4.
+    @Test(arguments: [true, false])
+    func aTypedAndAReadCodeRaceSafely(typedFirst: Bool) throws {
+        var bench = MachineBench()
+        bench.awaitCode(automatic: true)
+        let signIn = try #require(bench.signIn)
+        let prompt = try #require(bench.display.codePrompt)
+        let code = try #require(SMSCode("123456"))
+        let typed = Event.submitCode(prompt, code)
+        let read = Event.worker(signIn.id, .codeRead)
+        let first = bench.send(typedFirst ? typed : read)
+        #expect(first == (typedFirst ? [.submitCode(signIn.id, code)] : []))
+        #expect(bench.signIn?.step == .finishing(after: .code))
+        #expect(bench.send(typedFirst ? read : typed).isEmpty)
+        #expect(bench.send(typed).isEmpty)
+        #expect(bench.signIn?.step == .finishing(after: .code))
+    }
+
+    /// SGN-1: when no text has reached this Mac 20 s after the request, the person is asked for the code from the
+    /// iPhone, with the one deadline. The timer wakes once for it, and Messages is still read.
+    /// Checks SGN-1 and SGN-9.
+    @Test func aLateTextAsksForTheCodeFromTheIPhone() throws {
+        var bench = MachineBench()
+        bench.startSignIn()
+        let signIn = try #require(bench.signIn)
+        bench.send(.worker(signIn.id, .smsRequested))
+        let requestedAt = bench.now
+        bench.now.addTimeInterval(3)
+        bench.send(.worker(signIn.id, .waitingForCode(automatic: true, unreadable: nil, deadline: signIn.deadline)))
+        let textDue = requestedAt.addingTimeInterval(20)
+        #expect(bench.phase?.deadline == textDue)
+        // Only the helper's routine status poll may share the timer.
+        #expect(bench.advance(to: textDue.addingTimeInterval(-1)).filter { if case .sendHelper(_, .status) = $0 { return false }; return true }.isEmpty)
+        #expect(bench.display.connection == .connecting)
+        #expect(bench.display.deadline == Deadline(kind: .automaticCode, date: signIn.deadline))
+
+        #expect(bench.advance(to: textDue).filter { if case .sendHelper(_, .status) = $0 { return false }; return true }.isEmpty)
+        let display = bench.display
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss"
+        #expect(display.connection == .actionRequired)
+        #expect(display.problem == .signIn(.textNotArrived(deadline: signIn.deadline)))
+        #expect(display.sentence == "The KVPN text has not reached this Mac. If it is on your iPhone, choose Enter "
+                + "Verification Code… and type it by \(formatter.string(from: signIn.deadline)).")
+        #expect(display.fix == .enterCode)
+        #expect(display.codePrompt != nil)
+        #expect(display.deadline == Deadline(kind: .typedCode, date: signIn.deadline))
+        // The one timer next wakes at the attempt's end, not again for the late text.
+        #expect(bench.phase?.deadline == signIn.deadline)
+        // A text that arrives late is still read.
+        #expect(bench.send(.worker(signIn.id, .codeRead)).isEmpty)
         #expect(bench.signIn?.step == .finishing(after: .code))
     }
 
@@ -278,12 +355,11 @@ struct ConnectionMachineTests {
         var bench = MachineBench()
         bench.awaitCode(automatic: false, unreadable: .permission)
         let signIn = try #require(bench.signIn)
-        guard case .awaitingCode(let first) = signIn.step, case .manual(let prompt, _) = first.entry else {
-            Issue.record("no prompt"); return
-        }
+        guard case .awaitingCode(let first) = signIn.step else { Issue.record("no prompt"); return }
         bench.send(.worker(signIn.id, .waitingForCode(automatic: false, unreadable: .database, deadline: signIn.deadline)))
         guard case .awaitingCode(let second) = try #require(bench.signIn).step else { Issue.record("no wait"); return }
-        #expect(second.entry == .manual(prompt: prompt, unreadable: .database))
+        #expect(second.prompt == first.prompt)
+        #expect(second.entry == .manual(unreadable: .database))
     }
 
     /// D5 and SGN-5: a sign-in interrupted after its SMS request pauses, and the pause stays while the Mac is

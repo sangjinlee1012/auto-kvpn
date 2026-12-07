@@ -237,7 +237,7 @@ final class Controller {
         let awake = machine.environment.awake
         // A renewal that completes in this transition still keeps its outage out of the recovery count.
         let renewal = renewalRecord(of: machine) ?? renewalRecord(of: before)
-        // A routine manual SMS prompt and sleep are not problems on their own.
+        // A code wait, typed or read from Messages, and sleep are not problems on their own.
         let cause = shown.codePrompt != nil || !awake ? nil : machine.requestedPhase?.problem?.activityCause
         let recordsRecovery = renewal == nil || renewal?.neededAction == true || problems.hasPendingProblem || cause != nil
         let recoveries = statistics.automaticRecoveries + statistics.recoveriesNeedingAttention

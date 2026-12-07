@@ -134,6 +134,12 @@ struct Display: Equatable {
         return nil
     }
 
+    /// Until when a typed code is accepted, as the code dialog says it: "Enter by 14:32:10" (SGN-6).
+    var codeDeadline: Deadline? {
+        guard codePrompt != nil, let deadline, deadline.kind != .consent else { return nil }
+        return Deadline(kind: .typedCode, date: deadline.date)
+    }
+
     /// The verified sign-in Replace Other Session continues.
     var consentSignIn: WorkID<SignInWork>? {
         for case .replaceOtherSession(let signIn) in actions { return signIn }
@@ -247,11 +253,12 @@ private struct Shown {
             switch signIn.step {
             case .started, .requestingSMS: self.init(.connecting, "Signing in to KAIST.")
             case .awaitingCode(let wait):
-                guard case .manual(_, let reason) = wait.entry else {
+                switch wait.entry {
+                case .automatic(late: false):
                     self.init(.connecting, "Waiting for the KAIST text. You may need to confirm an existing session next.")
-                    return
+                case .automatic(late: true): self.init(.signIn(.textNotArrived(deadline: wait.deadline)))
+                case .manual(let reason): self.init(.signIn(.codeNeeded(unreadable: reason)))
                 }
-                self.init(.signIn(.codeNeeded(unreadable: reason)))
             case .awaitingConsent: self.init(.signIn(.consentNeeded))
             case .finishing(after: .code): self.init(.connecting, "Verifying the SMS code.")
             case .finishing(after: .consent):
@@ -327,7 +334,8 @@ extension Display {
         case .signingIn(let signIn)?:
             switch signIn.step {
             case .awaitingCode(let wait):
-                if case .manual(let prompt, _) = wait.entry, now < wait.deadline { actions.insert(.enterCode(prompt)) }
+                // A code can be typed during the whole wait, also while Messages is read (SGN-1).
+                if now < wait.deadline { actions.insert(.enterCode(wait.prompt)) }
             case .awaitingConsent(let consent) where now < consent.deadline:
                 actions.insert(.replaceOtherSession(signIn.id))
             default:
@@ -347,8 +355,9 @@ extension Display {
         guard case .signingIn(let signIn)? = machine.requestedPhase else { return nil }
         switch signIn.step {
         case .awaitingCode(let wait):
-            if case .manual = wait.entry { return Deadline(kind: .typedCode, date: wait.deadline) }
-            return Deadline(kind: .automaticCode, date: wait.deadline)
+            // Until the text is late, the deadline is the one Messages works to. Then the person is to type.
+            if wait.entry == .automatic(late: false) { return Deadline(kind: .automaticCode, date: wait.deadline) }
+            return Deadline(kind: .typedCode, date: wait.deadline)
         case .awaitingConsent(let consent):
             return Deadline(kind: .consent, date: consent.deadline)
         default:

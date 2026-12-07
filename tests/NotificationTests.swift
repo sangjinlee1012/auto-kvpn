@@ -70,8 +70,7 @@ struct NotificationTests {
         var policy = NotificationPolicy()
         let row = UUID()
         _ = policy.alert(display(reconnecting, renewal: row), requested: true, now: start)
-        let typed = DisplayTests.signingIn(.awaitingCode(CodeWait(deadline: DisplayTests.codeDeadline,
-                                                                  entry: .manual(prompt: DisplayTests.promptID, unreadable: nil))))
+        let typed = DisplayTests.signingIn(.awaitingCode(DisplayTests.codeWait(.manual(unreadable: nil))))
         let action = policy.alert(display(typed, renewal: row), requested: true, now: start)
         #expect(action?.title == "Auto KVPN: action required")
         #expect(action?.body == Problem.signIn(.codeNeeded(unreadable: nil)).sentence)

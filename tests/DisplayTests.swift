@@ -26,6 +26,11 @@ struct DisplayTests {
         var testDescription: String { name }
     }
 
+    /// A code wait until `codeDeadline`, for prompt `promptID`, whose text is due 20 s after `now`.
+    static func codeWait(_ entry: CodeEntry) -> CodeWait {
+        CodeWait(deadline: codeDeadline, prompt: promptID, textDueAt: now.addingTimeInterval(SignIn.textExpected), entry: entry)
+    }
+
     static func signingIn(_ step: SignInStep) -> Phase {
         .signingIn(SignIn(id: signInID, startedAt: now, deadline: now.addingTimeInterval(SignIn.attemptLength), step: step))
     }
@@ -55,15 +60,17 @@ struct DisplayTests {
             problem: nil, fix: nil, actions: base),
         Row(name: "SMS requested", phase: signingIn(.requestingSMS(at: now)), connection: .connecting,
             sentence: "Signing in to KAIST.", problem: nil, fix: nil, actions: [.disconnect]),
-        Row(name: "automatic code", phase: signingIn(.awaitingCode(CodeWait(deadline: codeDeadline, entry: .automatic))),
+        Row(name: "automatic code", phase: signingIn(.awaitingCode(Self.codeWait(.automatic(late: false)))),
             connection: .connecting, sentence: "Waiting for the KAIST text. You may need to confirm an existing session next.",
-            problem: nil, fix: nil, actions: [.disconnect]),
-        Row(name: "typed code", phase: signingIn(.awaitingCode(CodeWait(deadline: codeDeadline,
-                                                                         entry: .manual(prompt: promptID, unreadable: nil)))),
+            problem: nil, fix: nil, actions: [.disconnect, .enterCode(promptID)]),
+        Row(name: "automatic code with a late text", phase: signingIn(.awaitingCode(Self.codeWait(.automatic(late: true)))),
+            connection: .actionRequired, sentence: nil, problem: .signIn(.textNotArrived(deadline: codeDeadline)),
+            fix: .enterCode, actions: [.disconnect, .enterCode(promptID)]),
+        Row(name: "typed code", phase: signingIn(.awaitingCode(Self.codeWait(.manual(unreadable: nil)))),
             connection: .actionRequired, sentence: nil, problem: .signIn(.codeNeeded(unreadable: nil)), fix: .enterCode,
             actions: [.disconnect, .enterCode(promptID)]),
         Row(name: "typed code without Messages access",
-            phase: signingIn(.awaitingCode(CodeWait(deadline: codeDeadline, entry: .manual(prompt: promptID, unreadable: .permission)))),
+            phase: signingIn(.awaitingCode(Self.codeWait(.manual(unreadable: .permission)))),
             connection: .actionRequired, sentence: nil, problem: .signIn(.codeNeeded(unreadable: .permission)),
             fix: .fullDiskAccess, actions: [.disconnect, .enterCode(promptID)]),
         Row(name: "consent", phase: signingIn(.awaitingConsent(Consent(deadline: codeDeadline))), connection: .actionRequired,
@@ -163,10 +170,10 @@ struct DisplayTests {
     /// A control of the machine is offered only until its deadline, and its fix with it.
     /// Checks STA-3, SGN-6 and SGN-7.
     @Test func aPassedDeadlineWithdrawsItsControl() {
-        let typed = Self.machine(Self.signingIn(.awaitingCode(CodeWait(deadline: Self.codeDeadline,
-                                                                         entry: .manual(prompt: Self.promptID, unreadable: nil)))))
+        let typed = Self.machine(Self.signingIn(.awaitingCode(Self.codeWait(.manual(unreadable: nil)))))
+        let late = Self.machine(Self.signingIn(.awaitingCode(Self.codeWait(.automatic(late: true)))))
         let consent = Self.machine(Self.signingIn(.awaitingConsent(Consent(deadline: Self.codeDeadline))))
-        for machine in [typed, consent] {
+        for machine in [typed, late, consent] {
             let before = Display(machine, at: Self.codeDeadline.addingTimeInterval(-1))
             let after = Display(machine, at: Self.codeDeadline)
             #expect(before.fix != nil)
@@ -179,8 +186,9 @@ struct DisplayTests {
     /// Checks SGN-6, SGN-7 and SGN-9.
     @Test func theSignInsDeadlineIsShown() {
         let cases: [(SignInStep, Deadline.Kind, String)] = [
-            (.awaitingCode(CodeWait(deadline: Self.codeDeadline, entry: .automatic)), .automaticCode, "Waiting for the KVPN text until"),
-            (.awaitingCode(CodeWait(deadline: Self.codeDeadline, entry: .manual(prompt: Self.promptID, unreadable: nil))),
+            (.awaitingCode(Self.codeWait(.automatic(late: false))), .automaticCode, "Waiting for the KVPN text until"),
+            (.awaitingCode(Self.codeWait(.automatic(late: true))), .typedCode, "Enter by"),
+            (.awaitingCode(Self.codeWait(.manual(unreadable: nil))),
              .typedCode, "Enter by"),
             (.awaitingConsent(Consent(deadline: Self.codeDeadline)), .consent, "Confirm by"),
         ]
@@ -188,6 +196,9 @@ struct DisplayTests {
             let display = Display(Self.machine(Self.signingIn(step)), at: Self.now)
             #expect(display.deadline == Deadline(kind: kind, date: Self.codeDeadline))
             #expect(display.deadline?.title(relativeTo: Self.now).hasPrefix(title) == true)
+            // The code dialog always says until when a typed code is accepted.
+            let dialog = kind == .consent ? nil : Deadline(kind: .typedCode, date: Self.codeDeadline)
+            #expect(display.codeDeadline == dialog)
         }
         #expect(Display(Self.machine(Self.signingIn(.started)), at: Self.now).deadline == nil)
     }

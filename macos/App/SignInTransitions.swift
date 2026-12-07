@@ -114,8 +114,9 @@ extension Machine {
             return []
 
         case .submitCode(let prompt, let code):
-            guard case .awaitingCode(let wait) = signIn.step, case .manual(prompt, _) = wait.entry,
-                  now < wait.deadline else { return [] }
+            // A typed code counts during the whole wait, whether Messages or the person was to supply it. Once
+            // a code was sent, from either source, another emits nothing.
+            guard case .awaitingCode(let wait) = signIn.step, wait.prompt == prompt, now < wait.deadline else { return [] }
             signIn.step = .finishing(after: .code)
             phase = .signingIn(signIn)
             return [.submitCode(signIn.id, code)]
@@ -133,9 +134,16 @@ extension Machine {
             case .awaitingConsent(let consent):
                 guard now >= consent.deadline else { return [] }
                 failure = .consentExpired
-            case .awaitingCode(let wait):
-                guard now >= wait.deadline else { return [] }
-                if case .manual(_, let reason) = wait.entry { failure = .codeTimedOut(unreadable: reason) }
+            case .awaitingCode(var wait):
+                guard now >= wait.deadline else {
+                    // No text yet: ask for a typed code, and keep reading Messages (SGN-1).
+                    guard wait.entry == .automatic(late: false), now >= wait.textDueAt else { return [] }
+                    wait.entry = .automatic(late: true)
+                    signIn.step = .awaitingCode(wait)
+                    phase = .signingIn(signIn)
+                    return []
+                }
+                if case .manual(let reason) = wait.entry { failure = .codeTimedOut(unreadable: reason) }
                 else { failure = .codeTimedOut(unreadable: nil) }
             case .finishing(after: .consent):
                 guard now >= signIn.deadline else { return [] }
@@ -162,18 +170,31 @@ extension Machine {
 
         case .waitingForCode(let automatic, let unreadable, let reported):
             let deadline = min(reported ?? signIn.deadline, signIn.deadline)
-            let entry: CodeEntry
-            if automatic {
-                entry = .automatic
-            } else if case .awaitingCode(let wait) = signIn.step, case .manual(let prompt, _) = wait.entry {
+            let prompt: WorkID<PromptWork>
+            let textDueAt: Date
+            switch signIn.step {
+            case .awaitingCode(let wait):
                 // The same prompt stays open when only the reason changes, so a typed code still counts.
-                entry = .manual(prompt: prompt, unreadable: unreadable)
-            } else {
-                entry = .manual(prompt: ids.next(), unreadable: unreadable)
+                prompt = wait.prompt
+                textDueAt = wait.textDueAt
+            case .requestingSMS(let requestedAt):
+                prompt = ids.next()
+                textDueAt = requestedAt.addingTimeInterval(SignIn.textExpected)
+            case .started, .awaitingConsent, .finishing:
+                prompt = ids.next()
+                textDueAt = now.addingTimeInterval(SignIn.textExpected)
             }
-            signIn.step = .awaitingCode(CodeWait(deadline: deadline, entry: entry))
+            let entry: CodeEntry = automatic ? .automatic(late: now >= textDueAt) : .manual(unreadable: unreadable)
+            signIn.step = .awaitingCode(CodeWait(deadline: deadline, prompt: prompt, textDueAt: textDueAt, entry: entry))
             phase = .signingIn(signIn)
             return milestone(.smsRequested, at: now)
+
+        case .codeRead:
+            // The worker sends the code it read from Messages. A code typed afterwards emits nothing.
+            guard case .awaitingCode = signIn.step else { return [] }
+            signIn.step = .finishing(after: .code)
+            phase = .signingIn(signIn)
+            return []
 
         case .consentNeeded(let reported):
             signIn.step = .awaitingConsent(Consent(deadline: min(reported, signIn.deadline)))

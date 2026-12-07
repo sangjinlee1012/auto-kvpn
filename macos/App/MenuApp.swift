@@ -352,7 +352,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         let alert = NSAlert()
         alert.messageText = "Enter the verification code"
         let instruction = "Type the six-digit code from the SMS that KAIST just sent to your phone."
-        let deadline = controller.display.deadline.map { " " + $0.title(relativeTo: Date()) + "." } ?? ""
+        let deadline = controller.display.codeDeadline.map { " " + $0.title(relativeTo: Date()) + "." } ?? ""
         alert.informativeText = instruction + deadline
         let code = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 270, height: 26))
         alert.accessoryView = code
