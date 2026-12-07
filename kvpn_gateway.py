@@ -78,6 +78,92 @@ class ExistingSessionError(GatewayError):
     allowed), not-accepted (the gateway refused it), cancelled (the app closed the confirmation)."""
 
 
+# How much of KAIST's reply to a code request is kept. The reply is kept so that a text that never came can
+# be traced to what KAIST answered, but KAIST's replies are not documented and may hold the phone number,
+# the code or a token, which never leave the worker (PRG-5). So only the reply's shape is kept: key names,
+# booleans, nulls, integers of at most three digits, and strings short enough and without a run of digits long
+# enough to be one of those. A longer string, or one with such a run, keeps only its length. A key is a string
+# too, because a reply could be keyed by a phone number.
+REPLY_TEXT_CHARACTERS = 40
+REPLY_DIGIT_RUN = re.compile(r"[0-9]{4}")
+# Values kept at most, and nesting depth, so that the event stays far below the 16 KiB the app reads per line.
+REPLY_SHAPE_VALUES = 64
+REPLY_SHAPE_DEPTH = 6
+
+
+@dataclass(frozen=True)
+class CodeRequestReply:
+    """KAIST's reply to a code request (step 4), redacted. The body itself is never kept or logged.
+
+    http_status is below 400, because _request raises on an HTTP error. length is the body's length in
+    characters. shape is the redacted body (redact_reply) when it parsed as JSON, else None.
+    """
+    http_status: int
+    json: bool
+    length: int
+    shape: object
+
+    @classmethod
+    def read(cls, status, body):
+        try:
+            value = json.loads(body)
+        except ValueError:
+            return cls(status, False, len(body), None)
+        return cls(status, True, len(body), redact_reply(value))
+
+    def event(self):
+        """The reply as the worker reports it to the app."""
+        return {"http_status": self.http_status, "json": self.json, "length": self.length, "shape": self.shape}
+
+
+def redact_reply(value):
+    """The shape of a parsed JSON reply, as tagged values the app decodes (ReplyShape in the app):
+    {"object": [{"key": text, "value": shape}]}, {"array": [shape]}, {"boolean": b}, {"null": true},
+    {"integer": n} for at most three digits, {"number": true} for another number, whose value is not kept,
+    a text, and {"omitted": n} for n values past the limits, which in an object is a field without a key.
+    A text, also a key, is {"string": s} or {"hidden": length}.
+    """
+    budget = [REPLY_SHAPE_VALUES]
+
+    def text(string):
+        if len(string) <= REPLY_TEXT_CHARACTERS and not REPLY_DIGIT_RUN.search(string):
+            return {"string": string}
+        return {"hidden": len(string)}
+
+    def shape(item, depth):
+        budget[0] -= 1
+        if isinstance(item, (dict, list)) and depth >= REPLY_SHAPE_DEPTH:
+            return {"omitted": 1}
+        if isinstance(item, dict):
+            fields = []
+            for key, child in item.items():
+                if budget[0] <= 0:
+                    fields.append({"value": {"omitted": len(item) - len(fields)}})
+                    break
+                fields.append({"key": text(key), "value": shape(child, depth + 1)})
+            return {"object": fields}
+        if isinstance(item, list):
+            values = []
+            for child in item:
+                if budget[0] <= 0:
+                    values.append({"omitted": len(item) - len(values)})
+                    break
+                values.append(shape(child, depth + 1))
+            return {"array": values}
+        if isinstance(item, bool):
+            return {"boolean": item}
+        if item is None:
+            return {"null": True}
+        # An integer of four or more digits could be a code or a phone number, as a string could.
+        if isinstance(item, int) and -1000 < item < 1000:
+            return {"integer": item}
+        if isinstance(item, (int, float)):
+            return {"number": True}
+        return text(item)
+
+    return shape(value, 0)
+
+
 @dataclass(frozen=True)
 class Account:
     username: str
@@ -348,12 +434,14 @@ class _Portal:
         _request(self.opener, authorize_url, referer=check_url)
 
     def send_code(self, username, delivery):
-        """Step 4: ask the portal to send a one-time code; delivery is 'sms' or 'email'."""
-        _request(self.opener, PORTAL + "/api/portal", {
+        """Step 4: ask the portal to send a one-time code; delivery is 'sms' or 'email'. Returns KAIST's reply,
+        redacted (CodeRequestReply)."""
+        _, status, _, body = _request(self.opener, PORTAL + "/api/portal", {
             "cmd": "AuthPortal.twoAuthSend",
             "send_type": delivery,
             "user_name": username,
         }, referer=self.parent)
+        return CodeRequestReply.read(status, body)
 
     def submit_code(self, username, code):
         """Steps 5-6: submit the code, follow the OAuth redirects, return the second-factor token."""
@@ -391,7 +479,8 @@ def sign_in(account, obtain_code, allow_replacement):
 
     obtain_code(send) must call send('sms') or send('email') exactly once and
     return the six-digit code that then arrives; it may first record what it
-    needs to recognise a fresh message (see kvpn_sms).
+    needs to recognise a fresh message (see kvpn_sms). send returns KAIST's
+    reply to the request as a CodeRequestReply.
     allow_replacement() is asked only if another session of the account is
     active, and returns True to replace it.
     """

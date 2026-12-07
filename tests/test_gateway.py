@@ -1,5 +1,6 @@
 """Gateway sign-in decisions, with every HTTP request replaced by a canned page."""
 import io
+import json
 import unittest
 import urllib.error
 from unittest.mock import patch
@@ -162,6 +163,53 @@ class RequestDestinationTests(unittest.TestCase):
     def test_redirect_to_another_origin_is_refused(self):
         with self.assertRaises(GatewayError):
             gateway._TrustedRedirects().redirect_request(None, None, 302, "", {}, "https://other.test/")
+
+
+class CodeRequestReplyTests(unittest.TestCase):
+    """KAIST's reply to the code request, from a stand-in portal. Only its redacted shape leaves the worker."""
+
+    def request_code(self, body, status=200):
+        portal = gateway._Portal(WELCOME)
+        with patch.object(gateway, "_request", return_value=(gateway.PORTAL + "/api/portal", status, {}, body)) as request:
+            reply = portal.send_code("user", "sms")
+        self.assertEqual(request.call_args.args[2]["cmd"], "AuthPortal.twoAuthSend")
+        return reply
+
+    def test_an_accepted_reply_keeps_its_keys_flags_and_short_texts(self):
+        """Checks SGN-10."""
+        reply = self.request_code('{"result": true, "message": "sent", "count": 1, "rate": 0.5, "data": null}')
+        self.assertEqual(reply.event(), {"http_status": 200, "json": True, "length": 74, "shape": {"object": [
+            {"key": {"string": "result"}, "value": {"boolean": True}},
+            {"key": {"string": "message"}, "value": {"string": "sent"}},
+            {"key": {"string": "count"}, "value": {"integer": 1}},
+            {"key": {"string": "rate"}, "value": {"number": True}},
+            {"key": {"string": "data"}, "value": {"null": True}}]}})
+
+    def test_a_reply_that_is_not_json_keeps_only_its_status_and_length(self):
+        """Checks SGN-10."""
+        reply = self.request_code("<html><body>synthetic page</body></html>", status=302)
+        self.assertEqual(reply.event(), {"http_status": 302, "json": False, "length": 40, "shape": None})
+
+    def test_phone_numbers_codes_and_tokens_keep_only_their_length(self):
+        """Checks SGN-10: no phone number, code or token is kept, also as a key or an integer."""
+        body = json.dumps({"phone": "010-0000-0000", "otp": "000000", "pin": 100000,
+                           "token": "x" * 41, "01000000000": True, "list": ["Sent to 010-0000-0000"]})
+        shape = json.dumps(self.request_code(body).event())
+        for secret in ("010-0000-0000", "000000", "100000", "x" * 41, "01000000000"):
+            self.assertNotIn(secret, shape)
+        self.assertIn('{"key": {"string": "phone"}, "value": {"hidden": 13}}', shape)
+        self.assertIn('{"key": {"hidden": 11}, "value": {"boolean": true}}', shape)
+        self.assertIn('{"key": {"string": "pin"}, "value": {"number": true}}', shape)
+
+    def test_a_large_reply_is_bounded(self):
+        shape = gateway.redact_reply({"items": list(range(500)), "more": True})
+        self.assertLess(len(json.dumps(shape)), 4096)
+        self.assertEqual(shape["object"][0]["value"]["array"][-1], {"omitted": 500 - 62})
+        self.assertEqual(shape["object"][1], {"value": {"omitted": 1}})
+        deepest = gateway.redact_reply([[[[[[[["synthetic"]]]]]]]])
+        for _ in range(6):
+            deepest = deepest["array"][0]
+        self.assertEqual(deepest, {"omitted": 1})
 
 
 class StepCodeTests(unittest.TestCase):

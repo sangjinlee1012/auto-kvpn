@@ -51,7 +51,9 @@ def obtain_code(send, expires_at, automatic=True):
             problem = error
     # Delivery can succeed even if its HTTP response is lost. Do not automatically repeat it.
     emit({"event": "sms-requested"})
-    send("sms")
+    reply = send("sms")
+    # KAIST's reply, redacted, so that the app keeps it with the sign-in's Activity row.
+    emit({"event": "code-requested", "delivery": "sms", "reply": reply.event()})
     emit(code_event(problem, expires_at) if automatic else typed_code_event(expires_at))
     # The wait uses the remaining sign-in budget, like the replacement confirmation.
     deadline = time.monotonic() + (expires_at - time.time())

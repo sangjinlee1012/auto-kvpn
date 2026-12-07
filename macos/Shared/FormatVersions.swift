@@ -14,8 +14,8 @@ enum FormatVersions {
     static let accountPreferences = FormatVersion(major: 2, minor: 1)
 
     /// `activity.sqlite3`, as SQLite's `user_version`: the saved problems and renewals with their evidence.
-    /// Versions 0 to 3 are upgraded in place.
-    static let activityDatabase = 4
+    /// Versions 0 to 4 are upgraded in place. Version 5 added each row's reply to its sign-in's code request.
+    static let activityDatabase = 5
 
     /// The report of `auto-kvpn status --json` (`StatusReport`), which agents and scripts read.
     static let statusReport = FormatVersion(major: 1, minor: 0)

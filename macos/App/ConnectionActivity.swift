@@ -223,6 +223,8 @@ struct ActivityEntry: Identifiable, Equatable {
     /// The instant a recovery or renewal was verified.
     var completedAt: Date? = nil
     var renewalEvidence: RenewalEvidence? = nil
+    /// KAIST's reply to the code request of the sign-in this row records (SGN-10).
+    var codeRequest: CodeRequestReply? = nil
 
     var title: String { cause?.title ?? (renewalEvidence?.trigger ?? .scheduled).title }
 
@@ -240,28 +242,42 @@ enum ActivityChange: Equatable {
     case logout(UUID, LogoutResult)
     case renewalNeedsAction(UUID)
     case renewalEvidence(UUID, RenewalEvidence)
+    /// KAIST's reply to a code request, saved on a problem or renewal row (SGN-10).
+    case codeRequest(UUID, CodeRequestReply)
 }
 
 /// A problem is one entry from first observed cause to terminal outcome, across retries and sleep.
 struct ActivityTracker {
     private var pending: UUID?
+    /// The code-request reply saved on the pending entry, so that one reply is written once.
+    private var savedReply: CodeRequestReply?
     var hasPendingProblem: Bool { pending != nil }
 
     mutating func endRequest() -> ActivityChange? {
         guard let id = pending else { return nil }
         pending = nil
+        savedReply = nil
         return .finish(id, .ended, nil)
     }
 
+    /// `codeRequest` is KAIST's reply to the code request of the current or last failed sign-in, which the
+    /// pending entry keeps (SGN-10).
     mutating func observe(at now: Date, requested: Bool, awake: Bool, connected: Bool, cause: ActivityCause?,
-                          recovery: RecoveryEvent?) -> [ActivityChange] {
+                          recovery: RecoveryEvent?, codeRequest: CodeRequestReply? = nil) -> [ActivityChange] {
         guard requested else { return endRequest().map { [$0] } ?? [] }
         guard awake else { return [] }
         if !connected {
-            guard pending == nil, let cause else { return [] }
+            if let id = pending {
+                guard let codeRequest, codeRequest != savedReply else { return [] }
+                savedReply = codeRequest
+                return [.codeRequest(id, codeRequest)]
+            }
+            guard let cause else { return [] }
             let id = UUID()
             pending = id
-            return [.add(ActivityEntry(id: id, startedAt: now, cause: cause, outcome: .waiting, recoverySeconds: nil))]
+            savedReply = codeRequest
+            return [.add(ActivityEntry(id: id, startedAt: now, cause: cause, outcome: .waiting, recoverySeconds: nil,
+                                       codeRequest: codeRequest))]
         }
 
         var changes: [ActivityChange] = []
@@ -278,6 +294,7 @@ struct ActivityTracker {
             changes.append(.finish(id, .connected, nil))
         }
         pending = nil
+        savedReply = nil
         return changes
     }
 }

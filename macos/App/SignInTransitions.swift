@@ -23,6 +23,7 @@ extension Machine {
             let id: WorkID<SignInWork> = ids.next()
             let deadline = now.addingTimeInterval(SignIn.attemptLength)
             phase = .signingIn(SignIn(id: id, startedAt: now, deadline: deadline, step: .started))
+            request.codeRequest = nil
             return milestone(.credentialsReady, at: now) + milestone(.signInStarted, at: now)
                 + [.startSignIn(id, account, deadline: deadline)]
         }
@@ -167,6 +168,12 @@ extension Machine {
             phase = .signingIn(signIn)
             return milestone(.smsRequested, at: now)
 
+        case .codeRequested(let reply):
+            // Saved with the renewal's row here, and with a problem's row by the runner (SGN-10).
+            request.codeRequest = reply
+            guard let renewal = request.renewal else { return [] }
+            return [.record(.codeRequest(renewal.row, reply))]
+
         case .waitingForCode(let automatic, let unreadable, let reported):
             let deadline = min(reported ?? signIn.deadline, signIn.deadline)
             let prompt: WorkID<PromptWork>
@@ -212,6 +219,7 @@ extension Machine {
                 phase = .paused(Pause(problem: .signIn(.invalidSession), since: now))
                 return []
             }
+            request.codeRequest = nil
             let effects = milestone(.sessionAccepted, at: now)
             let id: WorkID<HelperRequestWork> = ids.next()
             phase = .startingTunnel(TunnelStart(request: id))

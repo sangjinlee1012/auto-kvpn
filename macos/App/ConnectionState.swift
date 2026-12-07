@@ -135,6 +135,10 @@ struct Requested: Equatable {
     /// Delays after automatic failures: 2, 5, 10, 20, then 30 s. Reset by a network change and by Connected (REC-3).
     var backoff = RecoveryPolicy()
 
+    /// KAIST's reply to the code request of the current or last failed sign-in, which the runner saves with the
+    /// Activity row of the problem (SGN-10). Cleared when a sign-in starts and when KAIST returns a session.
+    var codeRequest: CodeRequestReply?
+
     init(phase: Phase) { self.phase = phase }
 }
 

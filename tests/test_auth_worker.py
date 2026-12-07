@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 import support  # noqa: F401
 import auth_worker
-from kvpn_gateway import AccountRejected, ExistingSessionError, GatewayError, GatewaySecurityError, VerificationRejected
+from kvpn_gateway import AccountRejected, CodeRequestReply, ExistingSessionError, GatewayError, GatewaySecurityError, VerificationRejected
 from kvpn_sms import SMSError
 
 # The attempt's end in these tests: 300 s after the patched wall clock.
@@ -64,11 +64,12 @@ class FailureEventTests(unittest.TestCase):
 class CodeWaitTests(unittest.TestCase):
 
     def test_automatic_code_uses_the_mark_before_requesting_sms(self):
+        """Checks SGN-10: KAIST's reply to the request is reported, redacted, before the code wait."""
         reader = Mock()
         reader.find_sender.return_value = "KAIST-SENDER"
         reader.mark.return_value = (42, 100)
         reader.fresh_code.return_value = "123456"
-        sender = Mock()
+        sender = Mock(return_value=CodeRequestReply.read(200, '{"result": true}'))
         with patch.object(auth_worker, "SMSReader", return_value=reader), \
              patch.object(auth_worker, "emit") as emit, \
              patch.object(auth_worker.time, "time", return_value=NOW), \
@@ -77,9 +78,11 @@ class CodeWaitTests(unittest.TestCase):
         self.assertEqual(code, "123456")
         reader.fresh_code.assert_called_once_with("KAIST-SENDER", (42, 100))
         sender.assert_called_once_with("sms")
+        reply = {"http_status": 200, "json": True, "length": 16,
+                 "shape": {"object": [{"key": {"string": "result"}, "value": {"boolean": True}}]}}
         self.assertEqual([call.args[0] for call in emit.call_args_list],
-                         [{"event": "sms-requested"}, {"event": "code", "automatic": True, "deadline": EXPIRES_AT},
-                          {"event": "code-read"}])
+                         [{"event": "sms-requested"}, {"event": "code-requested", "delivery": "sms", "reply": reply},
+                          {"event": "code", "automatic": True, "deadline": EXPIRES_AT}, {"event": "code-read"}])
 
     def test_a_typed_code_counts_while_messages_is_read_and_wins_a_tie(self):
         """Checks SGN-1: a code typed during automatic reading is sent, and no code-read follows it."""

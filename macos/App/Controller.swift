@@ -245,8 +245,10 @@ final class Controller {
         statistics.update(connected: machine.tunnelUp, requested: requested, awake: awake,
                           needsAttention: shown.connection == .actionRequired, recordsRecovery: recordsRecovery, at: time)
         let recovery = statistics.automaticRecoveries + statistics.recoveriesNeedingAttention > recoveries ? statistics.lastRecovery : nil
+        var codeRequest: CodeRequestReply?
+        if case .requested(let request) = machine.connection { codeRequest = request.codeRequest }
         for change in problems.observe(at: time, requested: requested, awake: awake, connected: machine.tunnelUp,
-                                       cause: cause, recovery: recovery) {
+                                       cause: cause, recovery: recovery, codeRequest: codeRequest) {
             recordActivity?(change)
         }
     }

@@ -74,6 +74,9 @@ enum WorkerMessage: Equatable {
     /// The worker is about to request the SMS. Delivery can succeed even when its reply is lost.
     case smsRequested
 
+    /// KAIST answered the code request with this reply. A refusal follows as a failure.
+    case codeRequested(CodeRequestReply)
+
     /// The text was requested. `automatic` says whether Messages supplies the code. `deadline` is when the
     /// worker stops accepting a code.
     case waitingForCode(automatic: Bool, unreadable: SMSReason?, deadline: Date?)

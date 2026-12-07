@@ -74,6 +74,9 @@ extension WorkerMessage {
     init?(worker value: [String: Any]) {
         switch value["event"] as? String {
         case "sms-requested": self = .smsRequested
+        case "code-requested":
+            guard let reply = CodeRequestReply(worker: value["reply"]) else { return nil }
+            self = .codeRequested(reply)
         case "code":
             let deadline = (value["deadline"] as? Double).map(Date.init(timeIntervalSince1970:))
             self = .waitingForCode(automatic: value["automatic"] as? Bool == true,

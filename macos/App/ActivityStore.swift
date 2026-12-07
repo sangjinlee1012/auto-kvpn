@@ -154,18 +154,22 @@ final class ActivityDatabase {
                             logout TEXT,
                             completed REAL,
                             renewal_evidence TEXT,
-                            logout_code TEXT
+                            logout_code TEXT,
+                            code_request TEXT
                         )
                         """)
                     try run("CREATE INDEX activity_started ON activity(started)")
                     try run("PRAGMA user_version = \(current)")
                 }
-            case 1...3:
+            case 1...4:
                 try transaction {
                     if version == 1 { try run("ALTER TABLE activity ADD COLUMN logout TEXT") }
                     if version < 3 { try run("ALTER TABLE activity ADD COLUMN completed REAL") }
-                    try run("ALTER TABLE activity ADD COLUMN renewal_evidence TEXT")
-                    try run("ALTER TABLE activity ADD COLUMN logout_code TEXT")
+                    if version < 4 {
+                        try run("ALTER TABLE activity ADD COLUMN renewal_evidence TEXT")
+                        try run("ALTER TABLE activity ADD COLUMN logout_code TEXT")
+                    }
+                    try run("ALTER TABLE activity ADD COLUMN code_request TEXT")
                     try run("PRAGMA user_version = \(current)")
                 }
             case current: break
@@ -209,15 +213,16 @@ final class ActivityDatabase {
             switch change {
             case .add(let entry):
                 try run("""
-                    INSERT INTO activity (id, started, cause, outcome, seconds, logout, completed, renewal_evidence, logout_code)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO activity (id, started, cause, outcome, seconds, logout, completed, renewal_evidence, logout_code,
+                                          code_request)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, [
                     .text(entry.id.uuidString), .number(entry.startedAt.timeIntervalSince1970),
                     entry.cause.map { .text($0.rawValue) } ?? .null, .text(entry.outcome.rawValue),
                     entry.recoverySeconds.map(Value.number) ?? .null,
                     entry.logout.map { .text($0.outcome.rawValue) } ?? .null,
                     entry.completedAt.map { .number($0.timeIntervalSince1970) } ?? .null,
-                    try encoded(entry.renewalEvidence), try encoded(entry.logout?.code)
+                    try encoded(entry.renewalEvidence), try encoded(entry.logout?.code), try encoded(entry.codeRequest)
                 ])
             case .finish(let id, let outcome, let seconds, let completedAt):
                 // An entry removed by retention or Clear Activity stays removed.
@@ -235,6 +240,8 @@ final class ActivityDatabase {
             case .renewalEvidence(let id, let evidence):
                 try run("UPDATE activity SET renewal_evidence = ? WHERE id = ? AND cause IS NULL",
                         [try encoded(evidence), .text(id.uuidString)])
+            case .codeRequest(let id, let reply):
+                try run("UPDATE activity SET code_request = ? WHERE id = ?", [try encoded(reply), .text(id.uuidString)])
             }
             try prune(at: now)
         }
@@ -277,7 +284,8 @@ final class ActivityDatabase {
     private func entries(from start: Date, through end: Date, filter: ActivityFilter, limit: Int, offset: Int,
                          timestamp: String) throws -> [ActivityEntry] {
         try query("""
-            SELECT id, started, cause, outcome, seconds, logout, completed, renewal_evidence, logout_code FROM activity
+            SELECT id, started, cause, outcome, seconds, logout, completed, renewal_evidence, logout_code, code_request
+              FROM activity
              WHERE \(timestamp) > ? AND \(timestamp) <= ?\(filter.condition)
              ORDER BY \(timestamp) DESC, rowid DESC LIMIT ? OFFSET ?
             """, [.number(start.timeIntervalSince1970), .number(end.timeIntervalSince1970),
@@ -294,7 +302,8 @@ final class ActivityDatabase {
             return ActivityEntry(id: id, startedAt: started, cause: activityCause, outcome: outcome,
                                  recoverySeconds: number(statement, at: 4), logout: logout,
                                  completedAt: date(statement, at: 6),
-                                 renewalEvidence: try decoded(RenewalEvidence.self, statement, at: 7))
+                                 renewalEvidence: try decoded(RenewalEvidence.self, statement, at: 7),
+                                 codeRequest: try decoded(CodeRequestReply.self, statement, at: 9))
         }
     }
 

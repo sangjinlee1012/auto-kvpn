@@ -201,6 +201,9 @@ struct ControllerTests {
         #expect(fixture.authentication.starts == 2)
         fixture.now.addTimeInterval(2)
         fixture.authentication.event?(["event": "sms-requested"])
+        fixture.authentication.event?(["event": "code-requested", "delivery": "sms", "reply": [
+            "http_status": 200, "json": true, "length": 16,
+            "shape": ["object": [["key": ["string": "result"], "value": ["boolean": true]]]]]])
         fixture.deferredProbes = true
         fixture.deliverSession()
         fixture.advance(2)
@@ -227,6 +230,7 @@ struct ControllerTests {
         #expect(entry.logout == LogoutResult(.succeeded, code: .http(302)))
         #expect(entry.completedAt == fixture.now)
         #expect(entry.renewalEvidence?.trigger == .requested)
+        #expect(entry.codeRequest?.summary == #"HTTP 200 · JSON, 16 characters · {"result": true}"#)
         #expect(entry.renewalEvidence?.transportStop == transport)
         #expect(entry.renewalEvidence?.milestones == [
             .credentialsReady: requestedAt,
@@ -916,8 +920,8 @@ struct ControllerTests {
         #expect(fixture.authentication.starts == 1)
     }
 
-    /// Checks SGN-5.
-    @Test func failedSignInAfterSMSPausesAcrossNetworkChangesButCanBeRetriedImmediately() {
+    /// Checks SGN-5 and SGN-10.
+    @Test func failedSignInAfterSMSPausesAcrossNetworkChangesButCanBeRetriedImmediately() throws {
         let fixture = ControllerFixture()
         fixture.controller.connect()
         fixture.authentication.event?(["event": "sms-requested"])
@@ -938,6 +942,19 @@ struct ControllerTests {
         }
         #expect(fixture.authentication.starts == 5)
         #expect(fixture.controller.display.actions.contains(.retryNow))
+        // A later attempt's reply to its code request is saved on the problem's open Activity row (SGN-10).
+        fixture.controller.retryNow()
+        fixture.authentication.event?(["event": "sms-requested"])
+        fixture.authentication.event?(["event": "code-requested", "delivery": "sms",
+                                       "reply": ["http_status": 200, "json": false, "length": 5, "shape": NSNull()]])
+        let added = fixture.activityChanges.compactMap { change -> UUID? in
+            if case .add(let entry) = change { return entry.id }
+            return nil
+        }
+        let row = try #require(added.first)
+        let reply = try #require(CodeRequestReply(worker: ["http_status": 200, "json": false, "length": 5]))
+        #expect(added.count == 1)
+        #expect(fixture.activityChanges.last == .codeRequest(row, reply))
     }
 
     /// Checks SGN-5.
@@ -1251,13 +1268,15 @@ struct ControllerTests {
 
     /// SGN-9: one code deadline, the attempt's end, for automatic reading and manual entry. When it passes,
     /// the sign-in pauses with Retry Now. It says that no KVPN text reached this Mac when Messages was read,
-    /// and that no code was entered when Automatic SMS is off.
-    /// Checks SGN-9.
+    /// and that no code was entered when Automatic SMS is off. Activity keeps KAIST's reply to the request.
+    /// Checks SGN-9 and SGN-10.
     @Test(arguments: [false, true])
-    func theCodeDeadlinePausesWithTheNoTextProblem(automatic: Bool) {
+    func theCodeDeadlinePausesWithTheNoTextProblem(automatic: Bool) throws {
         let fixture = ControllerFixture()
         fixture.controller.connect()
         fixture.authentication.event?(["event": "sms-requested"])
+        fixture.authentication.event?(["event": "code-requested", "delivery": "sms",
+                                       "reply": ["http_status": 200, "json": false, "length": 0, "shape": NSNull()]])
         fixture.authentication.event?(["event": "code", "automatic": automatic,
                                        "deadline": fixture.now.addingTimeInterval(300).timeIntervalSince1970])
         fixture.advance(299)
@@ -1268,5 +1287,10 @@ struct ControllerTests {
         #expect(fixture.controller.display.actions.contains(.retryNow))
         #expect(fixture.authentication.cancellations == 1)
         #expect(fixture.authentication.starts == 1)
+        let database = try ActivityDatabase(path: ":memory:", now: fixture.now)
+        for change in fixture.activityChanges { try database.record(change, at: fixture.now) }
+        let page = try database.page(since: fixture.now.addingTimeInterval(-400), through: fixture.now, filter: .problems,
+                                     index: 0)
+        #expect(page.entries.map(\.codeRequest?.summary) == ["HTTP 200 · not JSON, 0 characters"])
     }
 }

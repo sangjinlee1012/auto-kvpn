@@ -177,6 +177,15 @@ struct ActivityView: View {
                     renewalDetails(evidence, relativeTo: now)
                 }.font(.caption)
             }
+            if let reply = event.codeRequest {
+                DisclosureGroup("KAIST's Reply to the Code Request") {
+                    Text(reply.summary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .padding(.vertical, 4)
+                }.font(.caption)
+            }
         }
         .font(.callout)
         .padding(.vertical, 6)

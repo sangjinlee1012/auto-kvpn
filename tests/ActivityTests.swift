@@ -198,7 +198,7 @@ struct ActivityTests {
     }
 
     /// Checks PRG-7.
-    @Test(arguments: [1, 2, 3])
+    @Test(arguments: [1, 2, 3, 4])
     func upgradedActivityKeepsEarlierRowsAndRenewalEvidenceAcrossReopen(version: Int) throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -211,15 +211,17 @@ struct ActivityTests {
             defer { sqlite3_close(handle) }
             let logoutColumn = version >= 2 ? ", logout TEXT" : ""
             let logoutValue = version >= 2 ? ", 'succeeded'" : ""
-            let completedColumn = version == 3 ? ", completed REAL" : ""
-            let completedValue = version == 3 ? ", \(now.timeIntervalSince1970)" : ""
+            let completedColumn = version >= 3 ? ", completed REAL" : ""
+            let completedValue = version >= 3 ? ", \(now.timeIntervalSince1970)" : ""
+            let evidenceColumns = version == 4 ? ", renewal_evidence TEXT, logout_code TEXT" : ""
+            let evidenceValues = version == 4 ? ", NULL, NULL" : ""
             let oldFormat = """
                 CREATE TABLE activity (id TEXT PRIMARY KEY NOT NULL, started REAL NOT NULL, cause TEXT,
-                                       outcome TEXT NOT NULL, seconds REAL\(logoutColumn)\(completedColumn));
+                                       outcome TEXT NOT NULL, seconds REAL\(logoutColumn)\(completedColumn)\(evidenceColumns));
                 CREATE INDEX activity_started ON activity(started);
                 PRAGMA user_version = \(version);
                 INSERT INTO activity VALUES ('\(earlierID.uuidString)', \(now.timeIntervalSince1970), NULL,
-                                             'renewed', NULL\(logoutValue)\(completedValue));
+                                             'renewed', NULL\(logoutValue)\(completedValue)\(evidenceValues));
                 """
             try #require(sqlite3_exec(handle, oldFormat, nil, nil, nil) == SQLITE_OK)
         }
@@ -249,6 +251,7 @@ struct ActivityTests {
             #expect(!repeated)
             try database.record(.renewalEvidence(intervention, evidence), at: now)
             try database.record(.renewalNeedsAction(intervention), at: now)
+            try database.record(.codeRequest(intervention, Self.reply), at: now)
         }
         let later = now.addingTimeInterval(3 * 86400)
         let reopened = try ActivityDatabase(path: path, now: later)
@@ -261,7 +264,8 @@ struct ActivityTests {
             LogoutResult(.succeeded, code: .http(302)), LogoutResult(.connectionFailed, code: .url(-1004)),
             LogoutResult(.forced), version >= 2 ? LogoutResult(.succeeded) : nil
         ])
-        #expect(page.entries.map(\.completedAt) == [completedAt, nil, nil, version == 3 ? now : nil])
+        #expect(page.entries.map(\.completedAt) == [completedAt, nil, nil, version >= 3 ? now : nil])
+        #expect(page.entries.map(\.codeRequest) == [nil, Self.reply, nil, nil])
         #expect(page.entries.map(\.title) == [
             "Scheduled session renewal", "Requested session renewal", "Scheduled session renewal", "Scheduled session renewal"
         ])
@@ -274,6 +278,33 @@ struct ActivityTests {
         #expect(retained.transportStop?.hookFailure == HookFailure(stage: .disconnect, kind: .exit, status: 1))
         #expect(retained.networkFailures == [.cleanupPending, .routeObservationFailed])
         #expect(page.entries.first?.recoverySeconds == 12)
+    }
+
+    /// A reply as the worker reports it: one kept flag, one short text and one hidden phone-number-like text.
+    static let reply = CodeRequestReply(worker: [
+        "http_status": 200, "json": true, "length": 60,
+        "shape": ["object": [["key": ["string": "result"], "value": ["boolean": true]],
+                             ["key": ["string": "message"], "value": ["string": "sent"]],
+                             ["key": ["string": "phone"], "value": ["hidden": 13]],
+                             ["value": ["omitted": 2]]]]])!
+
+    /// Checks SGN-10.
+    @Test func aCodeRequestReplyIsSavedWithItsProblemAndReadsBack() throws {
+        let reply = Self.reply
+        #expect(reply.summary == #"HTTP 200 · JSON, 60 characters · {"result": true, "message": "sent", "phone": <13 characters>, 2 more}"#)
+        let database = try ActivityDatabase(path: ":memory:", now: now)
+        let added = ActivityEntry(id: UUID(), startedAt: now, cause: .signIn, outcome: .waiting, recoverySeconds: nil,
+                                  codeRequest: reply)
+        let updated = ActivityEntry(id: UUID(), startedAt: now.addingTimeInterval(1), cause: .signIn, outcome: .waiting,
+                                    recoverySeconds: nil)
+        try database.record(.add(added), at: now)
+        try database.record(.add(updated), at: now)
+        let notJSON = try #require(CodeRequestReply(worker: ["http_status": 302, "json": false, "length": 40, "shape": NSNull()]))
+        try database.record(.codeRequest(updated.id, notJSON), at: now)
+        let page = try database.page(since: now.addingTimeInterval(-1), through: now.addingTimeInterval(1), filter: .problems, index: 0)
+        #expect(page.entries.map(\.codeRequest) == [notJSON, reply])
+        #expect(notJSON.summary == "HTTP 302 · not JSON, 40 characters")
+        #expect(CodeRequestReply(worker: ["http_status": 200, "json": true, "length": 2, "shape": ["unknown": 1]]) == nil)
     }
 
     @Test func clearingSavedRenewalsReclaimsPagesAndLateObservationsStayRemoved() throws {
