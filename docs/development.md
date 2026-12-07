@@ -19,6 +19,7 @@ A development Mac needs the [installation requirements](installation.md#requirem
 | `scripts/build.sh` | Builds the app, the command and the root helper from whole source folders, bundles the runtime, signs, and runs the packaged-runtime tests. | `./scripts/build.sh` | The runtime starts under its sandbox profile, runs its network hook, and cannot read user configuration or start other programs (`tests/test_runtime.py`). |
 | `scripts/bundle-runtime.py` | Copies OpenConnect and its whole chain of dynamic libraries into the helper payload and points their load paths at the private directory. Called by `build.sh`. | Through `build.sh` | Fails the build on an unknown relative dependency or two libraries with one name. |
 | `scripts/build-help.sh` | Renders the user guides `docs/usage.md`, `docs/status-details.md` and `docs/installation.md` into offline HTML with Pandoc, using `docs/help.css` and `scripts/help-links.lua`, which keeps links between the guides working offline. | `./scripts/build-help.sh`, then `open build/help/usage.html` | The three guides render. |
+| `scripts/render-views.sh` | Draws the app's real views to PNG files from fixed example values, for review of a visible change without running the app. A review tool, not a check: `test.sh` does not run it. | `./scripts/render-views.sh`, then open `build/views/` | Nothing. `swift test` builds its Swift part, `macos/RenderViews/`, so it keeps compiling as the views change. See [View pictures](#view-pictures). |
 | `scripts/create-signing-certificate.sh` | Creates the **Auto KVPN Local Signing** identity in the login Keychain, so every build keeps one signature. | Once per Mac | None. |
 | `scripts/install.sh` | Builds and installs as the normal user, with one administrator step that runs `install-system.sh`. | `./scripts/install.sh` | An upgrade completes or restores the earlier installation ([INS-2](requirements/installation.md)). Its stages and failures are tested by `tests/test_install.py` with launchd substituted. |
 | `scripts/install-system.sh` | The privileged part of installation: payload, launchd jobs, session hand-over, rollback. | Only through `install.sh` | As `install.sh`. |
@@ -50,6 +51,23 @@ def test_...(self):
 ```
 
 Offline tests show that the transitions and invariants hold against stand-ins. They do not show that the installed gateway, root service or macOS permissions behave the same. The [live checks](#live-checks) cover that.
+
+## View pictures
+
+`./scripts/render-views.sh` builds `macos/RenderViews/RenderViews.swift` with the tests' build folder and writes one PNG per view to `build/views/`, in the light appearance. Each view is the app's own SwiftUI view, fed with values built in that file: a machine in a fixed phase, a readiness list, an hour of history. Nothing starts the helper, a sign-in, a network request or a timer, and the preferences are a private suite, so the owner's settings are neither read nor written.
+
+| Picture | Shows |
+| --- | --- |
+| `status-off.png` | The panel when no connection is requested |
+| `status-action-required-late-text.png` | Action required when the KVPN text is late, with **Enter Verification Code…** and the deadline |
+| `status-renewing.png` | Renewing during a renewal's sign-in |
+| `status-connected-readiness-problem.png` | Connected with one readiness problem and its fix in the readiness line |
+| `status-connected-history.png` | Connected and ready, with an hour of history, a recovery and event ticks |
+| `window-connected-history-720.png` | The same status in the window at 720 points, with the wider history bar |
+| `settings-setup.png`, `settings-general.png` | Setup with mixed readiness states, and General with **Show Auto KVPN in** |
+| `dock-*.png` | The Dock icon's state badge in color and monochrome |
+
+The views are drawn in an offscreen `NSHostingView` with `cacheDisplay`, because SwiftUI's `ImageRenderer` draws no AppKit-backed controls on macOS, such as buttons, pop-up menus, segmented pickers, switches and tab views. An offscreen window is never key, so prominent buttons draw in their inactive gray, and the Settings tab bar draws without its labels. The pictures are evidence for review. They do not show that the installed app runs.
 
 ## Documentation check
 

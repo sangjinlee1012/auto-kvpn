@@ -1,0 +1,203 @@
+// Renders the app's real views offscreen to PNG files from fixed example values, for review without running the
+// app. Nothing here starts the helper, the network, a sign-in or a timer: every view reads a value built here.
+// Run it through scripts/render-views.sh, which names the output folder.
+//
+// The views are hosted in an offscreen NSHostingView and drawn with cacheDisplay, not SwiftUI's ImageRenderer,
+// because ImageRenderer draws no AppKit-backed controls on macOS (buttons, menus, segmented pickers, switches and
+// tab views), which are most of what a review must see.
+import AppKit
+@testable import KVPNCore
+import SwiftUI
+
+/// One fixed moment, so that every picture's times agree. Times are relative to the real clock, because the
+/// deadline countdown reads it.
+let now = Date()
+let account = Account(username: "student", realm: "KAIST Members")
+let times = SessionTimes(startedAt: now.addingTimeInterval(-3 * 3600), expiresAt: now.addingTimeInterval(7 * 3600))
+let network = TunnelNetwork(interface: "utun7", address: "10.1.2.3", dns: ["192.0.2.53"], routes: .split)
+
+/// A helper status of this build that holds `times`, connected or stopped.
+func helperStatus(connected: Bool) -> HelperStatus {
+    var status = HelperStatus(protocol: FormatVersions.helperProtocol, build: HelperBuild(version: applicationVersion, openConnect: "example"),
+                              transport: .stopped, tunnel: nil, session: .none, network: .clean, lastStop: nil, hook: nil)
+    if connected {
+        status.transport = .connected(TransportID(startedAt: times.startedAt))
+        status.tunnel = network
+        status.session = .held(SessionTimes(startedAt: times.startedAt, expiresAt: times.expiresAt))
+    }
+    return status
+}
+
+/// A machine in `phase`, requested and holding the password, as the tests build one.
+func machine(_ phase: Phase?, renewal: Bool = false) -> Machine {
+    var machine = Machine(requested: phase != nil, account: account, build: applicationVersion, at: now)
+    machine.helper.status = helperStatus(connected: phase.map { if case .connected = $0 { return true }; return false } ?? false)
+    guard let phase else {
+        // Off as after the helper's confirmation, not the Disconnecting a launch starts in.
+        machine.connection = .off(Off())
+        return machine
+    }
+    var request = Requested(phase: phase)
+    request.credential = .held
+    if renewal {
+        request.renewal = RenewalRecord(row: UUID(), startedAt: now.addingTimeInterval(-20),
+                                        evidence: RenewalEvidence(trigger: .scheduled, build: applicationVersion))
+    }
+    machine.connection = .requested(request)
+    return machine
+}
+
+func signingIn(_ step: SignInStep) -> Phase {
+    .signingIn(SignIn(id: WorkID(value: 7), startedAt: now.addingTimeInterval(-40),
+                      deadline: now.addingTimeInterval(SignIn.attemptLength - 40), step: step))
+}
+
+let connected = Phase.connected(Connected(tunnel: TransportID(startedAt: times.startedAt), network: network,
+                                          since: now.addingTimeInterval(-50 * 60), probe: KAISTProbe()))
+
+/// Every readiness item ready, with `problem` in place of its item.
+func readiness(_ problem: (Readiness.Item, Readiness.State)? = nil) -> Readiness {
+    var states: [Readiness.Item: Readiness.State] = [
+        .helper: .ready("Installed and running."), .password: .ready("student, KAIST Members."),
+        .messagesAccess: .ready("Full Disk Access is on."), .kaistTexts: .ready("Last KVPN text received 9 h ago."),
+        .notifications: .ready("Alerts on."), .automaticSMS: .ready("On."),
+    ]
+    if let problem { states[problem.0] = problem.1 }
+    return Readiness(states: states)
+}
+
+/// An hour of history: connected, a short recovery, a renewal, and the person's actions as ticks.
+func history() -> Statistics {
+    var statistics = Statistics(startedAt: now.addingTimeInterval(-70 * 60))
+    func at(_ minutes: Double) -> Date { now.addingTimeInterval(minutes * 60) }
+    // One observation every 30 s, as the app's status poll gives: a gap of more than 90 s stays blank.
+    for minute in stride(from: -55.0, through: 0, by: 0.5) {
+        let recovering = (-55.0 ..< -54).contains(minute) || (-31.0 ..< -30).contains(minute)
+        let needsAction = (-12.0 ..< -10).contains(minute)
+        statistics.update(connected: !recovering && !needsAction, requested: true, awake: true,
+                          needsAttention: needsAction, at: at(minute))
+    }
+    statistics.recordMarks([
+        HistoryMark(time: at(-55), kind: .action(.connect)),
+        HistoryMark(time: at(-55), kind: .signInStarted(renewal: false)),
+        HistoryMark(time: at(-31), kind: .problem(.kaistSilent)),
+        HistoryMark(time: at(-12), kind: .signInStarted(renewal: true)),
+        HistoryMark(time: at(-10), kind: .renewal(.scheduled, completedAfter: 58, neededAction: false)),
+    ], at: now)
+    for minute in stride(from: -50.0, through: 0, by: 1) {
+        statistics.recordKAIST(12 + minute.truncatingRemainder(dividingBy: 5), at: at(minute))
+    }
+    return statistics
+}
+
+/// A status snapshot of `machine`, with the readings the panel shows beside it.
+func snapshot(_ machine: Machine, readiness: Readiness = readiness(), statistics: Statistics = Statistics(startedAt: now)) -> StatusSnapshot {
+    var snapshot = StatusSnapshot(display: Display(machine, at: now), capturedAt: now)
+    snapshot.readiness = readiness
+    snapshot.statistics = statistics
+    if case .requested = machine.connection { snapshot.requested = true }
+    snapshot.recentProblems = .available([])
+    if snapshot.display.connection == .connected {
+        snapshot.address = network.address
+        snapshot.renewsAt = times.expiresAt
+        snapshot.routes = network.routes
+        snapshot.network = "Wi-Fi"
+        snapshot.traffic = (received: 48_200_000, sent: 3_100_000)
+    }
+    return snapshot
+}
+
+/// Draws `view` at `size` in an offscreen window, in the light appearance, and writes it as a PNG.
+func render<Content: View>(_ view: Content, size: NSSize, to url: URL) throws {
+    let host = NSHostingView(rootView: view)
+    let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+    window.appearance = NSAppearance(named: .aqua)
+    window.contentView = host
+    host.frame = NSRect(origin: .zero, size: size)
+    host.layoutSubtreeIfNeeded()
+    host.displayIfNeeded()
+    guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw RenderFailure(url: url) }
+    host.cacheDisplay(in: host.bounds, to: bitmap)
+    guard let data = bitmap.representation(using: .png, properties: [:]) else { throw RenderFailure(url: url) }
+    try data.write(to: url)
+    print(url.path)
+}
+
+struct RenderFailure: Error, CustomStringConvertible {
+    let url: URL
+    var description: String { "Could not draw \(url.lastPathComponent)." }
+}
+
+/// The status view of `snapshot` as `layout` frames it.
+func statusView(_ snapshot: StatusSnapshot, layout: StatusLayout, preferences: DisplayPreferences) -> StatusView {
+    let model = StatusModel(snapshot)
+    model.height = StatusPresenter.panelHeight(for: snapshot)
+    return StatusView(model: model, preferences: preferences, layout: layout) { _, _ in }
+}
+
+@main
+struct RenderViews {
+    static func main() throws {
+        guard CommandLine.arguments.count == 2 else {
+            FileHandle.standardError.write(Data("Usage: RenderViews <output folder>\n".utf8))
+            exit(64)
+        }
+        _ = NSApplication.shared
+        let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Preferences of their own, so the owner's settings are neither read nor written.
+        let suite = "AutoKVPN.RenderViews"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = DisplayPreferences(defaults: defaults)
+
+        let lateText = machine(signingIn(.awaitingCode(CodeWait(
+            deadline: now.addingTimeInterval(SignIn.attemptLength - 40), prompt: WorkID(value: 8),
+            textDueAt: now.addingTimeInterval(-10), entry: .automatic(late: true)))))
+        let notificationsOff = Readiness.Shortfall(label: "Notifications off",
+            detail: "Allow notifications to get an alert when Auto KVPN needs your attention.", fix: .allowNotifications)
+        let panels: [(String, StatusSnapshot)] = [
+            ("status-off", snapshot(machine(nil))),
+            ("status-action-required-late-text", snapshot(lateText)),
+            ("status-renewing", snapshot(machine(signingIn(.started), renewal: true))),
+            ("status-connected-readiness-problem", snapshot(machine(connected), readiness: readiness((.notifications, .problem(notificationsOff))))),
+            ("status-connected-history", snapshot(machine(connected), statistics: history())),
+        ]
+        for (name, shown) in panels {
+            let view = statusView(shown, layout: .panel, preferences: preferences)
+            try render(view, size: NSSize(width: StatusLayout.width, height: view.model.height),
+                       to: folder.appendingPathComponent(name + ".png"))
+        }
+        try render(statusView(snapshot(machine(connected), statistics: history()), layout: .window, preferences: preferences),
+                   size: NSSize(width: 720, height: 640), to: folder.appendingPathComponent("window-connected-history-720.png"))
+
+        // Setup with mixed states: the helper still checking, Messages access a problem, KAIST texts not known
+        // while Messages cannot be read, and the rest ready. The controller observes nothing and is never run.
+        var settings = AccountSettings(username: "student")
+        settings.desired = false
+        let controller = Controller(settings: settings, password: { _ in "" }, observesSystem: false,
+                                    helperRequest: { _, _ in }, checkPath: { _ in }, probeKAIST: { _, _, _ in },
+                                    compareRouteDelays: { _, _, _, _ in })
+        let checks = SetupChecks(password: { _ in true }, messages: { $0(.unreadable(.permission)) },
+                                 notifications: { $0(.enabled) })
+        let setup = SetupModel(controller: controller, checks: checks, appVersion: applicationVersion)
+        setup.refresh()
+        let store = ActivityStore(path: folder.appendingPathComponent("no-activity/activity.sqlite3").path)
+        for tab in ["setup", "general"] {
+            setup.tab = tab
+            try render(SettingsView(model: setup, preferences: preferences, activityStore: store),
+                       size: NSSize(width: 520, height: 460), to: folder.appendingPathComponent("settings-\(tab).png"))
+        }
+
+        // The Dock icon's state badge on the app icon, in color and monochrome.
+        let icon = NSImage(contentsOfFile: "macos/App/AppIcon.icns") ?? NSImage(size: NSSize(width: 512, height: 512))
+        for (name, connection, style) in [("dock-connected-color", Connection.connected, StatusIconStyle.color),
+                                          ("dock-action-required-color", .actionRequired, .color),
+                                          ("dock-action-required-monochrome", .actionRequired, .monochrome)] {
+            let image = ShieldStatus(connection: connection, missingSetup: false).dockImage(base: icon, style: style)
+            try render(Image(nsImage: image).resizable().frame(width: 256, height: 256), size: NSSize(width: 256, height: 256),
+                       to: folder.appendingPathComponent(name + ".png"))
+        }
+    }
+}

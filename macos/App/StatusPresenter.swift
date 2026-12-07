@@ -259,12 +259,17 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
         sizePanel(for: snapshot)
     }
 
-    /// Give instructions and recovery controls more room as soon as they appear.
-    private func sizePanel(for snapshot: StatusSnapshot) {
+    /// The panel's height for `snapshot`: more room for instructions and recovery controls as soon as they
+    /// appear.
+    static func panelHeight(for snapshot: StatusSnapshot) -> CGFloat {
         let needsRoom = snapshot.shield.needsSetup || snapshot.display.connection == .actionRequired
             || (snapshot.display.connection != .connected && snapshot.display.problem != nil)
-        let preferred = needsRoom ? StatusModel.actionHeight : StatusModel.compactHeight
-        let size = NSSize(width: StatusLayout.width, height: min(preferred, availableHeight))
+        return needsRoom ? StatusModel.actionHeight : StatusModel.compactHeight
+    }
+
+    /// Sizes the panel for `snapshot`, within the screen.
+    private func sizePanel(for snapshot: StatusSnapshot) {
+        let size = NSSize(width: StatusLayout.width, height: min(Self.panelHeight(for: snapshot), availableHeight))
         if model.height != size.height { model.height = size.height }
         if popover.contentSize != size { popover.contentSize = size }
     }

@@ -10,6 +10,7 @@ new file needs no source list.
 | `Helper/` | The root helper, its network layer, the transport sandbox profile `Transport.sb` and its entry point `HelperMain.swift` | `AutoKVPNHelper` |
 | `App/` | The menu app: controller, sign-in, path checks, statistics, Activity, views, the icon `AppIcon.icns` and its entry point `MenuApp.swift` | `AutoKVPN` |
 | `Client/` | The `auto-kvpn` command | `auto-kvpn` |
+| `RenderViews/` | The developer tool that draws the app's views to PNG files for review (`scripts/render-views.sh`) | `RenderViews`, never installed |
 
 A resource sits in the folder of the binary that ships it, and the build copies it from there.
 [docs/architecture.md](../docs/architecture.md) explains how the parts work together.

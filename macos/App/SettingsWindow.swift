@@ -65,9 +65,10 @@ struct GeneralView: View {
     }
 }
 
-/// Show Auto KVPN in (STA-10), in General and on the Setup page. It applies at once.
+/// Show Auto KVPN in (STA-10), in General with its explanation and on the Setup page as one row. It applies at once.
 struct PresencePicker: View {
     @ObservedObject var preferences: DisplayPreferences
+    var explained = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -78,8 +79,10 @@ struct PresencePicker: View {
                     ForEach(AppPresence.allCases) { presence in Text(presence.title).tag(presence) }
                 }.labelsHidden().frame(width: 180)
             }
-            Text("Menu Bar shows a shield that opens the status panel. Dock and Window shows a Dock icon and a status window instead. Both shows all of them.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if explained {
+                Text("Menu Bar shows a shield that opens the status panel. Dock and Window shows a Dock icon and a status window instead. Both shows all of them.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }
@@ -102,13 +105,12 @@ struct SetupView: View {
                     ForEach(Readiness.Item.allCases, id: \.self) { item in
                         row(item, readiness)
                     }
-                    Divider()
-                    PresencePicker(preferences: preferences)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.trailing, 8)
             }
             Divider()
+            PresencePicker(preferences: preferences, explained: false).font(.callout)
             HStack {
                 Button("Check Again") {
                     model.controller.refresh()
