@@ -8,9 +8,10 @@ enum FormatVersions {
     /// The JSON lines between the app, the command's helper requests and the root helper.
     static let helperProtocol = FormatVersion(major: 2, minor: 0)
 
-    /// `preferences.json`: the account name, realm and saved Connect choice (`AccountSettings`). Stored as an
-    /// integer. Format 1 is still read.
-    static let accountPreferences = 2
+    /// `preferences.json`: the account name, realm, saved Connect choice and Automatic SMS setting
+    /// (`AccountSettings`). Formats 1 and 2.0, which stored an integer and had no Automatic SMS field, are still
+    /// read. 2.1 added that optional field.
+    static let accountPreferences = FormatVersion(major: 2, minor: 1)
 
     /// `activity.sqlite3`, as SQLite's `user_version`: the saved problems and renewals with their evidence.
     /// Versions 0 to 3 are upgraded in place.

@@ -25,8 +25,11 @@ def emit(value):
     print(json.dumps(value), flush=True)
 
 
-def obtain_code(send, expires_at):
+def obtain_code(send, expires_at, automatic=True):
     """Request the SMS and return its code, read from Messages or typed in the app.
+
+    With `automatic` false, the person turned Automatic SMS off: Messages is not opened, and
+    only a typed code counts.
 
     A code is accepted until the attempt's end, `expires_at` in Unix seconds, so a text that
     arrives late still completes the sign-in. When Messages cannot be read, the code event
@@ -34,21 +37,22 @@ def obtain_code(send, expires_at):
     A code can be typed while Messages is read. The first code wins, a typed one in a tie, and a
     code read from Messages is announced with `code-read`, so the app sends no typed code after it.
     """
-    reader = SMSReader()
+    reader = SMSReader() if automatic else None
     sender = None
     mark = None
     problem = None
     requested_at = int(time.time())
-    try:
-        sender = reader.find_sender()
-        mark = reader.mark()
-    except SMSError as error:
-        sender = None
-        problem = error
+    if reader is not None:
+        try:
+            sender = reader.find_sender()
+            mark = reader.mark()
+        except SMSError as error:
+            sender = None
+            problem = error
     # Delivery can succeed even if its HTTP response is lost. Do not automatically repeat it.
     emit({"event": "sms-requested"})
     send("sms")
-    emit(code_event(problem, expires_at))
+    emit(code_event(problem, expires_at) if automatic else typed_code_event(expires_at))
     # The wait uses the remaining sign-in budget, like the replacement confirmation.
     deadline = time.monotonic() + (expires_at - time.time())
     while (remaining := deadline - time.monotonic()) > 0:
@@ -103,6 +107,11 @@ def code_event(problem, expires_at):
     return {"event": "code", "automatic": False, "reason": problem.reason, "deadline": expires_at}
 
 
+def typed_code_event(expires_at):
+    """The code prompt with Automatic SMS off: only a typed code counts, and no reason applies."""
+    return {"event": "code", "automatic": False, "deadline": expires_at}
+
+
 class ReplacementExpired(ExistingSessionError):
     """The verified exchange expired before the user confirmed replacement."""
 
@@ -134,17 +143,20 @@ def confirm_replacement(expires_at):
 def main():
     try:
         value = json.loads(sys.stdin.readline(16_384))
-        if not isinstance(value, dict) or set(value) != {"username", "password", "realm", "expires_at"}:
+        if not isinstance(value, dict) or set(value) != {"username", "password", "realm", "expires_at", "automatic_sms"}:
             raise ValueError("Invalid account request")
         username = value["username"]
         password = value["password"]
         realm = value["realm"]
         expires_at = value["expires_at"]
+        automatic = value["automatic_sms"]
         if not isinstance(username, str) or not isinstance(password, str) or realm not in REALMS:
             raise ValueError("Invalid account")
+        if not isinstance(automatic, bool):
+            raise ValueError("Invalid Automatic SMS setting")
         if type(expires_at) not in (int, float) or not 0 < expires_at - time.time() < float("inf"):
             raise ValueError("Invalid sign-in deadline")
-        session = sign_in(Account(username, password, realm), lambda send: obtain_code(send, expires_at),
+        session = sign_in(Account(username, password, realm), lambda send: obtain_code(send, expires_at, automatic),
                           allow_replacement=lambda: confirm_replacement(expires_at))
         emit({"event": "session", "cookie": session.dsid, "authenticated_at": session.authenticated_at,
               "lifetime": min(session.max_session_seconds or 36000, 36000),

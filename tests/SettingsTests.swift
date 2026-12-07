@@ -17,15 +17,23 @@ struct SettingsTests {
         #expect(DisplayPreferences(defaults: defaults).refreshInterval == .fiveSeconds)
     }
 
+    /// Formats 1 and 2.0 are read with Automatic SMS on, 2.1 keeps its choice, and saving writes 2.1.
     /// Checks PRG-1.
     @Test func existingSettingsKeepAccountAndIntentWhenUpgraded() throws {
-        let data = Data(#"{"username":"example","realm":"KAIST Members","desired":true,"signIns":[10,20,30]}"#.utf8)
-        let settings = try JSONDecoder().decode(AccountSettings.self, from: data)
-        #expect(settings.username == "example")
-        #expect(settings.desired)
-        let saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as! [String: Any]
-        #expect(saved["formatVersion"] as? Int == 2)
-        #expect(saved["desired"] as? Bool == true)
+        let formats = [#"{"username":"example","realm":"KAIST Members","desired":true,"signIns":[10,20,30]}"#,
+                       #"{"formatVersion":2,"username":"example","realm":"KAIST Members","desired":true}"#,
+                       #"{"formatVersion":"2.1","username":"example","realm":"KAIST Members","desired":true,"automaticSMS":false}"#]
+        for (index, text) in formats.enumerated() {
+            let settings = try JSONDecoder().decode(AccountSettings.self, from: Data(text.utf8))
+            #expect(settings.username == "example")
+            #expect(settings.desired)
+            #expect(settings.automaticSMS == (index < 2))
+            let saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as! [String: Any]
+            #expect(saved["formatVersion"] as? String == "2.1")
+            #expect(saved["desired"] as? Bool == true)
+            #expect(saved["automaticSMS"] as? Bool == (index < 2))
+            #expect(saved["signIns"] == nil)
+        }
     }
 
     @Test func damagedAndFutureSettingsRemainUntouched() throws {
@@ -34,11 +42,21 @@ struct SettingsTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let file = folder.appendingPathComponent("preferences.json")
         #expect(AccountSettings.load(from: file).loadFailure == nil)
-        for text in ["broken", #"{"formatVersion":999,"username":"example","realm":"KAIST Members","desired":true,"signIns":[]}"#] {
+        let cases: [(String, FormatVersion?)] = [
+            ("broken", nil),
+            (#"{"formatVersion":"2.x","username":"example","realm":"KAIST Members","desired":true}"#, nil),
+            (#"{"formatVersion":999,"username":"example","realm":"KAIST Members","desired":true,"signIns":[]}"#,
+             FormatVersion(major: 999, minor: 0)),
+            (#"{"formatVersion":"3.0","username":"example","realm":"KAIST Members","desired":true}"#,
+             FormatVersion(major: 3, minor: 0)),
+        ]
+        for (text, format) in cases {
             let original = Data(text.utf8)
             try original.write(to: file)
             let settings = AccountSettings.load(from: file)
-            #expect(settings.loadFailure != nil)
+            #expect(settings.loadFailure == .settingsUnreadable(path: file.path, format: format))
+            // Another major version is refused by name.
+            if let format { #expect(settings.loadFailure?.sentence.contains("format \(format)") == true) }
             #expect(!settings.desired)
             #expect(throws: (any Error).self) { try settings.save(to: file) }
             #expect(try Data(contentsOf: file) == original)

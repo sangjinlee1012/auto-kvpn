@@ -52,4 +52,28 @@ struct AuthenticationTests {
             }
         }
     }
+
+    /// The request line carries the Automatic SMS setting, with exactly the keys `auth_worker.py` accepts.
+    /// Checks RDY-1.
+    @Test func theWorkerRequestCarriesTheAutomaticSMSSetting() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let request = folder.appendingPathComponent("request")
+        let worker = Authentication { child in
+            child.executableURL = URL(fileURLWithPath: "/bin/sh")
+            child.arguments = ["-c", "IFS= read -r line; printf '%s' \"$line\" > \"$1\"", "auth-test", request.path]
+        }
+        defer { worker.cancel() }
+        var settings = AccountSettings(username: "synthetic")
+        settings.automaticSMS = false
+        try worker.start(settings: settings, password: "fixture-secret", expiresAt: Date().addingTimeInterval(30)) { _ in }
+        let writtenBy = Date().addingTimeInterval(3)
+        while (try? Data(contentsOf: request))?.isEmpty ?? true, Date() < writtenBy {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        let value = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: request)) as? [String: Any])
+        #expect(Set(value.keys) == ["username", "password", "realm", "expires_at", "automatic_sms"])
+        #expect(value["automatic_sms"] as? Bool == false)
+    }
 }

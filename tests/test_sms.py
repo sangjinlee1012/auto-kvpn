@@ -1,5 +1,6 @@
 """Code selection from a synthetic Messages database."""
 from contextlib import closing
+import json
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -103,8 +104,21 @@ class SMSTests(unittest.TestCase):
         self.assertEqual(readiness(self.reader)["reason"], "no-sender")
         self.add("KVPN OTP number : [123456]", sent_at=time.time() - 86400)
         # Codes only: the app owns the Setup sentence.
-        self.assertEqual(readiness(self.reader), {"ready": True, "reason": None})
+        report = readiness(self.reader)
+        self.assertEqual((report["ready"], report["reason"]), (True, None))
         self.assertEqual(readiness(SMSReader(self.path.with_name("missing.db"))), {"ready": False, "reason": "no-messages"})
+
+    def test_readiness_reports_when_the_newest_kvpn_text_arrived_and_nothing_of_it(self):
+        """Checks RDY-2."""
+        nine_hours_ago = time.time() - 9 * 3600
+        self.add("KVPN OTP number : [111111]", sent_at=time.time() - 3 * 86400)
+        self.add("KVPN OTP number : [222222]", sent_at=nine_hours_ago)
+        self.add("An unrelated message", sender=2)
+        report = readiness(self.reader)
+        self.assertEqual(set(report), {"ready", "reason", "last_text_at"})
+        self.assertAlmostEqual(report["last_text_at"], nine_hours_ago, delta=1)
+        # A time only: the text and its code never leave the database.
+        self.assertNotIn("222222", json.dumps(report))
 
     def test_database_is_read_only(self):
         """Checks PRG-5."""

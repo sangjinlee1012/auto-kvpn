@@ -71,6 +71,10 @@ struct Machine: Equatable {
     /// What the last comparison request led to, for the panel's note.
     var comparisonNotice: ComparisonNotice?
 
+    /// What the last automatic code wait showed about KVPN texts reaching this Mac, for the readiness list
+    /// (RDY-2). Kept across requests, because forwarding stays broken after Disconnect. Nil until a wait ends.
+    var requestedText: RequestedText?
+
     /// The app version and commit, kept in each renewal's evidence.
     let build: String
 
@@ -468,6 +472,15 @@ struct Comparison: Equatable {
     /// When that tunnel was verified. A rebuilt tunnel is verified again, even with the same transport.
     let connectedSince: Date
     let destination: String
+}
+
+/// Whether the text of an SMS request reached this Mac while Messages was read for it (RDY-2).
+enum RequestedText: Equatable {
+    /// Messages supplied the requested code at this time.
+    case arrived(Date)
+
+    /// Messages was read, and the requested text had not arrived when the sign-in's deadline passed.
+    case missing(since: Date)
 }
 
 enum ComparisonNotice: Equatable {

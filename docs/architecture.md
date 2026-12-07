@@ -123,11 +123,15 @@ Time is data in the state: a retry time, a sign-in deadline, the next KAIST prob
 
 The status panel, the menu bar icon, Settings, notifications and `auto-kvpn status` read the machine through one value, `Display` in `ConnectionDisplay`, a pure function of the machine and the time. It holds the shown state, the sentence, the problem with its fix, the code or consent deadline, and the set of controls that can act now. A control is enabled only when `Display.actions` holds it, and each action carries what the person saw: the session to renew, the sign-in to continue, the code prompt to answer. A click is carried out only while the current display still holds the same action, so a background change cannot turn it into something else. Progress during a renewal is shown as Renewing. Nothing displayed is stored separately, so the display cannot disagree with the state.
 
+### Readiness
+
+What the app needs from the Mac and the iPhone is one value, `Readiness` in [`Readiness.swift`](../macos/App/Readiness.swift). Setup shows its six items and the panel its summary line, so the two cannot disagree. It is derived from the machine's helper link and credential, kept current by the machine's own status poll, and one check round: a silent Keychain check, one `kvpn_sms.py --check`, which reports the newest KVPN text's time and never its words, and one read of the notification settings. With **Automatic SMS** off the round skips Messages and the worker accepts only a typed code. `Machine.requestedText` records whether the text of the last automatic code wait arrived.
+
 ## Sign-in
 
 The sign-in worker follows KAIST's web sign-in in [`kvpn_gateway.py`](../kvpn_gateway.py) and reports each step to the app. Before it asks KAIST to send the SMS, it announces the request, because the text may be delivered even if the reply is lost. From that moment every failure pauses automatic sign-in instead of retrying, so that one problem cannot send many texts, and no control may start another sign-in.
 
-The code comes from Messages when the app has Full Disk Access: [`kvpn_sms.py`](../kvpn_sms.py) reads the Messages database read-only every two seconds and takes the newest code from the KVPN sender that arrived after the request. Without access, or when the sender is not known, the app asks the person to type it. A typed code is accepted during the whole wait, also while Messages is read: the worker takes whichever code comes first and announces a code it read with `code-read`, so the app sends no typed code after it. When no text has reached the Mac 20 s after the request (`SignIn.textExpected`), the machine marks the wait late on its one timer, and the panel asks for the code from the iPhone. Automatic reading and typing share one deadline, the end of the whole attempt, five minutes after it started.
+The code comes from Messages when the app has Full Disk Access: [`kvpn_sms.py`](../kvpn_sms.py) reads the Messages database read-only every two seconds and takes the newest code from the KVPN sender that arrived after the request. Without access, when the sender is not known, or with **Automatic SMS** off, the app asks the person to type it. A typed code is accepted during the whole wait, also while Messages is read: the worker takes whichever code comes first and announces a code it read with `code-read`, so the app sends no typed code after it. When no text has reached the Mac 20 s after the request (`SignIn.textExpected`), the machine marks the wait late on its one timer, and the panel asks for the code from the iPhone. Automatic reading and typing share one deadline, the end of the whole attempt, five minutes after it started.
 
 When KAIST reports another active session, the worker stops inside its verified exchange and asks for consent. **Replace Other Session** sends an explicit confirmation through the worker's input and the same sign-in continues without a second SMS. Consent is never given at worker start, saved, or inferred.
 
@@ -215,7 +219,7 @@ This is a single-user trust model. Any program running as the installing user ca
 
 | Location | Owner | Holds |
 | --- | --- | --- |
-| `~/Library/Application Support/auto-kvpn/preferences.json` | App | Account name, realm, the saved Connect choice and its format version. Unknown or damaged files are kept and reported, never overwritten. |
+| `~/Library/Application Support/auto-kvpn/preferences.json` | App | Account name, realm, the saved Connect choice, the **Automatic SMS** setting and its format version, 2.1. Formats 1 and 2.0 are read. Another major version is refused by name, and unknown or damaged files are kept and reported, never overwritten. |
 | `~/Library/Application Support/auto-kvpn/activity.sqlite3` | App | Saved Activity: problems and renewals with their stages and outcomes, for 30 days or 1,000 entries, unresolved entries kept first. One writer on a background queue. A storage error leaves the connection working. |
 | `~/Library/Preferences/local.auto-kvpn.app.plist` | App | Icon style and the panel's refresh interval |
 | Login Keychain | App | The KAIST password |

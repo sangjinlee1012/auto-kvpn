@@ -35,7 +35,7 @@ Each of the four installer stages shows the current operation and the percentage
 
 On the first build, macOS may separately ask whether `codesign` may use **Auto KVPN Local Signing**. Enter your login password in that macOS dialog and choose **Always Allow** if you want unattended future builds. The installer creates this local signing identity in the login Keychain. It needs no Apple Developer Program membership. Preserve this identity for subsequent builds on this Mac. The app is not notarized for general distribution.
 
-The installer opens **Setup** when your KAIST account or system helper needs attention. If setup is ready, it opens the status panel at the menu bar shield. Save your KAIST account and choose **Connect** to make your first connection. Follow [First connection](usage.md#first-connection) for manual and automatic SMS.
+After each installation the app opens **Setup**, the list of what it needs from this Mac and your iPhone. Save your KAIST account and choose **Connect** to make your first connection. Follow [First connection](usage.md#first-connection) for manual and automatic SMS.
 
 For command-line use, add the command directory to your shell's PATH. Put this line in your shell configuration, such as `~/.zshrc`, then open a new terminal:
 
@@ -59,7 +59,7 @@ If Git reports local modifications, preserve or commit them before switching. A 
 
 The installer builds before stopping the installed app. Installing restarts the VPN transport, so SSH sessions, transfers and downloads may be interrupted. Choose a suitable time. The account, Keychain password and saved Connect/Disconnect choice are kept. An installed version of 0.3.17 or later hands its working session to the new helper, so the VPN reconnects without a sign-in or SMS code. An upgrade from an older version signs in once. The status panel shows what happens next. If the VPN was requested, follow the sign-in progress there. If it was off, choose **Connect** when ready. KAIST may still report a session left by a failed logout. Choose **Replace Other Session** if that session can be disconnected.
 
-The same signing identity keeps Full Disk Access across builds. macOS may still ask again for Keychain access after each rebuild, because the locally signed app has no Apple Team ID. The app checks access as soon as it reconnects after an upgrade. If the panel shows **Allow Keychain Access**, choose it while the tunnel keeps working, then choose **Always Allow**. Check **Settings → Setup** after an upgrade for other permissions. If the signing identity or its private key is lost, fix that in Keychain Access, rebuild, then grant Full Disk Access and review Keychain access when requested. Follow the [password recovery guidance](usage.md#troubleshooting) if saving fails. A failed update never deletes the previous password automatically. Never store the Mac password in a configuration file or script.
+The same signing identity keeps Full Disk Access across builds. macOS may still ask again for Keychain access after each rebuild, because the locally signed app has no Apple Team ID. The app checks access as soon as it reconnects after an upgrade. If the panel's readiness line shows a **KAIST password** problem, choose **Open Account Settings…**, then **Allow Keychain Access…** while the tunnel keeps working, then **Always Allow**. Setup, which opens after each installation, lists the other permissions. If the signing identity or its private key is lost, fix that in Keychain Access, rebuild, then grant Full Disk Access and review Keychain access when requested. Follow the [password recovery guidance](usage.md#troubleshooting) if saving fails. A failed update never deletes the previous password automatically. Never store the Mac password in a configuration file or script.
 
 The app and helper are installed together. Their internal protocol versions must match. **Open Installation Help** means to rerun the installer, not just restart the helper. The command below reports the running app, helper and copied OpenConnect versions:
 
@@ -75,7 +75,7 @@ A failure while replacing the system payload restores the previous app, helper a
 
 If recovery fails, the installer reports the retained staging directory under `/Library/PrivilegedHelperTools/auto-kvpn-install.*`. Do not delete it until recovery is complete. Rerunning the installer is the normal recovery path. If the system payload installed successfully but the login item could not start, fix the reported error and rerun installation. Power loss or a forced process kill cannot run the rollback handler. Those cases may require reinstalling from the checkout or recovering the retained files with administrator assistance.
 
-There is no one-click downgrade. Check the selected tag's settings format and platform requirements, and keep a backup of `preferences.json`. Releases before 0.3.4 cannot read the current settings format, and releases from 0.3.1 refuse to overwrite settings they cannot read. Releases before 0.3.15 leave saved Activity intact but cannot show its renewal details.
+There is no one-click downgrade. Check the selected tag's settings format and platform requirements, and keep a backup of `preferences.json`. Releases before 0.4.0 cannot read the current settings format, 2.1, and releases from 0.3.1 refuse to overwrite settings they cannot read. Releases before 0.3.15 leave saved Activity intact but cannot show its renewal details.
 
 ## Uninstall
 
@@ -112,7 +112,7 @@ The signing identity is not the KAIST password. Keep it if you may reinstall. Le
 | `~/Library/LaunchAgents/local.auto-kvpn.app.plist` | Starts the app after login and unexpected exits |
 | `~/.local/bin/auto-kvpn` | Link to the installed command |
 | `~/Library/Application Support/auto-kvpn/activity.sqlite3` | On-device connection activity. Up to 30 days and 1,000 entries. Clear it from Settings → Activity. |
-| `~/Library/Application Support/auto-kvpn/preferences.json` | Account name, realm, connection choice and format version. No password, cookie or SMS code. |
+| `~/Library/Application Support/auto-kvpn/preferences.json` | Account name, realm, connection choice, the **Automatic SMS** setting and format version. No password, cookie or SMS code. |
 | `~/Library/Preferences/local.auto-kvpn.app.plist` | Menu bar icon style, display refresh interval and Settings window restoration. No credentials. |
 | Login Keychain | KAIST password and the separate local signing identity |
 

@@ -143,8 +143,7 @@ extension Machine {
                     phase = .signingIn(signIn)
                     return []
                 }
-                if case .manual(let reason) = wait.entry { failure = .codeTimedOut(unreadable: reason) }
-                else { failure = .codeTimedOut(unreadable: nil) }
+                failure = codeTimeout(wait.entry, at: now)
             case .finishing(after: .consent):
                 guard now >= signIn.deadline else { return [] }
                 failure = .consentExpired
@@ -192,6 +191,7 @@ extension Machine {
         case .codeRead:
             // The worker sends the code it read from Messages. A code typed afterwards emits nothing.
             guard case .awaitingCode = signIn.step else { return [] }
+            requestedText = .arrived(now)
             signIn.step = .finishing(after: .code)
             phase = .signingIn(signIn)
             return []
@@ -222,7 +222,11 @@ extension Machine {
             return [.cancelSignIn(signIn.id)]
 
         case .failed(let reported):
-            let failure = reported.afterSMS(signIn.smsRequested)
+            var failure = reported.afterSMS(signIn.smsRequested)
+            // The worker's own end of the code wait means what the machine's deadline means.
+            if failure == .codeTimedOut(unreadable: nil), case .awaitingCode(let wait) = signIn.step {
+                failure = codeTimeout(wait.entry, at: now)
+            }
             var effects: [Effect] = [.cancelSignIn(signIn.id)]
             if failure == .accountRejected {
                 request.credential = .notRead
@@ -237,6 +241,21 @@ extension Machine {
                 phase = .paused(Pause(problem: problem, since: now))
             }
             return effects
+        }
+    }
+
+    /// The failure when a code wait reaches the attempt's end, which the person sees and which the KAIST-texts
+    /// readiness item reads (SGN-9, RDY-2). Only a wait while Messages was read shows that the text did not come.
+    private mutating func codeTimeout(_ entry: CodeEntry, at now: Date) -> SignInFailure {
+        switch entry {
+        case .automatic:
+            requestedText = .missing(since: now)
+            return .codeTimedOut(unreadable: nil)
+        case .manual(nil):
+            // Automatic SMS is off by choice, so no text was expected on this Mac.
+            return .codeNotEntered
+        case .manual(let reason?):
+            return .codeTimedOut(unreadable: reason)
         }
     }
 }

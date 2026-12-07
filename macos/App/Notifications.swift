@@ -19,15 +19,6 @@ enum AlertAvailability: Equatable {
         }
     }
 
-    var summary: String {
-        switch self {
-        case .checking: return "Checking alerts"
-        case .notRequested, .off: return "Alerts off"
-        case .quiet: return "Alerts quiet"
-        case .enabled: return "Alerts on"
-        }
-    }
-
     var canDeliver: Bool { self == .enabled || self == .quiet }
 }
 

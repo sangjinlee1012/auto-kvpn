@@ -116,6 +116,16 @@ enum ReadingFormat {
         return "\(hours) h \((seconds % 3600) / 60) min"
     }
 
+    /// How long ago something happened, in its largest whole unit: "40 s", "12 min", "9 h", "3 days".
+    static func age(_ seconds: TimeInterval) -> String {
+        let seconds = max(0, Int(seconds.rounded(.down)))
+        if seconds < 60 { return "\(seconds) s" }
+        if seconds < 3600 { return "\(seconds / 60) min" }
+        if seconds < 86400 { return "\(seconds / 3600) h" }
+        let days = seconds / 86400
+        return days == 1 ? "1 day" : "\(days) days"
+    }
+
     /// A short action deadline shows seconds so 1 min 59 s does not look like one minute.
     static func countdown(_ remaining: TimeInterval) -> String {
         let seconds = max(0, Int(remaining.rounded(.up)))

@@ -160,14 +160,18 @@ struct Display: Equatable {
         case .enterCode: return actions.first { if case .enterCode = $0 { return true }; return false }
         case .replaceSession: return actions.first { if case .replaceOtherSession = $0 { return true }; return false }
         case .restartReplacement: return actions.contains(.signInAgain) ? .signInAgain : nil
-        case .fullDiskAccess, .messages, .account, .signInPage, .networkSettings, .repairHelper, .reinstall: return nil
+        case .fullDiskAccess, .messages, .account, .signInPage, .networkSettings, .repairHelper, .reinstall,
+             .allowNotifications, .notificationSettings:
+            return nil
         }
     }
 
     private static func isControl(_ fix: Fix) -> Bool {
         switch fix {
         case .enterCode, .replaceSession, .restartReplacement: return true
-        case .fullDiskAccess, .messages, .account, .signInPage, .networkSettings, .repairHelper, .reinstall: return false
+        case .fullDiskAccess, .messages, .account, .signInPage, .networkSettings, .repairHelper, .reinstall,
+             .allowNotifications, .notificationSettings:
+            return false
         }
     }
 }

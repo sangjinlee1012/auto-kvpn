@@ -13,7 +13,8 @@ struct StatusSnapshot {
     var traffic: (received: UInt64, sent: UInt64)?
     var statistics = Statistics()
     var capturedAt = Date()
-    var setup: SetupStatus?
+    /// The readiness list Setup shows, of which the panel shows the summary line (RDY-4).
+    var readiness: Readiness?
     var installationComplete = false
     var requested = false
     var recentProblems = RecentProblems.loading
@@ -23,7 +24,7 @@ struct StatusSnapshot {
         self.capturedAt = capturedAt
     }
 
-    var shield: ShieldStatus { ShieldStatus(connection: display.connection, missingSetup: setup?.requirement != nil) }
+    var shield: ShieldStatus { ShieldStatus(connection: display.connection, missingSetup: readiness?.connectBlocker != nil) }
 }
 
 /// A shield can be updated without reading the visible panel's statistics.
@@ -31,7 +32,8 @@ struct ShieldStatus {
     let connection: Connection
     let missingSetup: Bool
 
-    var needsSetup: Bool { connection != .actionRequired && missingSetup }
+    /// Only Off can need Setup: a requested connection shows a missing helper or password as its own problem.
+    var needsSetup: Bool { connection == .off && missingSetup }
     private var displayedConnection: Connection { needsSetup ? .actionRequired : connection }
     var title: String { needsSetup ? "Setup required" : connection.title }
     var symbol: String { displayedConnection.symbol }
@@ -130,14 +132,13 @@ struct StatusCard: View {
                 Text("Installation complete").font(.caption).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 5) {
-                if snapshot.shield.needsSetup, let requirement = snapshot.setup?.requirement {
-                    Text(requirement).font(.callout).fixedSize(horizontal: false, vertical: true)
+                if snapshot.shield.needsSetup, let blocker = snapshot.readiness?.connectBlocker {
+                    Text(blocker.detail).font(.callout).fixedSize(horizontal: false, vertical: true)
                 } else if display.connection == .connected {
+                    // A Keychain warning on the working tunnel is the password item's problem, in the readiness
+                    // line below (D2).
                     if let expiry = snapshot.renewsAt {
                         renewalRow(expiry)
-                    }
-                    if let problem = display.problem {
-                        Text(problem.sentence).font(.callout).fixedSize(horizontal: false, vertical: true)
                     }
                     Text(snapshot.routes == .full ? "All IPv4 traffic through KVPN"
                          : snapshot.routes == .split ? "KAIST traffic only" : "Routing information unavailable")
@@ -166,7 +167,7 @@ struct StatusCard: View {
                 }
             }
             if !disconnectInHeader { connectionActions }
-            if let setup = snapshot.setup { setupSection(setup) }
+            if let readiness = snapshot.readiness { readinessLine(readiness) }
         }
     }
 
@@ -198,9 +199,7 @@ struct StatusCard: View {
                     requestButtons
                 }
             } else {
-                if snapshot.shield.needsSetup, let action = snapshot.setup?.requiredAction {
-                    Button(action.title) { perform(.setupAction(action.step)) }.buttonStyle(.borderedProminent)
-                } else if let fix = display.fix {
+                if let fix = display.fix {
                     fixButton(fix)
                 }
                 // A typed code is offered beside a Messages fix too.
@@ -221,28 +220,28 @@ struct StatusCard: View {
     @ViewBuilder private var requestButtons: some View {
         if display.actions.contains(.retryNow) && !snapshot.shield.needsSetup { Button("Retry Now") { perform(.act(.retryNow)) } }
         if display.actions.contains(.disconnect) { Button("Disconnect") { perform(.act(.disconnect)) } }
-        else if display.actions.contains(.connect) && snapshot.setup?.ready ?? true {
+        else if display.actions.contains(.connect) && snapshot.readiness?.readyToConnect ?? true {
             Button("Connect") { perform(.act(.connect)) }.buttonStyle(.borderedProminent)
         }
     }
 
-    private func setupSection(_ setup: SetupStatus) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            if setup.optionalActions.count <= 1 {
-                setupRow("\(setup.automaticSMS) · \(setup.alerts)", action: setup.optionalActions.first)
-            } else {
-                setupRow(setup.automaticSMS, action: setup.action(for: .automaticSMS))
-                setupRow(setup.alerts, action: setup.action(for: .alerts))
+    /// RDY-4: one line, "Ready" or the problems, with the one problem's fix or Open Setup. Never a second list.
+    private func readinessLine(_ readiness: Readiness) -> some View {
+        HStack {
+            Text(readiness.summary).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            switch readiness.lineAction {
+            case .fix(let item, let fix)?:
+                Button(fix.title) { perform(.readinessFix(item, fix)) }
+                    .controlSize(.small).buttonStyle(.borderedProminent)
+            case .openSetup?:
+                Button("Open Setup") { perform(.openSetup) }.controlSize(.small)
+            case nil:
+                EmptyView()
             }
         }
-    }
-
-    private func setupRow(_ text: String, action: SetupAction?) -> some View {
-        HStack {
-            Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            if let action { Button(action.title) { perform(.setupAction(action.step)) }.controlSize(.small) }
-        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Readiness")
     }
 
     private var historySection: some View {

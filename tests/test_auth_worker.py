@@ -24,7 +24,8 @@ def clock(*values):
 
 def failure_event(error):
     """Run the worker until `error` stops its sign-in, and return the error event it emits."""
-    request = {"username": "u", "password": "p", "realm": "KAIST Members", "expires_at": time.time() + 300}
+    request = {"username": "u", "password": "p", "realm": "KAIST Members", "expires_at": time.time() + 300,
+               "automatic_sms": True}
     with patch.object(auth_worker.sys, "stdin", io.StringIO(json.dumps(request) + "\n")), \
          patch.object(auth_worker, "emit") as emit, patch.object(auth_worker, "sign_in", side_effect=error):
         auth_worker.main()
@@ -123,6 +124,18 @@ class CodeWaitTests(unittest.TestCase):
         self.assertEqual(emit.call_args.args[0], {"event": "code", "automatic": False, "reason": "permission",
                                                   "deadline": EXPIRES_AT})
 
+    def test_with_automatic_sms_off_messages_is_never_opened(self):
+        """Checks RDY-1: a person who turned Automatic SMS off types the code, and Messages is not read."""
+        incoming = io.StringIO('{"code":"654321"}\n')
+        with patch.object(auth_worker, "SMSReader") as reader, \
+             patch.object(auth_worker, "emit") as emit, patch.object(auth_worker.sys, "stdin", incoming), \
+             patch.object(auth_worker.time, "time", return_value=NOW), \
+             patch.object(auth_worker.select, "select", return_value=([incoming], [], [])):
+            self.assertEqual(auth_worker.obtain_code(Mock(), EXPIRES_AT, automatic=False), "654321")
+        reader.assert_not_called()
+        # No reason: nothing is wrong with Messages, the person chose to type.
+        self.assertEqual(emit.call_args.args[0], {"event": "code", "automatic": False, "deadline": EXPIRES_AT})
+
     def test_code_typed_after_two_minutes_is_accepted_until_the_attempts_end(self):
         """Checks SGN-6: the code event carries the attempt's end, which the app shows."""
         # A code was once refused after 120 s although the sign-in had 300 s. It is now accepted until
@@ -212,7 +225,8 @@ class CodeWaitTests(unittest.TestCase):
 class ExistingSessionTests(unittest.TestCase):
     def test_confirmation_resumes_one_verified_sign_in_without_another_sms(self):
         expiry = time.time() + 300
-        request = {"username": "u", "password": "p", "realm": "KAIST Members", "expires_at": expiry}
+        request = {"username": "u", "password": "p", "realm": "KAIST Members", "expires_at": expiry,
+                   "automatic_sms": True}
         incoming = io.StringIO(json.dumps(request) + '\n{"replace":true}\n')
         send = Mock()
         events = []
@@ -224,9 +238,10 @@ class ExistingSessionTests(unittest.TestCase):
             self.assertEqual(events[-1]["event"], "replacement")
             return SimpleNamespace(dsid="synthetic-cookie", authenticated_at=100, max_session_seconds=36000)
 
-        def obtain_code(sender, expires_at):
+        def obtain_code(sender, expires_at, automatic):
             # A code is accepted until the attempt's end.
             self.assertEqual(expires_at, expiry)
+            self.assertTrue(automatic)
             sender("sms")
             return "123456"
 

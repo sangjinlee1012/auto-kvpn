@@ -4,16 +4,24 @@ Choose **Connect** once. Auto KVPN restores and renews the requested connection 
 
 ## First connection
 
-After installation, Auto KVPN opens **Setup** when the account or system helper needs attention. With setup ready, the status panel opens and explains the first step or shows progress on your requested connection. Click the shield or reopen the running app from Finder to review status.
+The first time Auto KVPN runs, and after each installation, it opens **Settings → Setup**, the one list of what Auto KVPN needs from this Mac and your iPhone. Its heading reads **Ready**, **1 problem: …** or **N problems**, and each item shows its state and, with a problem, the button that fixes it:
 
-1. Under **KAIST account**, choose **Set Up Account…**. Enter your KAIST ID, KAIST password and realm, then choose **Save**. The password stays in your login Keychain. If Setup shows your account is saved, the password field still stays blank. Credentials of the older `kvpn` terminal tool are not imported.
-2. Back in **Setup**, choose **Connect**. The status panel opens at the menu bar shield and shows sign-in progress and any required action. If **System helper** needs attention, follow its repair or installation instructions first.
+| Item | Ready when |
+| --- | --- |
+| **System helper** | The helper is installed, answers, and is the app's version. |
+| **KAIST password** | Your account is saved and the password reads from Keychain without a prompt. |
+| **Messages access** | Auto KVPN has Full Disk Access. |
+| **KAIST texts** | KVPN texts reach this Mac. It shows the last one's age, such as "Last KVPN text received 9 h ago", normal between renewals. It turns red when a requested text missed the sign-in's deadline, until a later one arrives, and when Messages here has no texts. |
+| **Notifications** | macOS allows Auto KVPN's alerts. |
+| **Automatic SMS** | The switch is on. |
+
+1. Under **KAIST password**, choose **Open Account Settings…**. Enter your KAIST ID, KAIST password and realm, then choose **Save**. The password stays in your login Keychain. If Setup shows your account is saved, the password field still stays blank. Credentials of the older `kvpn` terminal tool are not imported.
+2. Back in **Setup**, choose **Connect**. The status panel opens at the menu bar shield and shows sign-in progress and any required action. If **System helper** has a problem, follow its repair or installation instructions first.
 3. If the app asks for the SMS code, choose **Enter Verification Code…** and type the current code. Once connected, Auto KVPN renews and restores the connection until you disconnect.
 
-**Settings → Setup → Optional** has two options. You can enter SMS codes manually with both off.
+For automatic SMS codes, turn on **Text Message Forwarding** for this Mac in the iPhone's Messages settings. Under **System Settings → Privacy & Security → Full Disk Access**, enable Auto KVPN, adding `/Applications/AutoKVPN.app` if needed. Choose **Quit & Reopen** if offered, then **Check Again** in Setup. If Setup cannot identify the KVPN sender, enter the next code manually. To type every code, turn **Automatic SMS** off: Messages is then never read, and the three Messages items show **Off by choice**, which is not a problem.
 
-- **Automatic SMS codes.** Turn on **Text Message Forwarding** for this Mac in the iPhone's Messages settings. Under **System Settings → Privacy & Security → Full Disk Access**, enable Auto KVPN. Add `/Applications/AutoKVPN.app` if needed. Choose **Quit & Reopen** if offered, then **Check Again** in Setup. The check verifies Messages access and recognizes the KVPN sender from a recent code. Enter the next code manually if Setup cannot identify the sender.
-- **Notifications.** Choose **Enable Alerts…** or open **Notification Settings…** to review macOS permissions. **Send Test Notification** reports whether macOS accepted the test and where to look, without touching the VPN. Look for a banner with **Alerts on**, or check Notification Center with **Alerts quiet**. Focus can still suppress presentation.
+**Send Test Notification** reports whether macOS accepted the test and where to look, without touching the VPN. Focus can still suppress presentation.
 
 If a saved account needs permission, choose **Settings → Account → Allow Keychain Access…**. In the macOS dialog, choose **Always Allow** to permit later launches. You do not need to re-enter the KAIST password. Setup verifies that the password can be read without a prompt.
 
@@ -55,7 +63,7 @@ Click the shield to open the live status panel. Connected is green, and Action r
 
 The action for a problem appears beside its explanation. Click the **Performance** or **Connection Details** heading to expand it. **Help**, **Settings** and the **More actions** menu stay at the bottom.
 
-When connected, **Disconnect** appears beside the status. The lines below show when the session renews, the time remaining, what traffic uses KVPN, and the SMS and notification settings. Choose **Renew Session…** beside the renewal time to start a fresh session early. The confirmation explains the interruption before you choose **Cancel** or **Renew Session**. **Activity…** beside History opens saved connection activity. **More actions → About Auto KVPN** names the installed version and source commit.
+When connected, **Disconnect** appears beside the status. The lines below show when the session renews, the time remaining and what traffic uses KVPN. The panel's last line is Setup's summary with the one problem's fix button, such as **1 problem: Notifications off · Allow Notifications**, or **Open Setup** for several. A Keychain warning on a working tunnel appears there as the **KAIST password** problem. Choose **Renew Session…** beside the renewal time to start a fresh session early. The confirmation explains the interruption before you choose **Cancel** or **Renew Session**. **Activity…** beside History opens saved connection activity. **More actions → About Auto KVPN** names the installed version and source commit.
 
 ### Connection history
 
@@ -166,10 +174,10 @@ These operations never return passwords, cookies or SMS codes. They do not grant
 ## Troubleshooting
 
 - **Connected, but SSH fails:** Connected checks a KAIST DNS service, not your PC. Confirm the hostname, port and the remote machine's availability through an authorized route. Read the path and Activity first.
-- **No automatic SMS:** follow the first-connection steps above and **Check Again**. A pending attempt can pick up restored Messages access. If macOS restarts the app, a new attempt requests a fresh code.
+- **No automatic SMS:** check that **Automatic SMS** is on in Setup, follow the first-connection steps above and **Check Again**. A pending attempt can pick up restored Messages access. If macOS restarts the app, a new attempt requests a fresh code.
 - **Office Ethernet has no DNS after moving the dock:** macOS can create a different network service for a dock on another port. The menu may name a sibling service with saved settings. Compare the services in Network Settings. For the KAIST office connection, the DNS addresses may be `143.248.1.177` and `143.248.2.177`. Enter the values your network requires for the active service, or return to the original port. This is a likely cause to check, not a proven one.
 - **Saved password is inaccessible:** choose **Settings → Account → Allow Keychain Access…**, then **Always Allow** in the macOS dialog. This reads the existing password and does not replace it. If no item exists, save the KAIST password in Account. Background reads never open a Keychain dialog. An access error does not mean your KAIST password is wrong, and never deletes it.
-- **Saved settings cannot be read:** the app keeps the file and names its path. Restore it from backup, or move it aside and reopen the app to set up again. For an unsupported newer format, reinstall the newer app first.
+- **Saved settings cannot be read:** the app keeps the file and names its path. Restore it from backup, or move it aside and reopen the app to set up again. For a newer format, the app names it, such as "format 3.0". Reinstall the newer app first.
 - **Temporary route or DNS cleanup failure:** the helper retries by itself, also after Disconnect. It starts no new tunnel and sends no logout through unconfirmed old routes. A corrupt ownership journal is kept and needs a Mac restart. Reinstalling is not the answer to a passing network-hook failure.
 - **The tunnel failed or would not set up:** the helper keeps a redacted record of OpenConnect's messages and its own network steps. An administrator account can read it without `sudo`:
 

@@ -129,29 +129,30 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         if !quitRequested { exit(EX_TEMPFAIL) }
     }
 
-    /// A successful installer asks for one foreground handoff. Login and renewal update the shield.
+    /// The first run and each installation open Setup once its first check round has answered (RDY-3).
+    /// Login and renewal update the shield.
     private var checkedOnce = false
     private func setupChecked() {
         update()
         guard !checkedOnce else { return }
         checkedOnce = true
-        if setup.installationComplete { showCurrentScreen() }
+        if setup.opensAtLaunch { showSettings(tab: "setup") }
     }
 
     private func readStatus() -> StatusSnapshot {
         var snapshot = StatusSnapshot(controller)
-        snapshot.setup = setup.status
+        snapshot.readiness = setup.readiness
         snapshot.installationComplete = setup.installationComplete
         snapshot.recentProblems = activityStore.recentProblems
         return snapshot
     }
 
     private func updateShield(style: MenuBarIconStyle) {
-        let requirement = setup.missing
+        let blocker = setup.readiness.connectBlocker
         let display = controller.display
-        let shield = ShieldStatus(connection: display.connection, missingSetup: requirement != nil)
+        let shield = ShieldStatus(connection: display.connection, missingSetup: blocker != nil)
         item.button?.image = shield.menuBarImage(style: style)
-        let detail = shield.needsSetup ? requirement ?? "" : display.sentence
+        let detail = shield.needsSetup ? blocker?.detail ?? "" : display.sentence
         item.button?.toolTip = "Auto KVPN: \(shield.title). \(detail)"
         item.button?.setAccessibilityLabel("Auto KVPN: \(shield.title)")
     }
@@ -185,9 +186,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         switch command {
         case .act(let action): perform(action)
         case .fix(let fix): perform(fix)
-        case .setupAction(let step):
-            if step == .account { showSettings(tab: "setup") }
-            if !setup.run(step) { showSettings(tab: "setup") }
+        case .readinessFix(_, let fix): perform(fix)
+        case .openSetup: showSettings(tab: "setup")
         case .settings: openSettings()
         case .activity: showSettings(tab: "activity")
         case .recentProblems: activityStore.loadRecentProblems()
@@ -228,6 +228,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         case .repairHelper: repairHelper()
         case .reinstall:
             if let url = Bundle.main.url(forResource: "installation", withExtension: "html") { NSWorkspace.shared.open(url) }
+        case .allowNotifications:
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] _, _ in
+                DispatchQueue.main.async { self?.setup.refresh() }
+            }
+        case .notificationSettings:
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
         }
     }
 
@@ -308,7 +314,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     }
 
     private func showCurrentScreen() {
-        if setup.missing != nil { showSettings(tab: "setup") }
+        if setup.readiness.connectBlocker != nil { showSettings(tab: "setup") }
         else { showConnectionStatus() }
     }
 

@@ -236,8 +236,10 @@ struct ConnectionMachineTests {
     }
 
     /// SGN-9: the one code deadline passes, whether Messages or the person was to supply the code. The sign-in
-    /// pauses with the no-text problem and Retry Now.
-    /// Checks SGN-9.
+    /// pauses with Retry Now. While Messages was read, the pause says no KVPN text reached this Mac, and the
+    /// machine keeps that for the KAIST-texts readiness item (RDY-2). With Automatic SMS off no text was
+    /// expected, so the pause says only that no code was entered.
+    /// Checks SGN-9 and RDY-2.
     @Test(arguments: [true, false])
     func theAttemptDeadlinePausesWithTheNoTextProblem(automatic: Bool) {
         var bench = MachineBench()
@@ -249,16 +251,43 @@ struct ConnectionMachineTests {
         #expect(bench.phase?.deadline == signIn.deadline)
         #expect(!bench.advance(to: signIn.deadline.addingTimeInterval(-1)).cancelsSignIn)
         #expect(bench.signIn?.id == signIn.id)
+        #expect(bench.machine.requestedText == nil)
         let effects = bench.advance(to: signIn.deadline)
         #expect(effects.contains(.cancelSignIn(signIn.id)))
-        #expect(bench.phase?.problem == .signIn(.codeTimedOut(unreadable: nil)))
         guard case .paused? = bench.phase else { Issue.record("not paused"); return }
-        #expect(bench.display.sentence == "No KVPN text reached this Mac, and no code was typed before the sign-in's deadline. "
-                + "This sign-in has ended. Choose Retry Now to request a new code, which invalidates the earlier one, or "
-                + "Disconnect to stop.")
+        if automatic {
+            #expect(bench.phase?.problem == .signIn(.codeTimedOut(unreadable: nil)))
+            #expect(bench.display.sentence == "No KVPN text reached this Mac, and no code was typed before the sign-in's deadline. "
+                    + "This sign-in has ended. Choose Retry Now to request a new code, which invalidates the earlier one, or "
+                    + "Disconnect to stop.")
+            #expect(bench.machine.requestedText == .missing(since: signIn.deadline))
+        } else {
+            #expect(bench.phase?.problem == .signIn(.codeNotEntered))
+            #expect(bench.machine.requestedText == nil)
+        }
         let retry = bench.send(.retryNow)
         guard case .checkingPath? = bench.phase else { Issue.record("Retry Now did not check the path"); return }
         #expect(!retry.startsSignIn)
+    }
+
+    /// RDY-2: a code read from Messages shows that the requested text arrived. The worker's own end of an
+    /// automatic wait counts as a missing text, as the machine's deadline does.
+    /// Checks RDY-2.
+    @Test func eachEndOfAnAutomaticWaitRecordsWhetherTheTextArrived() {
+        var bench = MachineBench()
+        bench.awaitCode(automatic: true)
+        guard let first = bench.signIn else { Issue.record("no sign-in"); return }
+        bench.now = first.startedAt.addingTimeInterval(7)
+        bench.send(.worker(first.id, .codeRead))
+        #expect(bench.machine.requestedText == .arrived(bench.now))
+
+        var timedOut = MachineBench()
+        timedOut.awaitCode(automatic: true)
+        guard let second = timedOut.signIn else { Issue.record("no sign-in"); return }
+        timedOut.now = second.startedAt.addingTimeInterval(60)
+        timedOut.send(.worker(second.id, .failed(.codeTimedOut(unreadable: nil))))
+        #expect(timedOut.machine.requestedText == .missing(since: timedOut.now))
+        guard case .paused? = timedOut.phase else { Issue.record("not paused"); return }
     }
 
     /// SGN-9: a code typed before the attempt's end counts after automatic reading has waited.

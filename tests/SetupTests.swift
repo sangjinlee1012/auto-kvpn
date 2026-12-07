@@ -1,29 +1,40 @@
-// Setup uses synthetic responses. No Keychain, Messages, helper or notification access occurs.
+// Setup's check round and actions use synthetic responses. No Keychain, Messages, helper or notification
+// access occurs.
 import Foundation
 import Testing
 @testable import KVPNCore
 
 struct SetupTests {
+    /// A Setup model on a fixture whose helper answered one status poll, as the machine's own poll leaves it.
+    static func model(_ fixture: ControllerFixture, checks: SetupChecks,
+                      authorizePassword: @escaping (String) throws -> String = { _ in "synthetic" },
+                      storePassword: @escaping (String, String) throws -> Void = { _, _ in },
+                      sendTestAlert: @escaping (AlertAvailability, @escaping (Bool) -> Void) -> Void = { _, done in done(false) })
+        -> SetupModel {
+        fixture.controller.refresh()
+        return SetupModel(controller: fixture.controller, checks: checks, appVersion: "test", storePassword: storePassword,
+                          authorizePassword: authorizePassword, sendTestAlert: sendTestAlert)
+    }
+
     @Test func keychainAuthorizationRefreshesAccountReadinessWhileOtherChecksArePending() throws {
         let fixture = ControllerFixture()
         var authorized = false
-        var helpers: [(HelperReply) -> Void] = []
-        let checks = SetupChecks(account: { _ in authorized }, helper: { helpers.append($0) },
-                                 codes: { $0(["ready": true]) }, notifications: { $0(.enabled) })
-        let model = SetupModel(controller: fixture.controller, checks: checks, authorizePassword: { _ in
+        var messages: [(MessagesCheck) -> Void] = []
+        let checks = SetupChecks(password: { _ in authorized }, messages: { messages.append($0) },
+                                 notifications: { $0(.enabled) })
+        let model = Self.model(fixture, checks: checks, authorizePassword: { _ in
             authorized = true
             return "synthetic"
         })
         model.refresh()
-        #expect(model.account.state == .needed)
+        #expect(!model.readiness.isReady(.password))
         try model.allowKeychainAccess()
-        #expect(model.account.state == .done)
-        #expect(helpers.count == 1)
-        helpers.removeFirst()(.status(fixture.helper))
-        #expect(helpers.count == 1)
-        helpers.removeFirst()(.status(fixture.helper))
-        #expect(model.account.state == .done)
-        #expect(model.readyToConnect)
+        #expect(model.readiness.isReady(.password))
+        #expect(messages.count == 1)
+        messages.removeFirst()(.read(lastText: nil))
+        #expect(messages.count == 1)
+        messages.removeFirst()(.read(lastText: nil))
+        #expect(model.readiness.readyToConnect)
         #expect(fixture.authentication.starts == 0)
     }
 
@@ -32,50 +43,51 @@ struct SetupTests {
         fixture.controller.connect()
         fixture.deliverSession()
         fixture.advance(2)
-        let before = fixture.requests
         var authorized = false
-        let checks = SetupChecks(account: { _ in authorized }, helper: { $0(.status(fixture.helper)) },
-                                 codes: { $0(["ready": true]) }, notifications: { $0(.enabled) })
-        let model = SetupModel(controller: fixture.controller, checks: checks, authorizePassword: { name in
+        let checks = SetupChecks(password: { _ in authorized }, messages: { $0(.read(lastText: nil)) },
+                                 notifications: { $0(.enabled) })
+        let model = Self.model(fixture, checks: checks, authorizePassword: { name in
             #expect(name == "synthetic")
             authorized = true
             return "synthetic"
         })
+        let before = fixture.requests
         model.refresh()
-        #expect(!model.readyToConnect)
         try model.allowKeychainAccess()
-        #expect(model.readyToConnect)
+        #expect(model.readiness.readyToConnect)
+        // Setup sends no helper request of its own (RDY-1).
         #expect(fixture.requests == before)
         #expect(fixture.controller.display.connection == .connected)
     }
 
     /// Checks RDY-1.
-    @Test func aFailedOrIncompatibleHelperCheckNeverLooksHealthy() {
-        for response: HelperReply in [.unanswered, .incompatible(found: nil), .refused(.operationFailed),
-                                      .incompatible(found: FormatVersion(major: 999, minor: 0))] {
-            let controller = Controller(settings: AccountSettings(username: "example"), observesSystem: false)
-            let checks = SetupChecks(account: { _ in true }, helper: { $0(response) },
-                                     codes: { $0(["ready": true]) }, notifications: { $0(.off) })
-            let model = SetupModel(controller: controller, checks: checks)
-            var finished = 0
-            model.checked = { finished += 1 }
-            model.refresh()
-            #expect(model.helper.state == .needed)
-            #expect(model.missing != nil)
-            #expect(finished == 1)
-        }
+    @Test func automaticSMSOffIsSavedSkipsMessagesAndReachesTheNextSignIn() throws {
+        let fixture = ControllerFixture()
+        var messageChecks = 0
+        let checks = SetupChecks(password: { _ in true }, messages: { messageChecks += 1; $0(.unreadable(.permission)) },
+                                 notifications: { $0(.enabled) })
+        let model = Self.model(fixture, checks: checks)
+        model.refresh()
+        #expect(messageChecks == 1)
+        #expect(model.readiness.summary == "1 problem: Full Disk Access off")
+        try model.setAutomaticSMS(false)
+        #expect(!fixture.saved.automaticSMS)
+        #expect(messageChecks == 1)
+        #expect(model.readiness.summary == "Ready")
+        #expect(model.readiness.state(.messagesAccess) == .offByChoice)
+        fixture.controller.connect()
+        #expect(fixture.authentication.settings?.automaticSMS == false)
     }
 
     @Test func deniedNotificationsDoNotBlockCompletedSetup() {
-        let controller = Controller(settings: AccountSettings(username: "example"), observesSystem: false)
-        let checks = SetupChecks(account: { _ in true },
-                                 helper: { $0(.status(.stopped)) },
-                                 codes: { $0(["ready": true]) }, notifications: { $0(.off) })
-        let model = SetupModel(controller: controller, checks: checks)
+        let fixture = ControllerFixture()
+        let checks = SetupChecks(password: { _ in true }, messages: { $0(.read(lastText: nil)) },
+                                 notifications: { $0(.off) })
+        let model = Self.model(fixture, checks: checks)
         model.refresh()
-        #expect(model.readyToConnect)
-        #expect(model.missing == nil)
-        #expect(model.status.action(for: .alerts)?.title == "Notification Settings…")
+        #expect(model.readiness.readyToConnect)
+        #expect(model.readiness.connectBlocker == nil)
+        #expect(model.readiness.lineAction == .fix(.notifications, .notificationSettings))
     }
 
     /// Checks STA-4.
@@ -85,16 +97,15 @@ struct SetupTests {
         fixture.deliverSession()
         fixture.advance(2)
         #expect(fixture.controller.display.connection == .connected)
-        let requestsBeforeTest = fixture.requests
         var availability = AlertAvailability.enabled
         var submitted: [AlertAvailability] = []
         var complete: ((Bool) -> Void)?
-        let checks = SetupChecks(account: { _ in true }, helper: { $0(.status(fixture.helper)) }, codes: { $0([:]) },
-                                 notifications: { $0(availability) })
-        let model = SetupModel(controller: fixture.controller, checks: checks, sendTestAlert: { style, completion in
+        let checks = SetupChecks(password: { _ in true }, messages: { $0(.failed) }, notifications: { $0(availability) })
+        let model = Self.model(fixture, checks: checks, sendTestAlert: { style, completion in
             submitted.append(style)
             complete = completion
         })
+        let requestsBeforeTest = fixture.requests
         model.refresh()
         availability = .quiet
         model.sendTestNotification()
@@ -125,7 +136,7 @@ struct SetupTests {
     @Test func notificationTestChecksPermissionAgainAndUpdatesSetup() throws {
         var readings: [(AlertAvailability) -> Void] = []
         var sent = false
-        let checks = SetupChecks(helper: { $0(.unanswered) }, codes: { $0([:]) }, notifications: { readings.append($0) })
+        let checks = SetupChecks(password: { _ in false }, messages: { $0(.failed) }, notifications: { readings.append($0) })
         let model = SetupModel(controller: Controller(settings: AccountSettings(), observesSystem: false), checks: checks,
                                sendTestAlert: { _, _ in sent = true })
         model.refresh()
@@ -151,53 +162,40 @@ struct SetupTests {
         #expect(!InstallationNotice.consume(in: directory.path))
     }
 
+    /// Checks RDY-3.
+    @Test func theFirstRunAndEachInstallationOpenSetup() {
+        let checks = SetupChecks(password: { _ in true }, messages: { $0(.failed) }, notifications: { $0(.enabled) })
+        let firstRun = SetupModel(controller: Controller(settings: AccountSettings(), observesSystem: false), checks: checks)
+        #expect(firstRun.opensAtLaunch)
+        let saved = SetupModel(controller: Controller(settings: AccountSettings(username: "example"), observesSystem: false),
+                               checks: checks)
+        #expect(!saved.opensAtLaunch)
+        saved.installationComplete = true
+        #expect(saved.opensAtLaunch)
+    }
+
     @Test func repeatedChecksCoalesceWithoutMixingAsynchronousResults() {
-        var helpers: [(HelperReply) -> Void] = []
-        var codes: [([String: Any]) -> Void] = []
+        var messages: [(MessagesCheck) -> Void] = []
         var notifications: [(AlertAvailability) -> Void] = []
-        let checks = SetupChecks(account: { _ in true }, helper: { helpers.append($0) },
-                                 codes: { codes.append($0) }, notifications: { notifications.append($0) })
-        let controller = Controller(settings: AccountSettings(username: "example"), observesSystem: false)
-        let model = SetupModel(controller: controller, checks: checks)
+        let checks = SetupChecks(password: { _ in true }, messages: { messages.append($0) },
+                                 notifications: { notifications.append($0) })
+        let fixture = ControllerFixture()
+        let model = Self.model(fixture, checks: checks)
         var finished = 0
         model.checked = { finished += 1 }
         model.refresh()
         model.refresh()
         model.refresh()
-        #expect(helpers.count == 1)
-        helpers[0](.unanswered)
-        codes[0](["ready": false, "reason": "database"])
+        #expect(messages.count == 1)
+        messages[0](.unreadable(.database))
         #expect(finished == 0)
         notifications[0](.off)
-        #expect(helpers.count == 2)
+        #expect(messages.count == 2)
         #expect(finished == 0)
-        helpers[1](.status(.stopped))
-        codes[1](["ready": true, "reason": NSNull()])
+        messages[1](.read(lastText: nil))
         notifications[1](.enabled)
         #expect(finished == 1)
-        #expect(model.readyToConnect)
-    }
-
-    /// Checks RDY-1.
-    @Test func unreadableMessagesOffersGuidanceWithoutBlockingConnect() {
-        // The worker sends only the reason. The app says what to do, and names an unknown reason's fallback.
-        for (reason, detail) in [("permission", "Turn on Auto KVPN in Full Disk Access"),
-                                 ("no-messages", "Text Message Forwarding"),
-                                 ("no-sender", "Type the next code by hand"),
-                                 ("database", "Messages is busy or could not be read"),
-                                 ("unexpected", "Messages could not be checked")] {
-            let controller = Controller(settings: AccountSettings(username: "example"), observesSystem: false)
-            let checks = SetupChecks(account: { _ in true },
-                helper: { $0(.status(.stopped)) },
-                codes: { $0(["ready": false, "reason": reason]) },
-                notifications: { $0(.enabled) })
-            let model = SetupModel(controller: controller, checks: checks)
-            model.refresh()
-            #expect(model.codes.state == .needed)
-            #expect(model.codes.detail.contains(detail))
-            #expect(model.readyToConnect)
-            #expect(model.missing == nil)
-        }
+        #expect(model.readiness.summary == "Ready")
     }
 
     /// Checks RDY-3.
@@ -205,16 +203,17 @@ struct SetupTests {
         let fixture = ControllerFixture()
         fixture.initial = AccountSettings()
         var savedUser = ""
-        let checks = SetupChecks(account: { $0 == savedUser }, helper: { $0(.status(fixture.helper)) },
-            codes: { $0(["ready": false, "reason": "no-sender"]) }, notifications: { $0(.notRequested) })
-        let model = SetupModel(controller: fixture.controller, checks: checks, storePassword: { _, name in savedUser = name })
+        let checks = SetupChecks(password: { $0 == savedUser }, messages: { $0(.read(lastText: nil)) },
+                                 notifications: { $0(.notRequested) })
+        let model = Self.model(fixture, checks: checks, storePassword: { _, name in savedUser = name })
         model.refresh()
-        #expect(!model.readyToConnect)
-        model.account.action?()
-        #expect(model.tab == "account")
+        #expect(!model.readiness.readyToConnect)
+        #expect(model.readiness.fix(.password) == .account)
+        #expect(model.opensAtLaunch)
+        model.tab = "account"
         try model.saveAccount(username: " example ", password: "test-password", realm: "KAIST Members")
         #expect(model.tab == "setup")
-        #expect(model.readyToConnect)
+        #expect(model.readiness.readyToConnect)
         #expect(fixture.saved.username == "example")
         #expect(!fixture.saved.desired)
         #expect(fixture.authentication.starts == 0)

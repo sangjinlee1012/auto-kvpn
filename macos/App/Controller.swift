@@ -260,6 +260,8 @@ final class Controller {
     /// Everything shown of the connection now. The one source of the state, sentence, problem, fix, deadline
     /// and controls.
     var display: Display { Display(machine, at: now()) }
+    /// The runner's clock, which tests move by hand.
+    var clock: Date { now() }
     /// The last check of the network, internet and KVPN server links.
     var path: PathReport? { machine.environment.lastPath }
     var helperStatus: HelperStatus? { machine.helper.status }
@@ -362,6 +364,16 @@ final class Controller {
             statistics.accountChanged()
         }
         send(.accountSaved(account, passwordGiven: settings.desired && savedPassword != nil))
+    }
+
+    /// The Automatic SMS setting (D9). It applies from the next sign-in: off, the worker asks for a typed code
+    /// and never reads Messages.
+    func setAutomaticSMS(_ on: Bool) throws {
+        var updated = settings
+        updated.automaticSMS = on
+        try save(updated)
+        settings = updated
+        changed?()
     }
 
     /// Allow Keychain Access succeeded in its macOS dialog. It never starts a sign-in on its own (SGN-4).

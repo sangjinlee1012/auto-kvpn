@@ -14,9 +14,10 @@ printed or saved.
 macOS protects chat.db: the Auto KVPN app needs Full Disk
 Access in System Settings > Privacy & Security.
 
-Run as `kvpn_sms.py --check`, it prints whether codes can be read now, as
-JSON {"ready", "reason"}, for the app's Setup checklist. The app owns every sentence
-(macos/App/Problem.swift, SMSReason).
+Run as `kvpn_sms.py --check`, it prints whether codes can be read now and when
+the newest KVPN text arrived, as JSON {"ready", "reason", "last_text_at"}, for the
+app's readiness list. The time is all it reports of a text, never its words or code.
+The app owns every sentence (macos/App/Problem.swift, SMSReason).
 """
 from contextlib import closing
 import json
@@ -112,7 +113,7 @@ class SMSReader:
         """
         try:
             with closing(self._connect()) as database:
-                query = """SELECT handle.id, message.text, message.attributedBody
+                query = """SELECT handle.id, message.text, message.attributedBody, message.date
                            FROM message JOIN handle ON handle.ROWID = message.handle_id
                            WHERE message.is_from_me = 0 AND message.ROWID > ? AND message.date >= ?"""
                 parameters = [after_row, int((since - APPLE_EPOCH) * 1e9)]
@@ -129,7 +130,7 @@ class SMSReader:
     def find_sender(self):
         """Identify the KAIST VPN code sender from recent texts that mention KVPN."""
         senders = set()
-        for sender, text, body in self._incoming(time.time() - SENDER_SEARCH_DAYS * 86400):
+        for sender, text, body, _ in self._incoming(time.time() - SENDER_SEARCH_DAYS * 86400):
             message = _message_text(text, body)
             if re.search(r"\bKVPN\b", message, re.I) and extract_code(message):
                 senders.add(sender)
@@ -143,20 +144,32 @@ class SMSReader:
         """Return the newest code that arrived after `mark`, or None."""
         after_row, requested_at = mark
         newest = None
-        for _, text, body in self._incoming(requested_at, after_row, sender):
+        for _, text, body, _ in self._incoming(requested_at, after_row, sender):
             code = extract_code(_message_text(text, body))
             if code is not None:
                 newest = code
         return newest
 
 
+    def last_text_at(self, sender):
+        """When the newest KVPN code text from `sender` in the search window arrived, in Unix seconds."""
+        newest = None
+        for _, text, body, date in self._incoming(time.time() - SENDER_SEARCH_DAYS * 86400, sender=sender):
+            if extract_code(_message_text(text, body)):
+                arrived = date / 1e9 + APPLE_EPOCH
+                newest = arrived if newest is None else max(newest, arrived)
+        return newest
+
+
 def readiness(reader=None):
-    """Check Messages access and whether a KVPN sender can be identified."""
+    """Check Messages access, whether a KVPN sender can be identified, and when its newest text arrived."""
+    reader = reader or SMSReader()
     try:
-        (reader or SMSReader()).find_sender()
+        sender = reader.find_sender()
+        last_text_at = reader.last_text_at(sender)
     except SMSError as error:
         return {"ready": False, "reason": error.reason}
-    return {"ready": True, "reason": None}
+    return {"ready": True, "reason": None, "last_text_at": last_text_at}
 
 
 if __name__ == "__main__":

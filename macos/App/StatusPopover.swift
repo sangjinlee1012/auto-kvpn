@@ -9,7 +9,9 @@ enum StatusCommand: Equatable {
     case act(Action)
     /// A fix that opens a setting or a page.
     case fix(Fix)
-    case setupAction(SetupStep)
+    /// The fix of one readiness item, as the panel's readiness line offered it (RDY-4).
+    case readinessFix(Readiness.Item, Fix)
+    case openSetup
     case settings
     case activity
     case recentProblems
@@ -196,9 +198,8 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
             allowed = shown.display.actions.contains(action) && current.display.actions.contains(action)
         case .fix(let fix):
             allowed = shown.display.problem == current.display.problem && current.display.fix == fix
-        case .setupAction(let step):
-            allowed = shown.setup?.action(for: step) != nil
-                && shown.setup?.action(for: step) == current.setup?.action(for: step)
+        case .readinessFix(let item, let fix):
+            allowed = shown.readiness?.fix(item) == fix && current.readiness?.fix(item) == fix
         default: allowed = true
         }
         guard allowed else { update(); staleAction(); return }
@@ -216,8 +217,9 @@ final class StatusPopover: NSObject, NSPopoverDelegate {
             alert.addButton(withTitle: "Renew Session")
             guard confirmRenewal(alert) else { return }
             guard readSnapshot().display.actions.contains(.renewSession(times)) else { update(); staleAction(); return }
-        case .settings, .act(.enterCode), .help, .about, .quit, .activity, .fix: popover.performClose(nil)
-        case .setupAction(let step) where step != .alerts: popover.performClose(nil)
+        case .settings, .act(.enterCode), .help, .about, .quit, .activity, .fix, .openSetup: popover.performClose(nil)
+        // macOS asks about notifications in its own dialog, and the panel shows the answer.
+        case .readinessFix(_, let fix) where fix != .allowNotifications: popover.performClose(nil)
         default: break
         }
         perform(command)

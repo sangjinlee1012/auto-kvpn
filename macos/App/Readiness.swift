@@ -1,0 +1,274 @@
+// The one list of what Auto KVPN needs from this Mac and the iPhone (RDY-1). Setup shows every item with its
+// state and fix, and the status panel shows its summary line (RDY-4). Both read one `Readiness` value, built
+// from the machine and one check round, so they cannot disagree.
+import Foundation
+
+/// The results of one check round outside the machine. Nil while that check has not answered.
+struct ReadinessChecks: Equatable {
+    /// Whether the saved KAIST password reads without a Keychain dialog.
+    var passwordSaved: Bool?
+    /// One `kvpn_sms.py --check`. Nil also while Automatic SMS is off, because Messages is then not read.
+    var messages: MessagesCheck?
+    var notifications = AlertAvailability.checking
+}
+
+/// One `kvpn_sms.py --check`, read from its JSON. It reports a time only, never a text or a code (PRG-5).
+enum MessagesCheck: Equatable {
+    /// Messages was read. `lastText` is when the newest KVPN text of the one KVPN sender arrived, nil when no
+    /// single KVPN sender sent a code in the last 30 days.
+    case read(lastText: Date?)
+    /// Messages cannot be read for this reason, or holds no texts at all (`noMessages`).
+    case unreadable(SMSReason)
+    /// The check did not run, or answered in a way this app does not know.
+    case failed
+
+    init(json value: [String: Any]) {
+        if value["ready"] as? Bool == true {
+            self = .read(lastText: (value["last_text_at"] as? Double).map(Date.init(timeIntervalSince1970:)))
+            return
+        }
+        switch (value["reason"] as? String).flatMap(SMSReason.init(rawValue:)) {
+        case .noSender?: self = .read(lastText: nil)
+        case let reason?: self = .unreadable(reason)
+        case nil: self = .failed
+        }
+    }
+}
+
+struct Readiness: Equatable {
+    enum Item: CaseIterable {
+        case helper
+        case password
+        case messagesAccess
+        case kaistTexts
+        case notifications
+        case automaticSMS
+
+        var title: String {
+            switch self {
+            case .helper: return "System helper"
+            case .password: return "KAIST password"
+            case .messagesAccess: return "Messages access"
+            case .kaistTexts: return "KAIST texts"
+            case .notifications: return "Notifications"
+            case .automaticSMS: return "Automatic SMS"
+            }
+        }
+    }
+
+    /// What an item lacks: a short label for the summary line, the sentence Setup shows, and its fix.
+    struct Shortfall: Equatable {
+        /// "Notifications off", as in "1 problem: Notifications off".
+        let label: String
+        let detail: String
+        /// The action that leads to the fix, or nil when only waiting or Check Again helps.
+        let fix: Fix?
+    }
+
+    enum State: Equatable {
+        case checking
+        case ready(String)
+        /// Cannot be known while another item has a problem, such as KAIST texts while Messages cannot be read.
+        /// Not counted, because that other item already is.
+        case unknown(String)
+        case problem(Shortfall)
+        /// The person turned Automatic SMS off, so this item is not needed and is not a problem.
+        case offByChoice
+    }
+
+    /// What the panel offers beside the summary line (RDY-4).
+    enum LineAction: Equatable {
+        /// The one problem's fix.
+        case fix(Item, Fix)
+        /// Several problems, or one without a fix.
+        case openSetup
+    }
+
+    /// Every item's state.
+    let states: [Item: State]
+
+    func state(_ item: Item) -> State { states[item] ?? .checking }
+
+    /// The fix the item offers now.
+    func fix(_ item: Item) -> Fix? {
+        if case .problem(let shortfall) = state(item) { return shortfall.fix }
+        return nil
+    }
+
+    /// The items with a problem, in list order.
+    var problems: [(item: Item, shortfall: Shortfall)] {
+        Item.allCases.compactMap { item in
+            if case .problem(let shortfall) = state(item) { return (item, shortfall) }
+            return nil
+        }
+    }
+
+    /// "Ready", "1 problem: Notifications off", "3 problems", or "Checking" while an item has not answered.
+    var summary: String {
+        let found = problems
+        switch found.count {
+        case 0: return Item.allCases.contains { state($0) == .checking } ? "Checking" : "Ready"
+        case 1: return "1 problem: \(found[0].shortfall.label)"
+        default: return "\(found.count) problems"
+        }
+    }
+
+    /// The fix button beside the summary when one problem has one, otherwise Open Setup. Nil without problems.
+    var lineAction: LineAction? {
+        let found = problems
+        if found.count == 1, let fix = found[0].shortfall.fix { return .fix(found[0].item, fix) }
+        return found.isEmpty ? nil : .openSetup
+    }
+
+    func isReady(_ item: Item) -> Bool {
+        if case .ready = state(item) { return true }
+        return false
+    }
+
+    /// Connect needs the helper and the password. The other items only decide whether the work is unattended.
+    var readyToConnect: Bool { isReady(.helper) && isReady(.password) }
+
+    /// The first problem that stops Connect, for the Setup-required shield.
+    var connectBlocker: Shortfall? {
+        problems.first { $0.item == .helper || $0.item == .password }?.shortfall
+    }
+
+    /// The sentence Setup shows under an item's title.
+    func detail(_ item: Item) -> String {
+        switch state(item) {
+        case .checking: return "Checking."
+        case .ready(let detail), .unknown(let detail): return detail
+        case .problem(let shortfall): return shortfall.detail
+        case .offByChoice:
+            return item == .automaticSMS ? "Off by choice. Each sign-in asks you to type the code from the KAIST text."
+                : "Off by choice. Not needed while you type the codes."
+        }
+    }
+
+    init(states: [Item: State]) { self.states = states }
+
+    /// The one derivation of every item. `appVersion` is this app's version, which the helper must share.
+    init(machine: Machine, settings: AccountSettings, checks: ReadinessChecks, appVersion: String, now: Date) {
+        var states: [Item: State] = [:]
+        states[.helper] = Self.helper(machine.helper, appVersion: appVersion)
+        states[.password] = Self.password(machine, settings: settings, saved: checks.passwordSaved)
+        states[.notifications] = Self.notifications(checks.notifications)
+        if settings.automaticSMS {
+            states[.automaticSMS] = .ready("On. Each sign-in reads the code from Messages on this Mac.")
+            states[.messagesAccess] = Self.messagesAccess(checks.messages)
+            states[.kaistTexts] = Self.kaistTexts(checks.messages, requested: machine.requestedText, now: now)
+        } else {
+            states[.automaticSMS] = .offByChoice
+            states[.messagesAccess] = .offByChoice
+            states[.kaistTexts] = .offByChoice
+        }
+        self.states = states
+    }
+
+    // MARK: The items
+
+    private static func helper(_ link: HelperLink, appVersion: String) -> State {
+        if let problem = link.problem {
+            if case .helperIncompatible = problem {
+                return .problem(Shortfall(label: "System helper incompatible", detail: problem.sentence, fix: .reinstall))
+            }
+            return .problem(Shortfall(label: "System helper not answering", detail: problem.sentence, fix: problem.fix))
+        }
+        guard let status = link.status else { return .checking }
+        guard status.build.version == appVersion else {
+            return .problem(Shortfall(label: "System helper of another version",
+                detail: "The system helper is version \(status.build.version) and this app is \(appVersion). "
+                    + "Run the installer to update both together.", fix: .reinstall))
+        }
+        return .ready("Installed and running. It starts the tunnel and sets its routes.")
+    }
+
+    /// A Keychain warning on a working tunnel is this item's problem, not a connection problem (D2).
+    private static func password(_ machine: Machine, settings: AccountSettings, saved: Bool?) -> State {
+        if let failure = settings.loadFailure {
+            return .problem(Shortfall(label: "Saved settings unreadable", detail: failure.sentence, fix: .account))
+        }
+        guard !settings.username.isEmpty else {
+            return .problem(Shortfall(label: "KAIST account not saved", detail: "Save your KAIST ID and password.", fix: .account))
+        }
+        let ready = State.ready("\(settings.username), \(settings.realm). Keychain access works without a prompt.")
+        if case .requested(let request) = machine.connection {
+            switch request.credential {
+            case .held: return ready
+            case .unavailable(let problem):
+                return .problem(Shortfall(label: "KAIST password not readable", detail: Problem.keychain(problem).sentence,
+                                          fix: .account))
+            case .notRead: break
+            }
+        }
+        switch saved {
+        case true?: return ready
+        case false?:
+            return .problem(Shortfall(label: "KAIST password not readable",
+                detail: "Open Account and choose Allow Keychain Access. If no password is saved, enter it there.", fix: .account))
+        case nil: return .checking
+        }
+    }
+
+    private static func messagesAccess(_ check: MessagesCheck?) -> State {
+        switch check {
+        case nil: return .checking
+        case .read?, .unreadable(.noMessages)?, .unreadable(.noSender)?:
+            return .ready("Full Disk Access is on, so Auto KVPN can read the KAIST text.")
+        case .unreadable(.permission)?:
+            return .problem(Shortfall(label: "Full Disk Access off",
+                detail: "macOS does not let Auto KVPN read Messages. Turn on Auto KVPN in Full Disk Access.", fix: .fullDiskAccess))
+        case .unreadable(.database)?:
+            return .problem(Shortfall(label: "Messages unreadable",
+                detail: "Messages is busy or could not be read. Choose Check Again.", fix: nil))
+        case .failed?:
+            return .problem(Shortfall(label: "Messages not checked",
+                detail: "Messages could not be checked. Reinstall Auto KVPN if Check Again keeps failing.", fix: nil))
+        }
+    }
+
+    /// RDY-2: an old last text is normal between renewals. The item fails when a requested text did not arrive
+    /// while Messages was read, and while Messages holds no texts at all, which only Text Message Forwarding fixes.
+    private static func kaistTexts(_ check: MessagesCheck?, requested: RequestedText?, now: Date) -> State {
+        var lastText: Date?
+        if case .read(let checked)? = check { lastText = checked }
+        if case .arrived(let arrived)? = requested { lastText = max(lastText ?? arrived, arrived) }
+        // A text that arrived after the missed one shows that forwarding works again.
+        if case .missing(let since)? = requested, lastText.map({ $0 <= since }) ?? true {
+            return .problem(Shortfall(label: "KAIST texts not reaching this Mac",
+                detail: "The last requested KVPN text did not reach this Mac before the sign-in's deadline. On your iPhone, "
+                    + "check Settings > Apps > Messages > Text Message Forwarding for this Mac.", fix: .messages))
+        }
+        switch check {
+        case nil:
+            return lastText.map { .ready("Last KVPN text received \(ReadingFormat.age(now.timeIntervalSince($0))) ago.") } ?? .checking
+        case .unreadable(.noMessages)?:
+            return .problem(Shortfall(label: "No texts on this Mac",
+                detail: "Messages on this Mac has no texts. On your iPhone, turn on Settings > Apps > Messages > Text "
+                    + "Message Forwarding for this Mac.", fix: .messages))
+        case .unreadable(.permission)?, .unreadable(.database)?, .failed?:
+            return .unknown("Not known while Messages cannot be read.")
+        case .read?, .unreadable(.noSender)?:
+            guard let lastText else {
+                return .ready("No KVPN text from one sender in the last 30 days. Type the next code by hand, and later codes "
+                    + "are read automatically.")
+            }
+            return .ready("Last KVPN text received \(ReadingFormat.age(now.timeIntervalSince(lastText))) ago.")
+        }
+    }
+
+    private static func notifications(_ availability: AlertAvailability) -> State {
+        switch availability {
+        case .checking: return .checking
+        case .enabled: return .ready("Alerts on. macOS shows an alert when Auto KVPN needs your attention.")
+        case .quiet: return .ready("Allowed. macOS lists alerts quietly in Notification Center, without a banner.")
+        case .notRequested:
+            return .problem(Shortfall(label: "Notifications off",
+                detail: "Allow notifications to get an alert when Auto KVPN needs your attention.", fix: .allowNotifications))
+        case .off:
+            return .problem(Shortfall(label: "Notifications off",
+                detail: "Auto KVPN alerts are off in macOS, so nothing tells you when it needs your attention.",
+                fix: .notificationSettings))
+        }
+    }
+}

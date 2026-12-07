@@ -9,8 +9,11 @@ final class FakeAuthentication: AuthenticationSession {
     var submitted = 0
     var cancellations = 0
     var event: (([String: Any]) -> Void)?
+    /// The settings of the last start, which carry the Automatic SMS setting to the worker.
+    var settings: AccountSettings?
     func start(settings: AccountSettings, password: String, expiresAt: Date, event: @escaping ([String: Any]) -> Void) throws {
         starts += 1
+        self.settings = settings
         self.event = event
     }
     func submit(code: String) throws { submitted += 1 }
@@ -1201,8 +1204,8 @@ struct ControllerTests {
         if control == "save" {
             try fixture.controller.updateAccount(username: "synthetic", realm: "KAIST Members", savedPassword: "again")
         } else {
-            let checks = SetupChecks(account: { _ in true }, helper: { $0(.status(fixture.helper)) },
-                                     codes: { $0(["ready": true]) }, notifications: { $0(.enabled) })
+            let checks = SetupChecks(password: { _ in true }, messages: { $0(.read(lastText: nil)) },
+                                     notifications: { $0(.enabled) })
             let model = SetupModel(controller: fixture.controller, checks: checks, authorizePassword: { _ in "synthetic" })
             try model.allowKeychainAccess()
         }
@@ -1247,7 +1250,8 @@ struct ControllerTests {
     }
 
     /// SGN-9: one code deadline, the attempt's end, for automatic reading and manual entry. When it passes,
-    /// the sign-in pauses with Retry Now and says that no code arrived.
+    /// the sign-in pauses with Retry Now. It says that no KVPN text reached this Mac when Messages was read,
+    /// and that no code was entered when Automatic SMS is off.
     /// Checks SGN-9.
     @Test(arguments: [false, true])
     func theCodeDeadlinePausesWithTheNoTextProblem(automatic: Bool) {
@@ -1260,7 +1264,7 @@ struct ControllerTests {
         #expect(fixture.controller.display.problem != .signIn(.codeTimedOut(unreadable: nil)))
         fixture.advance(1)
         #expect(fixture.controller.display.connection == .actionRequired)
-        #expect(fixture.controller.display.problem == .signIn(.codeTimedOut(unreadable: nil)))
+        #expect(fixture.controller.display.problem == .signIn(automatic ? .codeTimedOut(unreadable: nil) : .codeNotEntered))
         #expect(fixture.controller.display.actions.contains(.retryNow))
         #expect(fixture.authentication.cancellations == 1)
         #expect(fixture.authentication.starts == 1)

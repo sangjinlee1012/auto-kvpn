@@ -5,25 +5,37 @@ struct AccountSettings: Codable {
     var username = ""
     var realm = "KAIST Members"
     var desired = false
+    /// Whether a sign-in reads the SMS code from Messages (D9). Off: the person types every code, Messages is
+    /// not read, and the readiness items that need Messages are off by choice.
+    var automaticSMS = true
     var formatVersion = FormatVersions.accountPreferences
     /// A failed load is retained and prevents overwriting the original file. It is never serialized.
     var loadFailure: Problem?
 
-    enum CodingKeys: String, CodingKey { case username, realm, desired, formatVersion }
+    enum CodingKeys: String, CodingKey { case username, realm, desired, automaticSMS, formatVersion }
 
     init(username: String = "", realm: String = "KAIST Members") {
         self.username = username
         self.realm = realm
     }
 
+    /// Reads formats 1, 2.0 and 2.1. Another major version is refused by name and never overwritten. Saving
+    /// writes the current format, without the retired attempt quota of format 1.
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        // Read existing account/intent data. Saving writes the current format, without the retired attempt quota.
-        let storedVersion = try values.decodeIfPresent(Int.self, forKey: .formatVersion) ?? 1
-        guard (1...FormatVersions.accountPreferences).contains(storedVersion) else { throw KVPNError.message("These settings belong to a newer or unsupported Auto KVPN version.") }
+        let stored = try values.decodeIfPresent(FormatVersion.self, forKey: .formatVersion) ?? FormatVersion(major: 1, minor: 0)
+        guard stored.major == 1 || FormatVersions.accountPreferences.reads(stored) else {
+            throw UnreadableFormat(found: stored)
+        }
         username = try values.decode(String.self, forKey: .username)
         realm = try values.decode(String.self, forKey: .realm)
         desired = try values.decode(Bool.self, forKey: .desired)
+        automaticSMS = try values.decodeIfPresent(Bool.self, forKey: .automaticSMS) ?? true
+    }
+
+    /// Preferences of a major format version this app does not read.
+    struct UnreadableFormat: Error {
+        let found: FormatVersion
     }
 
     static let directory = NSHomeDirectory() + "/Library/Application Support/auto-kvpn"
@@ -35,9 +47,13 @@ struct AccountSettings: Codable {
             return try JSONDecoder().decode(AccountSettings.self, from: data)
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return AccountSettings()
+        } catch let error as UnreadableFormat {
+            var settings = AccountSettings()
+            settings.loadFailure = .settingsUnreadable(path: location.path, format: error.found)
+            return settings
         } catch {
             var settings = AccountSettings()
-            settings.loadFailure = .settingsUnreadable(path: location.path)
+            settings.loadFailure = .settingsUnreadable(path: location.path, format: nil)
             return settings
         }
     }
@@ -128,7 +144,8 @@ final class Authentication: AuthenticationSession {
         do {
             try child.run()
             var data = try JSONSerialization.data(withJSONObject: ["username": settings.username,
-                "password": password, "realm": settings.realm, "expires_at": expiresAt.timeIntervalSince1970])
+                "password": password, "realm": settings.realm, "expires_at": expiresAt.timeIntervalSince1970,
+                "automatic_sms": settings.automaticSMS])
             data.append(10)
             try stdin.fileHandleForWriting.write(contentsOf: data)
         } catch {

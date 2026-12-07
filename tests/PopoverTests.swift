@@ -126,21 +126,26 @@ struct PopoverTests {
         #expect(stale)
     }
 
-    @Test func staleSetupActionsCannotOpenTheWrongSettings() {
+    /// A readiness fix acts only while the item still offers it, so a stale click cannot open the wrong setting.
+    /// Checks RDY-4.
+    @Test func staleReadinessFixesCannotOpenTheWrongSettings() {
         _ = NSApplication.shared
         var current = snapshot()
-        current.setup = SetupStatus(ready: true, requirement: nil, requiredAction: nil, automaticSMS: "Automatic SMS on",
-                                    alerts: "Alerts off", optionalActions: [SetupAction(step: .alerts, title: "Enable Alerts…")])
+        let off = Readiness.Shortfall(label: "Notifications off", detail: "", fix: .allowNotifications)
+        current.readiness = Readiness(states: [.notifications: .problem(off)])
         var commands: [StatusCommand] = []
         var stale = false
         let panel = StatusPopover(preferences: preferences(), readSnapshot: { current }, perform: { commands.append($0) },
                                   staleAction: { stale = true })
         let shown = panel.snapshot
-        current.setup = SetupStatus(ready: true, requirement: nil, requiredAction: nil, automaticSMS: "Automatic SMS on",
-                                    alerts: "Alerts on", optionalActions: [])
-        panel.activate(.setupAction(.alerts), from: shown)
+        #expect(shown.readiness?.lineAction == .fix(.notifications, .allowNotifications))
+        current.readiness = Readiness(states: [.notifications: .ready("Alerts on.")])
+        panel.activate(.readinessFix(.notifications, .allowNotifications), from: shown)
         #expect(commands.isEmpty)
         #expect(stale)
+        current.readiness = shown.readiness
+        panel.activate(.readinessFix(.notifications, .allowNotifications), from: shown)
+        #expect(commands == [.readinessFix(.notifications, .allowNotifications)])
     }
 
     /// Checks STA-1.

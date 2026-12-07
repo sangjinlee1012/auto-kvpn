@@ -23,8 +23,9 @@ enum Problem: Equatable {
     // The account and the saved choice.
     case noAccount
     case keychain(KeychainProblem)
-    /// The preferences file could not be read. It is preserved at `path`.
-    case settingsUnreadable(path: String)
+    /// The preferences file could not be read. It is preserved at `path`. `format` names its version when it
+    /// is a major format version this app does not read, as one a newer Auto KVPN wrote.
+    case settingsUnreadable(path: String, format: FormatVersion?)
     /// The saved Connect or Disconnect choice could not be written.
     case choiceNotSaved(SavedChoice)
 
@@ -121,7 +122,8 @@ enum KeychainProblem: Equatable {
     }
 }
 
-/// What the person can do about a problem. The status panel offers the action and CLI status names it.
+/// What the person can do about a problem or a readiness item. The status panel and Setup offer the action, and
+/// CLI status names a connection problem's fix.
 enum Fix: String {
     case enterCode = "enter-code"
     case fullDiskAccess = "full-disk-access"
@@ -133,6 +135,10 @@ enum Fix: String {
     case reinstall
     case replaceSession = "replace-session"
     case restartReplacement = "restart-replacement"
+    /// Ask macOS to allow Auto KVPN's notifications, the first time.
+    case allowNotifications = "allow-notifications"
+    /// Open Notifications in System Settings, after notifications were turned off there.
+    case notificationSettings = "notification-settings"
 
     var title: String {
         switch self {
@@ -146,6 +152,8 @@ enum Fix: String {
         case .reinstall: return "Open Installation Help"
         case .replaceSession: return "Replace Other Session"
         case .restartReplacement: return "Sign In Again"
+        case .allowNotifications: return "Allow Notifications"
+        case .notificationSettings: return "Open Notification Settings…"
         }
     }
 }
@@ -260,7 +268,11 @@ extension Problem {
                     + "KAIST password."
             case .unreadable: return "The saved KAIST password could not be read. Save it again in Account Settings."
             }
-        case .settingsUnreadable(let path):
+        case .settingsUnreadable(let path, let format?):
+            return "Saved settings are format \(format), and this version of Auto KVPN reads format "
+                + "\(FormatVersions.accountPreferences.major). They have not been overwritten. Install the newer version of "
+                + "Auto KVPN, or move \(path) aside and reopen Auto KVPN to set up again."
+        case .settingsUnreadable(let path, nil):
             return "Saved settings could not be read. They have not been overwritten. Restore \(path) from a backup, or "
                 + "move it aside and reopen Auto KVPN to set up again. If you installed an older version, reinstall the newer version first."
         case .choiceNotSaved(.connect): return "Could not save the connection request. Free disk space and choose Connect again."

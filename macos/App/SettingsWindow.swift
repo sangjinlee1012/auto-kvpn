@@ -1,4 +1,4 @@
-// The Settings window: display preferences, the Setup checklist, the KAIST account and recent activity.
+// The Settings window: display preferences, the readiness list in Setup, the KAIST account and recent activity.
 import AppKit
 import SwiftUI
 
@@ -63,10 +63,12 @@ struct GeneralView: View {
     }
 }
 
+/// The one readiness list (RDY-1): every item with its state and its fix, then Connect.
 struct SetupView: View {
     @ObservedObject var model: SetupModel
 
     var body: some View {
+        let readiness = model.readiness
         VStack(alignment: .leading, spacing: 10) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -74,17 +76,9 @@ struct SetupView: View {
                         Label("Installation complete", systemImage: "checkmark.circle")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    Text("Required").font(.headline).accessibilityAddTraits(.isHeader)
-                    row("System helper", model.helper, readyDetail: "Installed and running.")
-                    row("KAIST account", model.account)
-                    Divider()
-                    Text("Optional").font(.headline).accessibilityAddTraits(.isHeader)
-                    row("Automatic SMS codes", model.codes)
-                    row("Notifications", model.notifications, readyDetail: "Alerts on.", feedback: model.testNotification?.message) {
-                        if model.alertAvailability.canDeliver {
-                            Button("Send Test Notification", action: model.sendTestNotification)
-                                .disabled(model.testNotification == .sending)
-                        }
+                    Text(readiness.summary).font(.headline).accessibilityAddTraits(.isHeader)
+                    ForEach(Readiness.Item.allCases, id: \.self) { item in
+                        row(item, readiness)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -92,13 +86,16 @@ struct SetupView: View {
             }
             Divider()
             HStack {
-                Button("Check Again") { model.refresh() }
+                Button("Check Again") {
+                    model.controller.refresh()
+                    model.refresh()
+                }
                 Button("Remove Auto KVPN…") { model.remove() }
                 Spacer()
                 if !model.controller.display.actions.contains(.connect) {
                     Button("View Status", action: model.showStatus)
                         .buttonStyle(.borderedProminent)
-                } else if model.readyToConnect {
+                } else if readiness.readyToConnect {
                     Button("Connect") {
                         model.controller.connect()
                         model.showStatus()
@@ -108,25 +105,70 @@ struct SetupView: View {
         }
     }
 
-    private func row<Actions: View>(_ title: String, _ item: SetupItem, readyDetail: String? = nil,
-                                    feedback: String? = nil, @ViewBuilder actions: () -> Actions = { EmptyView() }) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 9) {
-            Image(systemName: item.state == .done ? "checkmark.circle.fill" : item.state == .needed ? "exclamationmark.circle.fill" : "circle.dotted")
-                .foregroundStyle(item.state == .done ? Color.green : item.state == .needed ? Color.orange : Color.secondary)
+    private func row(_ item: Readiness.Item, _ readiness: Readiness) -> some View {
+        let state = readiness.state(item)
+        return HStack(alignment: .firstTextBaseline, spacing: 9) {
+            Image(systemName: state.symbol).foregroundStyle(state.tint)
+                .accessibilityLabel(state.title)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(title).fontWeight(.medium)
+                    Text(item.title).fontWeight(.medium)
                     Spacer(minLength: 8)
-                    if let button = item.button, let action = item.action { Button(button, action: action) }
-                    actions()
+                    if let fix = readiness.fix(item) { Button(fix.title) { model.perform(fix) } }
+                    actions(item)
                 }
-                Text(item.state == .done ? readyDetail ?? item.detail : item.detail)
+                Text(readiness.detail(item))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                if let feedback {
+                if item == .notifications, let feedback = model.testNotification?.message {
                     Text(feedback).font(.caption).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }.font(.callout)
+    }
+
+    @ViewBuilder private func actions(_ item: Readiness.Item) -> some View {
+        switch item {
+        case .automaticSMS:
+            Toggle("Automatic SMS", isOn: Binding(get: { model.controller.settings.automaticSMS },
+                                                  set: { try? model.setAutomaticSMS($0) }))
+                .labelsHidden().toggleStyle(.switch).controlSize(.small)
+        case .notifications where model.alertAvailability.canDeliver:
+            Button("Send Test Notification", action: model.sendTestNotification)
+                .disabled(model.testNotification == .sending)
+        default:
+            EmptyView()
+        }
+    }
+}
+
+extension Readiness.State {
+    /// Each state has its own symbol, so the list keeps its meaning without color.
+    var symbol: String {
+        switch self {
+        case .checking: return "circle.dotted"
+        case .ready: return "checkmark.circle.fill"
+        case .unknown: return "questionmark.circle"
+        case .problem: return "exclamationmark.circle.fill"
+        case .offByChoice: return "minus.circle"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .checking: return "Checking"
+        case .ready: return "Ready"
+        case .unknown: return "Not known"
+        case .problem: return "Problem"
+        case .offByChoice: return "Off by choice"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .ready: return .green
+        case .problem: return .orange
+        case .checking, .unknown, .offByChoice: return .secondary
+        }
     }
 }
 
@@ -140,7 +182,7 @@ struct AccountView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if !model.controller.settings.username.isEmpty && model.account.state != .done {
+            if !model.controller.settings.username.isEmpty && !model.readiness.isReady(.password) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Use the saved password").font(.headline)
                     Text("If macOS asks, choose Always Allow. Your Mac password stays with macOS.")
@@ -148,14 +190,14 @@ struct AccountView: View {
                     Button("Allow Keychain Access…") {
                         do {
                             try model.allowKeychainAccess()
-                            result = model.account.state == .done ? "Keychain access is ready."
+                            result = model.readiness.isReady(.password) ? "Keychain access is ready."
                                 : "Available for this run. Choose Always Allow to keep access after reopening the app."
                         } catch { result = error.localizedDescription }
                     }
                 }
                 Divider()
             } else {
-                Text(model.account.state == .done
+                Text(model.readiness.isReady(.password)
                      ? "Your account is saved. You do not need to re-enter the password to connect."
                      : "Enter your KAIST ID and password. After saving, choose Connect in Setup.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -177,7 +219,7 @@ struct AccountView: View {
                     }.labelsHidden()
                 }
             }
-            Text(model.account.state == .done
+            Text(model.readiness.isReady(.password)
                  ? "Saving a password for this account keeps a working tunnel connected. Changing the KAIST ID or realm starts a new connection."
                  : "Use your KAIST password here. Auto KVPN stores it in your login Keychain.")
                 .font(.caption).foregroundStyle(.secondary)

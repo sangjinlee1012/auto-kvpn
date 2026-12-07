@@ -73,8 +73,8 @@ The [user guides](usage.md) are written for people using the app, and this page 
 ## Versions and formats
 
 - `VERSION` is the product version. The build copies it and the source commit into the app and helper. About and `auto-kvpn status --json` report the installed build. Local builds depend on this Mac's compiler, Homebrew libraries and certificate snapshot, so a tag selects source, not a byte-identical binary.
-- Every format that outlives one run has its version in one place, `FormatVersions` in `macos/Shared/FormatVersions.swift`: the helper protocol, account preferences, the Activity database and the `status --json` report (`StatusReport`). The helper protocol and the report have `major.minor` versions. The minor number grows when optional fields are added, and the major number for any other change. The app, the helper and the test fakes share its types, so a renamed field fails to compile.
-- Account preferences and the Activity database have integer versions. A format change needs migration of supported older data, tests for malformed and future data, and upgrade notes. Damaged preferences are never silently replaced, and an unknown format is never overwritten.
+- Every format that outlives one run has its version in one place, `FormatVersions` in `macos/Shared/FormatVersions.swift`: the helper protocol, account preferences, the Activity database and the `status --json` report (`StatusReport`). The helper protocol, account preferences and the report have `major.minor` versions. The minor number grows when optional fields are added, and the major number for any other change. The app, the helper and the test fakes share its types, so a renamed field fails to compile.
+- The Activity database has an integer version. Every format change needs migration of supported older data, tests for malformed and future data, and upgrade notes. Damaged preferences are never silently replaced, and an unknown format is never overwritten.
 - Before 1.0.0, interfaces can change with release notes. After 1.0.0, patch versions are compatible fixes, minor versions compatible additions, and major versions breaking changes to supported behavior.
 - Each change adds its line under Unreleased in `CHANGELOG.md` in the same commit.
 
@@ -95,11 +95,11 @@ These need the installed app, the KAIST gateway and a person, so no offline run 
 
 ### Install and upgrade
 
-Start from a clean installation. Setup opens, and **Save** in Account returns to a visible **Connect**. Upgrade and reinstall with the saved connection both on and off. With it on and connected, a reinstall of 0.3.17 or later reconnects without an SMS code, Activity records no logout, and `/var/run/auto-kvpn-helper/session.json` is gone afterwards. If the panel then asks for Keychain access, the tunnel keeps working while it asks. Installation complete and its next action appear once, and a normal login shows only the shield. No password, cookie or code appears in status, Activity, process arguments, the transport log or saved state, apart from the root-only hand-over file while the helper is replaced.
+Start from a clean installation. Setup opens with its readiness list, and **Save** in Account returns to a visible **Connect**. After each later installation Setup opens again, also when every item is ready. Upgrade and reinstall with the saved connection both on and off. With it on and connected, a reinstall of 0.3.17 or later reconnects without an SMS code, Activity records no logout, and `/var/run/auto-kvpn-helper/session.json` is gone afterwards. If the panel then asks for Keychain access, the tunnel keeps working while it asks. Installation complete and its next action appear once, and a normal login shows only the shield. No password, cookie or code appears in status, Activity, process arguments, the transport log or saved state, apart from the root-only hand-over file while the helper is replaced.
 
 ### SMS codes
 
-Sign in with Full Disk Access (automatic codes) and without it (typed codes). Cancel and stop during every sign-in stage, and confirm that a late reply cannot restart a stopped connection. Record, from Activity, when each code arrived and when it was accepted or rejected, to measure how long a code stays valid.
+Sign in with Full Disk Access (automatic codes), without it (typed codes), and with **Automatic SMS** off, which asks for the code at once and shows three Setup items Off by choice. Leave a requested text undelivered to this Mac until the deadline, for example with Text Message Forwarding off, and confirm that **KAIST texts** turns red and turns ready again after the next text arrives. Cancel and stop during every sign-in stage, and confirm that a late reply cannot restart a stopped connection. Record, from Activity, when each code arrived and when it was accepted or rejected, to measure how long a code stays valid.
 
 ### Routes and DNS
 

@@ -1,0 +1,189 @@
+// The one readiness list, derived from synthetic machines and check rounds. No Keychain, Messages, helper or
+// notification access occurs.
+import Foundation
+import Testing
+@testable import KVPNCore
+
+struct ReadinessTests {
+    static let now = Date(timeIntervalSince1970: 100_000)
+
+    /// A machine whose helper answered with `status`, as the status poll leaves it.
+    static func machine(helper status: HelperStatus? = .stopped, requested: Bool = false) -> Machine {
+        var machine = Machine(requested: requested, account: Account(username: "synthetic", realm: "KAIST Members"),
+                              build: "test", at: now)
+        machine.helper.status = status
+        if status != nil { machine.helper.compatibility = .compatible }
+        return machine
+    }
+
+    static let healthy = ReadinessChecks(passwordSaved: true, messages: .read(lastText: now.addingTimeInterval(-9 * 3600)),
+                                         notifications: .enabled)
+
+    static func readiness(_ machine: Machine = machine(), settings: AccountSettings = AccountSettings(username: "synthetic"),
+                          checks: ReadinessChecks = healthy) -> Readiness {
+        Readiness(machine: machine, settings: settings, checks: checks, appVersion: "test", now: now)
+    }
+
+    /// Checks RDY-1.
+    @Test func everyItemHasAStateAndEveryProblemCountsWithItsFix() {
+        var unanswered = Self.machine(helper: nil)
+        unanswered.helper.unanswered = HelperLink.unansweredLimit
+        let worst = Self.readiness(unanswered, settings: AccountSettings(),
+                                   checks: ReadinessChecks(passwordSaved: false, messages: .unreadable(.permission),
+                                                           notifications: .off))
+        #expect(Set(worst.states.keys) == Set(Readiness.Item.allCases))
+        #expect(worst.problems.map(\.item) == [.helper, .password, .messagesAccess, .notifications])
+        #expect(worst.fix(.helper) == .repairHelper)
+        #expect(worst.fix(.password) == .account)
+        #expect(worst.fix(.messagesAccess) == .fullDiskAccess)
+        #expect(worst.fix(.notifications) == .notificationSettings)
+        // KAIST texts cannot be known while Messages cannot be read. Messages access already counts.
+        guard case .unknown = worst.state(.kaistTexts) else { Issue.record("KAIST texts claimed a state"); return }
+        #expect(worst.summary == "4 problems")
+        #expect(!worst.readyToConnect)
+
+        let healthy = Self.readiness()
+        #expect(healthy.problems.isEmpty)
+        #expect(Readiness.Item.allCases.allSatisfy(healthy.isReady))
+        #expect(healthy.readyToConnect)
+    }
+
+    /// Checks RDY-1.
+    @Test func automaticSMSOffIsAChoiceAndNotAProblem() {
+        var settings = AccountSettings(username: "synthetic")
+        settings.automaticSMS = false
+        // Messages is not read with Automatic SMS off, so the round has no Messages check.
+        let readiness = Self.readiness(settings: settings, checks: ReadinessChecks(passwordSaved: true, messages: nil,
+                                                                                   notifications: .enabled))
+        for item in [Readiness.Item.automaticSMS, .messagesAccess, .kaistTexts] {
+            #expect(readiness.state(item) == .offByChoice)
+        }
+        #expect(readiness.summary == "Ready")
+        #expect(readiness.detail(.automaticSMS).hasPrefix("Off by choice."))
+    }
+
+    /// Checks RDY-1 and INS-2.
+    @Test func aHelperThatDoesNotAnswerOrDiffersNeverLooksReady() {
+        var unanswered = Self.machine(helper: .stopped)
+        unanswered.helper.unanswered = HelperLink.unansweredLimit
+        var incompatible = Self.machine(helper: nil)
+        incompatible.helper.compatibility = .incompatible(found: FormatVersion(major: 999, minor: 0))
+        var otherBuild = HelperStatus.stopped
+        otherBuild.build.version = "0.3.17"
+        for (machine, fix) in [(unanswered, Fix.repairHelper), (incompatible, .reinstall),
+                               (Self.machine(helper: otherBuild), .reinstall)] {
+            let readiness = Self.readiness(machine)
+            #expect(readiness.fix(.helper) == fix)
+            #expect(readiness.connectBlocker != nil)
+            #expect(!readiness.readyToConnect)
+        }
+        #expect(Self.readiness(Self.machine(helper: otherBuild)).detail(.helper)
+                == "The system helper is version 0.3.17 and this app is test. Run the installer to update both together.")
+        // Before the first status poll answers the item is still being checked, not ready.
+        #expect(Self.readiness(Self.machine(helper: nil)).state(.helper) == .checking)
+    }
+
+    /// The Messages check reads codes and a time from `kvpn_sms.py --check`, never a sentence.
+    /// Checks RDY-1.
+    @Test func eachMessagesCheckResultMapsToItsItem() {
+        let read = MessagesCheck(json: ["ready": true, "reason": NSNull(), "last_text_at": 64_000.0])
+        #expect(read == .read(lastText: Date(timeIntervalSince1970: 64_000)))
+        #expect(MessagesCheck(json: ["ready": false, "reason": "no-sender"]) == .read(lastText: nil))
+        #expect(MessagesCheck(json: ["ready": false, "reason": "permission"]) == .unreadable(.permission))
+        #expect(MessagesCheck(json: ["ready": false, "reason": "unexpected"]) == .failed)
+        #expect(MessagesCheck(json: [:]) == .failed)
+        let cases: [(MessagesCheck, access: Fix?, accessReady: Bool, texts: String)] = [
+            (.unreadable(.permission), .fullDiskAccess, false, "unknown"),
+            (.unreadable(.database), nil, false, "unknown"),
+            (.failed, nil, false, "unknown"),
+            (.unreadable(.noMessages), nil, true, "problem"),
+            (.read(lastText: nil), nil, true, "ready"),
+        ]
+        for (check, access, accessReady, texts) in cases {
+            let readiness = Self.readiness(checks: ReadinessChecks(passwordSaved: true, messages: check, notifications: .enabled))
+            #expect(readiness.fix(.messagesAccess) == access)
+            #expect(readiness.isReady(.messagesAccess) == accessReady)
+            switch readiness.state(.kaistTexts) {
+            case .unknown: #expect(texts == "unknown")
+            case .problem(let shortfall):
+                #expect(texts == "problem")
+                #expect(shortfall.fix == .messages)
+            case .ready: #expect(texts == "ready")
+            default: Issue.record("unexpected KAIST-texts state for \(check)")
+            }
+            // Connect needs only the helper and the password.
+            #expect(readiness.readyToConnect)
+        }
+    }
+
+    /// Checks RDY-2 and SGN-9.
+    @Test func anOldTextIsReadyAndOnlyAMissingRequestedTextFails() {
+        // Nine hours between renewals is normal.
+        #expect(Self.readiness().state(.kaistTexts) == .ready("Last KVPN text received 9 h ago."))
+        let threeDays = ReadinessChecks(passwordSaved: true, messages: .read(lastText: Self.now.addingTimeInterval(-3 * 86_400)),
+                                        notifications: .enabled)
+        #expect(Self.readiness(checks: threeDays).state(.kaistTexts) == .ready("Last KVPN text received 3 days ago."))
+
+        // A requested text that did not come while Messages was read turns the item red.
+        var missed = Self.machine()
+        missed.requestedText = .missing(since: Self.now.addingTimeInterval(-60))
+        let failed = Self.readiness(missed)
+        #expect(failed.fix(.kaistTexts) == .messages)
+        #expect(failed.summary == "1 problem: KAIST texts not reaching this Mac")
+        // Messages access itself works.
+        #expect(failed.isReady(.messagesAccess))
+
+        // A later text, read by the next check or by the next sign-in, shows forwarding works again.
+        let later = ReadinessChecks(passwordSaved: true, messages: .read(lastText: Self.now.addingTimeInterval(-10)),
+                                    notifications: .enabled)
+        #expect(Self.readiness(missed, checks: later).isReady(.kaistTexts))
+        missed.requestedText = .arrived(Self.now.addingTimeInterval(-30))
+        #expect(Self.readiness(missed, checks: ReadinessChecks(passwordSaved: true, messages: .read(lastText: nil),
+                                                               notifications: .enabled)).state(.kaistTexts)
+                == .ready("Last KVPN text received 30 s ago."))
+    }
+
+    /// D2: a Keychain warning on a working tunnel shows Connected, and the password item carries the problem.
+    /// Checks RDY-1.
+    @Test func aKeychainWarningOnAWorkingTunnelIsThePasswordItemsProblem() {
+        var bench = MachineBench()
+        bench.connect()
+        guard case .requested(var request) = bench.machine.connection else { Issue.record("not requested"); return }
+        request.credential = .unavailable(.denied(-25293))
+        bench.machine.connection = .requested(request)
+        #expect(bench.display.connection == .connected)
+        let readiness = Readiness(machine: bench.machine, settings: AccountSettings(username: "synthetic"),
+                                  checks: Self.healthy, appVersion: "test", now: bench.now)
+        #expect(readiness.summary == "1 problem: KAIST password not readable")
+        #expect(readiness.lineAction == .fix(.password, .account))
+        #expect(readiness.detail(.password) == Problem.keychain(.denied(-25293)).sentence)
+    }
+
+    /// Checks RDY-4.
+    @Test func thePanelLineForNoneOneAndSeveralProblems() {
+        let ready = Self.readiness()
+        #expect(ready.summary == "Ready")
+        #expect(ready.lineAction == nil)
+
+        let checking = Self.readiness(checks: ReadinessChecks(passwordSaved: true, messages: nil, notifications: .enabled))
+        #expect(checking.summary == "Checking")
+        #expect(checking.lineAction == nil)
+
+        let notifications = Self.readiness(checks: ReadinessChecks(passwordSaved: true, messages: Self.healthy.messages,
+                                                                   notifications: .notRequested))
+        #expect(notifications.summary == "1 problem: Notifications off")
+        #expect(notifications.lineAction == .fix(.notifications, .allowNotifications))
+        #expect(Fix.allowNotifications.title == "Allow Notifications")
+
+        // One problem that no single click fixes leads to Setup.
+        let busy = Self.readiness(checks: ReadinessChecks(passwordSaved: true, messages: .unreadable(.database),
+                                                          notifications: .enabled))
+        #expect(busy.summary == "1 problem: Messages unreadable")
+        #expect(busy.lineAction == .openSetup)
+
+        let several = Self.readiness(checks: ReadinessChecks(passwordSaved: false, messages: .unreadable(.permission),
+                                                             notifications: .off))
+        #expect(several.summary == "3 problems")
+        #expect(several.lineAction == .openSetup)
+    }
+}
