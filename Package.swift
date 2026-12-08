@@ -15,7 +15,7 @@ let package = Package(
         // The developer tool that draws the app's views to PNG files (scripts/render-views.sh). Built with the
         // tests, so it keeps compiling as the views change.
         .executableTarget(name: "RenderViews", dependencies: ["KVPNCore"], path: "macos/RenderViews"),
-        .testTarget(name: "KVPNTests", dependencies: ["KVPNCore"], path: "tests", exclude: ["__pycache__", "support.py", "test_gateway.py", "test_sms.py", "test_runtime.py", "test_auth_worker.py", "test_install.py"])
+        .testTarget(name: "KVPNTests", dependencies: ["KVPNCore"], path: "tests", exclude: ["README.md", "__pycache__", "support.py", "test_gateway.py", "test_sms.py", "test_runtime.py", "test_auth_worker.py", "test_install.py"])
     ],
     swiftLanguageModes: [.v5]
 )

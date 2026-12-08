@@ -261,7 +261,7 @@ struct ConnectionMachineTests {
         guard let signIn = bench.signIn, case .awaitingCode(let wait) = signIn.step else { Issue.record("no code wait"); return }
         #expect(signIn.deadline == bench.now.addingTimeInterval(SignIn.attemptLength))
         #expect(wait.deadline == signIn.deadline)
-        if automatic { bench.advance(to: wait.textDueAt) }
+        if automatic { _ = bench.advance(to: wait.textDueAt) }
         #expect(bench.phase?.deadline == signIn.deadline)
         #expect(!bench.advance(to: signIn.deadline.addingTimeInterval(-1)).cancelsSignIn)
         #expect(bench.signIn?.id == signIn.id)
