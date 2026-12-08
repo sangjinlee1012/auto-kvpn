@@ -46,7 +46,7 @@ Activity keeps up to 30 days and 1,000 entries on this Mac, unresolved entries f
 - **Extra delay via KVPN:** **Compare Routes** sends two DNS requests at once to the same KAIST DNS server, one through the tunnel and one over the physical network. **20 ms more through KVPN** means the request took 20 ms longer through the VPN, and a faster VPN path shows as **less through KVPN**. Both paths must answer, so a blocked direct path makes the comparison unavailable.
 - **Routine checks:** **KAIST DNS** checks the tunnel and **Connectivity check** uses Apple's service outside KVPN. Each shows its own delay, check time and answer count.
 
-A comparison does not disconnect, sign in, change routes or download anything. One runs at a time, and a result from a changed connection is discarded. It measures the difference between two routes to one DNS service, including network and server variation. It cannot isolate encryption cost, predict every SSH host, or measure download speed. **Typical** is the median after at least three successful pairs in the period. A long period can mix networks, so use a short one for the current location.
+A comparison does not disconnect, sign in, change routes or download anything. One runs at a time, and a result from a changed connection is discarded. It measures the difference between two routes to one DNS service, including network and server variation. It cannot isolate encryption cost, predict every SSH host, or measure download speed. **Median · last 1 h**, with the chosen period, is the median difference of the successful pairs in that period, shown after at least three. A long period can mix networks, so use a short one for the current location.
 
 Routine checks use this guide to response delay:
 
@@ -58,6 +58,6 @@ Routine checks use this guide to response delay:
 
 These bands are guidance, not KAIST requirements or a rating of your SSH session. They follow [Microsoft's remote-interaction guidance](https://learn.microsoft.com/en-us/azure/virtual-desktop/insights-use-cases#high-latency) on round-trip times below 100 ms and above 200 ms, applied approximately. DNS timing also includes resolver processing and caching, as [Google's DNS performance guide](https://developers.google.com/speed/public-dns/docs/performance) explains. A failed check is not given a slow number.
 
-Routine checks run about once a minute while the tunnel is configured. Readings older than 90 seconds are **Out of date**. **Typical** is the median of successful checks after at least three answers. Answer counts describe samples, not continuous uptime.
+Routine checks run about once a minute while the tunnel is configured. Readings older than 90 seconds are **Out of date**. **Last 1 h** beside **Routine checks** names the chosen period, and **Median** under each check is the median delay of its answered checks in that period, shown after at least three answers. Answer counts describe samples, not continuous uptime.
 
 Units scale with the value: bytes to GB, ms or seconds. **Connection Details** groups the network, address, connection times and traffic. Traffic totals restart when the tunnel is rebuilt. **Today** shows recovered interruptions and the longest observed gap in the Mac's local calendar day.

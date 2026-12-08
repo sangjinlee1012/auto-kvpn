@@ -16,6 +16,13 @@ enum HistoryPeriod: String, CaseIterable, Identifiable {
     case day = "24 h"
 
     var id: Self { self }
+
+    /// The period as a reading names it, such as "Median · last 15 min": the time from this long ago to the latest
+    /// display update.
+    var span: String { "last \(rawValue)" }
+    /// The same at the start of a label, such as "Last 15 min" beside Routine checks.
+    var spanTitle: String { "Last \(rawValue)" }
+
     var seconds: TimeInterval {
         switch self {
         case .quarterHour: return 900

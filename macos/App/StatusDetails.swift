@@ -13,7 +13,7 @@ struct PerformanceDetails: View {
             HStack {
                 Text("Routine checks").textRole(.subheading)
                 Spacer()
-                Text(period.rawValue).textRole(.note).foregroundStyle(.secondary)
+                Text(period.spanTitle).textRole(.note).foregroundStyle(.secondary)
             }
             ProbeReading(title: "KAIST DNS", route: "Through KVPN",
                          summary: ProbeSummary(snapshot.statistics.kaist, at: snapshot.capturedAt, period: period))
@@ -46,15 +46,15 @@ private struct RouteComparisonReading: View {
                 HStack(alignment: .top, spacing: 12) {
                     figure("Via KVPN", latest.viaVPN.map(ReadingFormat.delay) ?? "Failed")
                     figure("Direct", latest.direct.map(ReadingFormat.delay) ?? "Failed")
-                    if differences.count >= 3, let typical = Statistics.median(differences) {
-                        figure("Typical · \(period.rawValue)", difference(typical))
+                    if differences.count >= 3, let median = Statistics.median(differences) {
+                        figure("Median · \(period.span)", difference(median))
                     }
                 }
                 let time = ReadingFormat.time(latest.time, relativeTo: snapshot.capturedAt, seconds: true)
                 Text("\(differences.count)/\(samples.count) matched pairs · DNS \(latest.destination) · \(time)")
                     .textRole(.note).foregroundStyle(.secondary)
             } else {
-                Text("No comparisons in \(period.rawValue).").textRole(.sentence).foregroundStyle(.secondary)
+                Text("No comparisons in the \(period.span).").textRole(.sentence).foregroundStyle(.secondary)
             }
             if let message = snapshot.display.comparisonNote { Text(message).textRole(.sentence) }
             Text(snapshot.display.connection == .connected
@@ -113,7 +113,7 @@ private struct ProbeReading: View {
     private var history: String {
         var readings: [String] = []
         if summary.answered >= 3, let median = summary.median {
-            readings.append("Typical \(ReadingFormat.delay(median))")
+            readings.append("Median \(ReadingFormat.delay(median))")
         }
         readings.append(summary.samples.isEmpty ? "No checks in this period" : "\(summary.answered)/\(summary.samples.count) answered")
         if let latest = summary.latest {

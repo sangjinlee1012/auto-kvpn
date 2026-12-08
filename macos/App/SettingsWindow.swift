@@ -11,7 +11,7 @@ struct SettingsView: View {
         TabView(selection: $model.tab) {
             SettingsPage { GeneralView(preferences: preferences) }
                 .tabItem { Label("General", systemImage: "gearshape") }.tag("general")
-            SettingsPage { SetupView(model: model, preferences: preferences) }
+            SettingsPage { SetupView(model: model) }
                 .tabItem { Label("Setup", systemImage: "checklist") }.tag("setup")
             SettingsPage { AccountView(model: model) }
                 .tabItem { Label("Account", systemImage: "person.crop.circle") }.tag("account")
@@ -75,10 +75,9 @@ struct GeneralView: View {
     }
 }
 
-/// Show Auto KVPN in (STA-10), in General with its explanation and on the Setup page as one row. It applies at once.
+/// Show Auto KVPN in (STA-10), with its explanation. It applies at once.
 struct PresencePicker: View {
     @ObservedObject var preferences: DisplayPreferences
-    var explained = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -89,19 +88,16 @@ struct PresencePicker: View {
                     ForEach(AppPresence.allCases) { presence in Text(presence.title).tag(presence) }
                 }.labelsHidden().frame(width: 180)
             }
-            if explained {
-                Text("Menu Bar shows a shield that opens the status panel. Dock and Window shows a Dock icon and a status window instead. Both shows all of them.")
-                    .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
+            Text("Menu Bar shows a shield that opens the status panel. Dock and Window shows a Dock icon and a status window instead. Both shows all of them.")
+                .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
 
-/// The one readiness list (RDY-1): every item with its state and its fix, then where the app is shown and Connect.
-/// The list's rows, the picker and the footer share one trailing edge.
+/// The one readiness list (RDY-1): every item with its state and its fix, then Connect. The list's rows and the
+/// footer share one trailing edge.
 struct SetupView: View {
     @ObservedObject var model: SetupModel
-    @ObservedObject var preferences: DisplayPreferences
 
     var body: some View {
         let readiness = model.readiness
@@ -120,7 +116,6 @@ struct SetupView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             Divider()
-            PresencePicker(preferences: preferences, explained: false).textRole(.sentence)
             HStack {
                 Button("Check Again") {
                     model.controller.refresh()

@@ -29,7 +29,7 @@ The app keeps the KAIST password in memory while a connection is requested, incl
 
 ## Menu bar, Dock or both
 
-**Settings → General → Show Auto KVPN in**, also offered at the end of **Setup**, chooses where the app appears. The choice applies at once.
+**Settings → General → Show Auto KVPN in** chooses where the app appears. The choice applies at once.
 
 | Choice | Menu bar | Dock and window |
 | --- | --- | --- |
