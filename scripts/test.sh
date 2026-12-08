@@ -14,6 +14,6 @@ swift test --disable-xctest --scratch-path build/swift-tests -Xswiftc -F -Xswift
 # The package checks the core. Also type-check the app as the build compiles it, entry point included.
 source scripts/build.sh
 swift_sources Shared App
-xcrun swiftc -typecheck "${sources[@]}"
+parallel_swiftc -typecheck "${sources[@]}"
 for script in scripts/*.sh; do bash -n "$script"; done
 ./scripts/build-help.sh

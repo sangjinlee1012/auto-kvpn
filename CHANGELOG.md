@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `./scripts/build.sh`, and so the build stage of `./scripts/install.sh`, takes about 12 s instead of 40 s on a 14-core Mac. `swiftc` ran a binary's compile jobs, one per source file, one at a time. The build now runs one per active core. The same sources are compiled with the same options, and the progress lines are unchanged.
 - Every window fits its content. The Settings window takes the chosen tab's height, so General, Setup and Account show everything without scrolling and the tab bar is never cut off. Activity keeps a fixed height and only its list scrolls. The status panel takes its content's height within the screen instead of one of two fixed heights, and the status window opens tall enough for its content. Where something scrolls, such as Activity's list or the panel with **Performance** open on a small display, the scroll bar sits beside the content, also with **Show scroll bars: Always**, and no longer covers a control such as the **Automatic SMS** switch.
 - **Performance** names its period and its statistic: **Median · last 15 min** instead of **Typical · 15 min**, **Last 15 min** beside **Routine checks**, and **Median 22 ms** instead of **Typical 22 ms** under each check, with the chosen period.
 - **Show Auto KVPN in** is only in **Settings → General**. Setup no longer repeats it.
