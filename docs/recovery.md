@@ -41,7 +41,7 @@ The offline suite covers each category at its owning boundary: synthetic HTTPS p
 
 The packaged-runtime lane additionally exercises the copied OpenConnect binary under the actual sandbox and checks its fixed network-hook launch path. It does not establish successful privileged routing on a live VPN.
 
-A stable release needs the [live checks](live-checks.md): requested renewals and renewals at expiry, sleep and network moves, upgrades and removal on the installed app. A passing offline suite does not replace those observations.
+The [live checks](live-checks.md) cover what only the installed app on a real network can show: requested renewals and renewals at expiry, sleep and network moves, upgrades and removal. A passing offline suite does not replace those observations.
 
 ## Sources
 

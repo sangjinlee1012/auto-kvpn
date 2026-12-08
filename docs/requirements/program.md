@@ -21,7 +21,7 @@ These requirements hold for the whole program. Each system page states the requi
 
 These rules are judged in review. They carry no number.
 
-- **Versions.** The project follows semantic versioning with a [Keep a Changelog](https://keepachangelog.com) `CHANGELOG.md`. The git tag `vX.Y.Z` is the one source of the version, and a build between tags carries build metadata, such as `0.3.17+42.g56852a9`. 1.0.0 follows the live checks of the [development guide](../live-checks.md).
+- **Versions.** The project follows semantic versioning with a [Keep a Changelog](https://keepachangelog.com) `CHANGELOG.md`. The git tag `vX.Y.Z` is the one source of the version, and a build between tags carries build metadata, such as `1.0.0+42.g56852a9`. Each release's notes list the [live checks](../live-checks.md) as passed or still open.
 - **Plain user text.** Messages name the cause and the next step in words. Error numbers appear only in diagnostic details, such as Renewal Details. Labels use common status words ("Action required", not "Needs you").
 - **Readable values.** Units scale with the value (ms or s, KB to GB). A time shows its date when it falls on another day, and its year when it falls in another year. Durations of days are shown in days.
 - **Curated documentation.** The README is the entry point, and each page in `docs/` owns one subject for one reader, a user or a developer. Pages explain the system as it is, never its history or decisions, and do not restate code. They mark what is not yet observed live.
