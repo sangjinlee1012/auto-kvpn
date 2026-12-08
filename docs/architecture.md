@@ -139,6 +139,8 @@ Every button's size and style is a role in [`Controls.swift`](../macos/App/Contr
 
 Every text's font is a role of `TextRole` in [`Typography.swift`](../macos/App/Typography.swift), such as `sectionHeading`, `sentence` or `note`, each built on a system text style with its weight and digit style fixed, and views give it with `.textRole(_:)`, which `scripts/check-text.py` enforces.
 
+Every scrolling area is a `ScrollArea` in [`Scrolling.swift`](../macos/App/Scrolling.swift), whose content keeps a trailing inset at least a legacy scroller wide, and `scripts/check-scrolling.py` fails on a scroll view anywhere else.
+
 A copy opened from Finder or Spotlight hands over to the login item, so the started app cannot tell that launch from a login by itself. The copy leaves an empty directory, `open-requested`, in the app's support folder, and the started app removes it as it reads it (`OpenRequest`). After the first check round, the window opens for that launch, and for any other launch only when the display shows Action required or `Readiness` has a problem.
 
 ## Sign-in

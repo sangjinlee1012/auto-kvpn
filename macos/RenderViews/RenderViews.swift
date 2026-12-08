@@ -4,7 +4,8 @@
 //
 // The views are hosted in an offscreen NSHostingView and drawn with cacheDisplay, not SwiftUI's ImageRenderer,
 // because ImageRenderer draws no AppKit-backed controls on macOS (buttons, menus, segmented pickers, switches and
-// tab views), which are most of what a review must see.
+// tab views), which are most of what a review must see. Scroll bars are drawn as with "Show scroll bars: Always",
+// because an overlay scroller is not drawn offscreen, so a picture shows where a scroller sits beside the content.
 import AppKit
 @testable import KVPNCore
 import SwiftUI
@@ -86,6 +87,11 @@ func history() -> Statistics {
     ], at: now)
     for minute in stride(from: -50.0, through: 0, by: 1) {
         statistics.recordKAIST(12 + minute.truncatingRemainder(dividingBy: 5), at: at(minute))
+        statistics.recordInternet(18 + minute.truncatingRemainder(dividingBy: 7), at: at(minute))
+    }
+    // Four route comparisons, so Performance shows the latest and the median over the period.
+    for (minute, viaVPN, direct) in [(-40.0, 31.0, 12.0), (-25.0, 28.0, 11.0), (-9.0, 35.0, 13.0), (-2.0, 30.0, 12.0)] {
+        statistics.recordComparison(RouteComparison(time: at(minute), destination: "143.248.1.177", viaVPN: viaVPN, direct: direct))
     }
     return statistics
 }
@@ -126,6 +132,9 @@ private func render<Content: View>(_ view: Content, size: NSSize, appearance: NS
     window.contentView = host
     host.frame = NSRect(origin: .zero, size: size)
     host.layoutSubtreeIfNeeded()
+    // A view that reads its content when it appears, such as Activity's list, gets a moment to show it.
+    RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+    host.layoutSubtreeIfNeeded()
     host.displayIfNeeded()
     guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw RenderFailure(url: url) }
     host.cacheDisplay(in: host.bounds, to: bitmap)
@@ -139,11 +148,29 @@ struct RenderFailure: Error, CustomStringConvertible {
     var description: String { "Could not draw \(url.lastPathComponent)." }
 }
 
-/// The status view of `snapshot` as `layout` frames it.
-func statusView(_ snapshot: StatusSnapshot, layout: StatusLayout, preferences: DisplayPreferences) -> StatusView {
+/// The status view of `snapshot` as `layout` frames it, with `openSections` open.
+func statusView(_ snapshot: StatusSnapshot, layout: StatusLayout, preferences: DisplayPreferences,
+                openSections: Set<StatusSection> = []) -> StatusView {
     let model = StatusModel(snapshot)
     model.height = StatusPresenter.panelHeight(for: snapshot)
-    return StatusView(model: model, preferences: preferences, layout: layout) { _, _ in }
+    return StatusView(model: model, preferences: preferences, layout: layout, openSections: openSections) { _, _ in }
+}
+/// A saved Activity record of twenty entries over the last week, in a database at `path`, so the Activity tab
+/// shows a list longer than its height.
+func activityRecord(at path: String) throws -> ActivityStore {
+    try? FileManager.default.removeItem(atPath: path)
+    try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+    let database = try ActivityDatabase(path: path, now: now)
+    let causes: [ActivityCause?] = [.internet, nil, .kaist, .server, nil]
+    for index in 0..<20 {
+        let started = now.addingTimeInterval(-Double(index) * 7 * 3600 - 600)
+        let cause = causes[index % causes.count]
+        let entry = ActivityEntry(id: UUID(), startedAt: started, cause: cause,
+                                  outcome: cause == nil ? .renewed : .automaticRecovery, recoverySeconds: 40 + Double(index))
+        try database.record(.add(entry), at: now)
+        try database.record(.finish(entry.id, entry.outcome, entry.recoverySeconds, completedAt: started.addingTimeInterval(60)), at: now)
+    }
+    return ActivityStore(path: path)
 }
 
 @main
@@ -153,6 +180,8 @@ struct RenderViews {
             FileHandle.standardError.write(Data("Usage: RenderViews <output folder>\n".utf8))
             exit(64)
         }
+        // Scroll bars as with "Show scroll bars: Always", for this process only: the owner's settings are not changed.
+        UserDefaults.standard.setVolatileDomain(["AppleShowScrollBars": "Always"], forName: UserDefaults.argumentDomain)
         _ = NSApplication.shared
         let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -191,6 +220,12 @@ struct RenderViews {
             let view = statusView(shown, layout: .panel, preferences: preferences)
             try render(view, size: NSSize(width: StatusLayout.width, height: view.model.height), named: name, in: folder)
         }
+        // Performance open is taller than the panel, so the panel scrolls, with the scroller in the panel's margin
+        // beside the readings.
+        let performance = statusView(snapshot(machine(connected), statistics: history()), layout: .panel, preferences: preferences,
+                                     openSections: [.performance])
+        try render(performance, size: NSSize(width: StatusLayout.width, height: performance.model.height),
+                   named: "status-performance-scrolling", in: folder)
         try render(statusView(snapshot(machine(connected), statistics: history()), layout: .window, preferences: preferences),
                    size: NSSize(width: 720, height: 640), named: "window-connected-history-720", in: folder)
 
@@ -218,12 +253,14 @@ struct RenderViews {
                                  notifications: { $0(.enabled) })
         let setup = SetupModel(controller: controller, checks: checks, appVersion: applicationVersion)
         setup.refresh()
-        let store = ActivityStore(path: folder.appendingPathComponent("no-activity/activity.sqlite3").path)
+        // Activity with twenty saved entries, whose list scrolls.
+        let store = try activityRecord(at: folder.appendingPathComponent("example-activity/activity.sqlite3").path)
         for tab in ["setup", "general", "account", "activity"] {
             setup.tab = tab
             try render(SettingsView(model: setup, preferences: preferences, activityStore: store),
                        size: NSSize(width: 520, height: 460), named: "settings-\(tab)", in: folder)
         }
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("example-activity"))
 
         // The menu bar shield of every state, in color and monochrome, as the menu bar draws it in each appearance.
         let states: [Connection] = [.off, .connecting, .renewing, .waiting, .actionRequired, .connected]

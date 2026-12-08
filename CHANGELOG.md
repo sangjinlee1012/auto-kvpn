@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Where something scrolls, such as Activity's list or the status panel with **Performance** open, the scroll bar sits beside the content, also with **Show scroll bars: Always**, and no longer covers a control such as the **Automatic SMS** switch.
 - **Performance** names its period and its statistic: **Median · last 15 min** instead of **Typical · 15 min**, **Last 15 min** beside **Routine checks**, and **Median 22 ms** instead of **Typical 22 ms** under each check, with the chosen period.
 - **Show Auto KVPN in** is only in **Settings → General**. Setup no longer repeats it.
 - The repository root holds no source or script. The sign-in worker's Python files are in `signin/`, and the root `auto-kvpn` launcher is gone: the installer links the `auto-kvpn` command into `~/.local/bin`.

@@ -142,10 +142,19 @@ extension Connection {
     }
 }
 
+/// A disclosure section of the status view, closed until the person opens it.
+enum StatusSection {
+    case performance
+    case connectionDetails
+}
+
+/// The status card. Its host gives it the margin at the leading and trailing sides, inside its scroll area.
 struct StatusCard: View {
     let snapshot: StatusSnapshot
     @Binding var period: HistoryPeriod
     @Binding var showsRecentProblems: Bool
+    /// The sections open when the card first appears.
+    var openSections: Set<StatusSection> = []
     let perform: (StatusCommand) -> Void
 
     var body: some View {
@@ -154,17 +163,15 @@ struct StatusCard: View {
             Divider()
             historySection.padding(.vertical, 16)
             Divider()
-            StatusDisclosure(title: "Performance") {
+            StatusDisclosure(title: "Performance", open: openSections.contains(.performance)) {
                 PerformanceDetails(snapshot: snapshot, period: period) { perform(.act(.compareRoutes)) }
             }
             Divider()
-            StatusDisclosure(title: "Connection Details") {
+            StatusDisclosure(title: "Connection Details", open: openSections.contains(.connectionDetails)) {
                 ConnectionDetails(snapshot: snapshot)
             }
         }
-        .padding(.horizontal, 20)
         .padding(.vertical, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var connectionSection: some View {
@@ -441,7 +448,13 @@ struct ActionRowLayout: Layout {
 private struct StatusDisclosure<Content: View>: View {
     let title: String
     @ViewBuilder let content: () -> Content
-    @State private var expanded = false
+    @State private var expanded: Bool
+
+    init(title: String, open: Bool, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.content = content
+        _expanded = State(initialValue: open)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {

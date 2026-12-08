@@ -23,13 +23,13 @@ struct SettingsView: View {
     }
 }
 
-/// One owner for the inset between the native tab border and every page's content.
+/// One owner for the inset between the native tab border and every page's content. A page that does not fit
+/// scrolls, with its scroller in the page's margin (STA-17).
 private struct SettingsPage<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        content().padding(.horizontal, 20).padding(.vertical, 12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        ScrollArea(margin: 20) { content().padding(.vertical, 12) }
     }
 }
 
@@ -102,18 +102,15 @@ struct SetupView: View {
     var body: some View {
         let readiness = model.readiness
         VStack(alignment: .leading, spacing: 10) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if model.installationComplete {
-                        Label("Installation complete", systemImage: "checkmark.circle")
-                            .textRole(.note).foregroundStyle(.secondary)
-                    }
-                    Text(readiness.summary).textRole(.sectionHeading).accessibilityAddTraits(.isHeader)
-                    ForEach(Readiness.Item.allCases, id: \.self) { item in
-                        row(item, readiness)
-                    }
+            VStack(alignment: .leading, spacing: 12) {
+                if model.installationComplete {
+                    Label("Installation complete", systemImage: "checkmark.circle")
+                        .textRole(.note).foregroundStyle(.secondary)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(readiness.summary).textRole(.sectionHeading).accessibilityAddTraits(.isHeader)
+                ForEach(Readiness.Item.allCases, id: \.self) { item in
+                    row(item, readiness)
+                }
             }
             Divider()
             HStack {

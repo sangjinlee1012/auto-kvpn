@@ -124,7 +124,8 @@ struct ActivityView: View {
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
             } else {
-                ScrollView {
+                // The record's one scrolling list (STA-17). A new page starts at its top.
+                ScrollArea {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(page.entries) { row($0) }
                     }
@@ -226,12 +227,11 @@ struct ActivityView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Newest messages from this run · up to 200 entries or 16 KiB. Long messages are shortened. Review before sharing.")
                 .textRole(.note).foregroundStyle(.secondary)
-            ScrollView {
+            ScrollArea(margin: 10) {
                 Text(model.activity.isEmpty ? "Nothing yet." : model.activity.joined(separator: "\n"))
                     .textRole(.code)
                     .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
+                    .padding(.vertical, 10)
             }
             .background(Palette.textBackground)
         }

@@ -30,6 +30,9 @@ enum StatusLayout: Equatable {
 
     /// The panel's width, and the window's narrowest, in points.
     static let width: CGFloat = 420
+    /// The margin between the panel's or the window's edge and the status, in points, on the leading and trailing
+    /// sides. A scroller sits inside it.
+    static let margin: CGFloat = 20
 }
 
 /// What the status view shows, shared by the panel and the window.
@@ -52,17 +55,18 @@ struct StatusView: View {
     @ObservedObject var model: StatusModel
     @ObservedObject var preferences: DisplayPreferences
     let layout: StatusLayout
+    /// The disclosure sections open when the view first appears. The app opens none, and the view pictures open
+    /// one to show its content.
+    var openSections: Set<StatusSection> = []
     let perform: (StatusCommand, StatusSnapshot) -> Void
 
     var body: some View {
         let shown = model.snapshot
         let content = VStack(spacing: 0) {
-            ScrollViewReader { scroll in
-                ScrollView {
-                    StatusCard(snapshot: shown, period: $model.period, showsRecentProblems: $model.showsRecentProblems,
-                               perform: { perform($0, shown) }).id("status-top")
-                }
-                .onReceive(model.$opening.dropFirst()) { _ in scroll.scrollTo("status-top", anchor: .top) }
+            // Each opening of the panel starts at the top.
+            ScrollArea(margin: StatusLayout.margin, topRequest: model.opening) {
+                StatusCard(snapshot: shown, period: $model.period, showsRecentProblems: $model.showsRecentProblems,
+                           openSections: openSections, perform: { perform($0, shown) })
             }
             Divider()
             VStack(alignment: .leading, spacing: 12) {
