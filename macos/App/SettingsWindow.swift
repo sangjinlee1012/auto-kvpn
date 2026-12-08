@@ -98,6 +98,7 @@ struct PresencePicker: View {
 }
 
 /// The one readiness list (RDY-1): every item with its state and its fix, then where the app is shown and Connect.
+/// The list's rows, the picker and the footer share one trailing edge.
 struct SetupView: View {
     @ObservedObject var model: SetupModel
     @ObservedObject var preferences: DisplayPreferences
@@ -117,7 +118,6 @@ struct SetupView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, 8)
             }
             Divider()
             PresencePicker(preferences: preferences, explained: false).font(.callout)
@@ -147,12 +147,14 @@ struct SetupView: View {
             Image(systemName: state.symbol).foregroundStyle(state.tint)
                 .accessibilityLabel(state.title)
             VStack(alignment: .leading, spacing: 4) {
+                // An item's fix and its own control are in-line actions of the row: small, as in the status
+                // view's readiness line (STA-15), and at the row's trailing edge.
                 HStack(alignment: .firstTextBaseline) {
                     Text(item.title).fontWeight(.medium)
                     Spacer(minLength: 8)
                     if let fix = readiness.fix(item) { Button(fix.title) { model.perform(fix) } }
                     actions(item)
-                }
+                }.controlSize(.small)
                 Text(readiness.detail(item))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if item == .notifications, let feedback = model.testNotification?.message {
@@ -167,7 +169,7 @@ struct SetupView: View {
         case .automaticSMS:
             Toggle("Automatic SMS", isOn: Binding(get: { model.controller.settings.automaticSMS },
                                                   set: { try? model.setAutomaticSMS($0) }))
-                .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                .labelsHidden().toggleStyle(.switch)
         case .notifications where model.alertAvailability.canDeliver:
             Button("Send Test Notification", action: model.sendTestNotification)
                 .disabled(model.testNotification == .sending)
