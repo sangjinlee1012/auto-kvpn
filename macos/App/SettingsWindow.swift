@@ -196,12 +196,11 @@ struct SetupView: View {
                     if let fix = readiness.fix(item) { Button(fix.title) { model.perform(fix) }.inlineAction() }
                     actions(item)
                 }.reservesInlineActionHeight()
-                Text(readiness.detail(item))
-                    .textRole(.note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                // The test's feedback has its room while the test can be sent, so it does not move the rows below.
-                if item == .notifications && model.alertAvailability.canDeliver {
-                    FeedbackSentence(feedback: model.feedback[.testNotification], capacity: 1, role: .note)
-                }
+                // The test's feedback stands in the item's own sentence for its lifetime, so no row moves and no room
+                // waits empty under Notifications (STA-18).
+                FeedbackSentence(feedback: item == .notifications ? model.feedback[.testNotification] : nil,
+                                 resting: readiness.detail(item), role: .note)
+                    .foregroundStyle(.secondary)
             }
         }.textRole(.sentence)
     }
@@ -318,8 +317,8 @@ struct AccountView: View {
                     .disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty
                               || changesAccountDuringSMS)
             }
-            // The result of Save or Allow Keychain Access has its room before it appears (STA-18).
-            FeedbackSentence(feedback: model.feedback[.account], capacity: AccountView.resultLines, role: .note)
+            // The result of Save or Allow Keychain Access has its room at the page's end before it appears (STA-18).
+            PageEndFeedback(feedback: model.feedback[.account], capacity: AccountView.resultLines, role: .note)
                 .foregroundStyle(.secondary)
         }
         .onAppear {

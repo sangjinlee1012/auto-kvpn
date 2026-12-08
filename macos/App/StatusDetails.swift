@@ -58,10 +58,10 @@ private struct RouteComparisonReading: View {
             }
             // A request that could not compare says why in place of the explanation, for its lifetime (`Feedback`).
             FeedbackSentence(feedback: snapshot.display.comparisonNote,
-                             otherwise: snapshot.display.connection == .connected
+                             resting: snapshot.display.connection == .connected
                                  ? "Compares DNS response delay to the same server on both routes."
                                  : "Connect to compare the routes.",
-                             capacity: 1, role: .note)
+                             role: .note)
                 .foregroundStyle(.secondary)
         }
     }

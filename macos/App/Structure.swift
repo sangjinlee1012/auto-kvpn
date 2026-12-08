@@ -4,7 +4,7 @@
 // history period, what changes on its own or under the pointer never moves another view or resizes a window or
 // the panel: a hovered or selected history tick, a readiness check that answers, a fix button that appears, a
 // result or feedback sentence, a recovery that is recorded. So each such place is a slot that keeps the room of
-// the most it shows: `ReservedLines` for lines of text, `keepsPlace(shown:)` for a control that comes and goes,
+// the most it shows: `ReservedLines` for lines of text, `FeedbackSentence` for feedback in the place of a resting line, `keepsPlace(shown:)` for a control that comes and goes,
 // and `reservesInlineActionHeight()` for a row of text that may gain an inline action. Only a structural change,
 // such as a new connection state or opening a section, changes a size.
 //
@@ -82,19 +82,47 @@ struct Feedback: Equatable {
     var ends: Date { since.addingTimeInterval(Self.lifetime) }
 }
 
-/// A feedback sentence in a slot of `capacity` wrapped lines (`ReservedSentence`), drawn while it is current and
-/// gone when its time ends, without waiting for another redraw. `otherwise` shows when there is no current
-/// feedback, such as the line the feedback stands in for.
+/// A feedback sentence drawn in the place of `resting`, a line that is there anyway, while the feedback is current,
+/// and gone when its time ends, without waiting for another redraw. The place keeps the resting line's own size,
+/// so feedback never moves a view (STA-18) and no room waits empty for it: a slot that rests empty between rows
+/// reads as a hole in the page. Feedback longer than the resting line's room shrinks a little, then is shortened
+/// at its end, so only short sentences go here.
 struct FeedbackSentence: View {
     let feedback: Feedback?
-    var otherwise = ""
+    let resting: String
+    let role: TextRole
+    /// The feedback's color when it differs from the resting line's, such as a failure's.
+    var tint: Color?
+
+    var body: some View {
+        TimelineView(.explicit(feedback.map { [$0.ends] } ?? [])) { context in
+            let current = feedback.flatMap { $0.isCurrent(at: context.date) ? $0.text : nil }
+            Text(resting).textRole(role).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .keepsPlace(shown: current == nil)
+                .overlay(alignment: .topLeading) {
+                    if let current, let tint {
+                        Text(current).textRole(role).minimumScaleFactor(0.85).foregroundStyle(tint)
+                    } else if let current {
+                        Text(current).textRole(role).minimumScaleFactor(0.85)
+                    }
+                }
+        }
+    }
+}
+
+/// A feedback sentence at the end of its page, where no line rests that it could stand in for and its sentences
+/// may be long, such as Account's result with a Keychain error. It keeps the room of `capacity` wrapped lines
+/// below the page's last control, where empty room reads as the page's margin.
+struct PageEndFeedback: View {
+    let feedback: Feedback?
     let capacity: Int
     let role: TextRole
 
     var body: some View {
         TimelineView(.explicit(feedback.map { [$0.ends] } ?? [])) { context in
             let current = feedback.flatMap { $0.isCurrent(at: context.date) ? $0.text : nil }
-            ReservedSentence(text: current ?? otherwise, capacity: capacity, role: role)
+            ReservedSentence(text: current ?? "", capacity: capacity, role: role)
         }
     }
 }

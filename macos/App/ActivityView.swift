@@ -74,11 +74,6 @@ struct ActivityView: View {
     private var activity: some View {
         VStack(alignment: .leading, spacing: 10) {
             filters
-            // Clear Activity's failure is feedback with its lifetime, and the line keeps its room (STA-18).
-            FeedbackSentence(feedback: model.feedback[.activity],
-                             otherwise: store.writeFailed ? "Some activity could not be saved during this app run." : "",
-                             capacity: 1, role: .note)
-                .foregroundStyle(Palette.attention)
             if let result, result.scope == scope {
                 if let page = result.page {
                     history(page)
@@ -92,9 +87,13 @@ struct ActivityView: View {
                 ProgressView("Reading activity…").inlineControl()
                 Spacer(minLength: 0)
             }
-            Text("On this Mac · Up to \(ActivityDatabase.retentionDays) days or \(ActivityDatabase.limit.formatted()) entries")
-                .textRole(.note)
-                .foregroundStyle(.secondary)
+            // Clear Activity's failure is feedback with its lifetime. It stands in the closing line, which also says so
+            // when this run could not save some activity, so no room waits empty above the list (STA-18).
+            FeedbackSentence(feedback: model.feedback[.activity],
+                             resting: store.writeFailed ? "Some activity could not be saved during this app run."
+                                 : "On this Mac · Up to \(ActivityDatabase.retentionDays) days or \(ActivityDatabase.limit.formatted()) entries",
+                             role: .note, tint: Palette.attention)
+                .foregroundStyle(store.writeFailed ? AnyShapeStyle(Palette.attention) : AnyShapeStyle(.secondary))
         }
     }
 
