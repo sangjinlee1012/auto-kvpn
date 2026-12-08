@@ -174,6 +174,60 @@ struct SetupTests {
         #expect(fixture.authentication.starts == 1)
     }
 
+    /// Every place that reports what an action did ends its feedback by one rule (`Feedback`): the next action in
+    /// the place replaces it, leaving the tab, closing Settings or opening the panel again ends it, and it ends
+    /// `Feedback.lifetime` seconds after it appeared. The places: Setup's test notification, Account's Save and
+    /// Allow Keychain Access, Activity's Clear Activity and the panel's comparison note.
+    /// Checks STA-18.
+    @Test func everyFeedbackEndsByOneRule() throws {
+        let fixture = ControllerFixture()
+        var refuse = false
+        let checks = SetupChecks(password: { _ in true }, messages: { $0(.read(lastText: nil)) }, notifications: { $0(.enabled) })
+        let model = Self.model(fixture, checks: checks, authorizePassword: { _ in
+            if refuse { throw KVPNError.message("Keychain access was denied.") }
+            return "synthetic"
+        }, sendTestAlert: { _, done in done(true) })
+        model.refresh()
+        model.sendTestNotification()
+        try model.allowKeychainAccess()
+        // Clear Activity reports its failure through the same call from its view.
+        model.report("Saved activity could not be cleared.", in: .activity)
+        #expect(Set(model.feedback.keys) == Set(FeedbackPlace.allCases))
+        #expect(model.feedback[.testNotification]?.text == "macOS accepted the test. Look for a banner.")
+        #expect(model.feedback[.account]?.text == "Keychain access is ready.")
+        let since = fixture.now
+        for feedback in model.feedback.values {
+            #expect(feedback.since == since)
+            #expect(feedback.isCurrent(at: since.addingTimeInterval(Feedback.lifetime - 1)))
+            #expect(!feedback.isCurrent(at: since.addingTimeInterval(Feedback.lifetime)))
+        }
+
+        // The next action in the same place replaces its feedback, and its time starts again.
+        fixture.now.addTimeInterval(30)
+        refuse = true
+        #expect(throws: KVPNError.self) { try model.allowKeychainAccess() }
+        #expect(model.feedback[.account] == Feedback(text: "Keychain access was denied.", since: fixture.now))
+
+        // Leaving the tab ends every place's feedback, and so does closing Settings.
+        model.tab = "account"
+        #expect(model.feedback.isEmpty)
+        #expect(model.testNotification == nil)
+        model.sendTestNotification()
+        #expect(model.feedback[.testNotification] != nil)
+        model.endFeedback()
+        #expect(model.feedback.isEmpty)
+
+        // The panel's comparison note ends after its lifetime, and when the panel opens again.
+        fixture.controller.compareRoutes {}
+        #expect(fixture.controller.display.comparisonNote?.text == "Connect before comparing the two routes.")
+        fixture.now.addTimeInterval(Feedback.lifetime)
+        #expect(fixture.controller.display.comparisonNote == nil)
+        fixture.controller.compareRoutes {}
+        #expect(fixture.controller.display.comparisonNote != nil)
+        fixture.controller.refresh()
+        #expect(fixture.controller.display.comparisonNote == nil)
+    }
+
     @Test func notificationTestChecksPermissionAgainAndUpdatesSetup() throws {
         var readings: [(AlertAvailability) -> Void] = []
         var sent = false

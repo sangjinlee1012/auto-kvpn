@@ -44,7 +44,10 @@ extension Machine {
             environment.awake = true
             helper.nextPollAt = now
         case .compareRoutes:
-            return startComparison()
+            return startComparison(at: now)
+        case .refresh:
+            // The panel opens, so the feedback of a comparison asked for in an earlier look ends (`Feedback`).
+            comparisonNotice = nil
         case .routesCompared(let id, let viaVPN, let direct):
             return finishComparison(id, viaVPN: viaVPN, direct: direct, at: now)
         default:
@@ -59,13 +62,13 @@ extension Machine {
         return [.sendHelper(id, .status)]
     }
 
-    private mutating func startComparison() -> [Effect] {
+    private mutating func startComparison(at now: Date) -> [Effect] {
         guard comparison == nil else { return [] }
         // The tunnel side asks what the routine check asks first: the server that last answered, for the same time.
         guard case .requested(let request) = connection, case .connected(let up) = request.phase,
               let first = KAISTQuestion(network: up.network, answeredBy: up.probe.answeredBy).first,
               let physical = environment.lastPath?.network?.interface else {
-            comparisonNotice = .notConnected
+            comparisonNotice = ComparisonNotice(kind: .notConnected, since: now)
             return []
         }
         let id: WorkID<ComparisonWork> = ids.next()
@@ -82,7 +85,7 @@ extension Machine {
         comparison = nil
         guard case .requested(let request) = connection, case .connected(let up) = request.phase,
               up.tunnel == current.tunnel, up.since == current.connectedSince else {
-            comparisonNotice = .connectionChanged
+            comparisonNotice = ComparisonNotice(kind: .connectionChanged, since: now)
             return []
         }
         let result = RouteComparison(time: now, destination: current.destination, viaVPN: viaVPN, direct: direct)

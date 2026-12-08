@@ -97,9 +97,9 @@ struct Display: Equatable {
     let retryAt: Date?
     /// The state of each path link: true works, false broken, missing when not known.
     let links: [PathLink: Bool]
-    /// Whether a route comparison runs, and the note on the last request for one.
+    /// Whether a route comparison runs, and the feedback of the last request for one while it is current.
     let comparing: Bool
-    let comparisonNote: String?
+    let comparisonNote: Feedback?
 
     /// Why Save of another account is disabled while a sign-in waits for its SMS code (SGN-4, D4).
     static let accountChangeRefused =
@@ -117,10 +117,14 @@ struct Display: Equatable {
         retryAt = shown.connection == .waiting ? Self.nextAttempt(machine) : nil
         links = Self.links(machine, problem: shown.problem)
         comparing = machine.comparison != nil
-        switch machine.comparisonNotice {
-        case .notConnected?: comparisonNote = "Connect before comparing the two routes."
-        case .connectionChanged?: comparisonNote = "The connection changed. Compare again after it reconnects."
-        case nil: comparisonNote = nil
+        comparisonNote = machine.comparisonNotice.flatMap { notice in
+            let text: String
+            switch notice.kind {
+            case .notConnected: text = "Connect before comparing the two routes."
+            case .connectionChanged: text = "The connection changed. Compare again after it reconnects."
+            }
+            let feedback = Feedback(text: text, since: notice.since)
+            return feedback.isCurrent(at: now) ? feedback : nil
         }
         // A fix that is a control of the machine is offered only while that control can act.
         fix = shown.problem?.fix.flatMap { fix in Self.isControl(fix) && Self.action(for: fix, in: actions) == nil ? nil : fix }

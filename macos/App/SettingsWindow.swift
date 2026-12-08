@@ -200,7 +200,7 @@ struct SetupView: View {
                     .textRole(.note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 // The test's feedback has its room while the test can be sent, so it does not move the rows below.
                 if item == .notifications && model.alertAvailability.canDeliver {
-                    ReservedSentence(text: model.testNotification?.message ?? "", capacity: 1, role: .note)
+                    FeedbackSentence(feedback: model.feedback[.testNotification], capacity: 1, role: .note)
                 }
             }
         }.textRole(.sentence)
@@ -257,15 +257,7 @@ struct AccountView: View {
     @State private var username = ""
     @State private var password = ""
     @State private var realm = "KAIST Members"
-    @State private var result: String
     @State private var loaded = false
-
-    /// `result` starts the page with a result sentence shown, as after Save. The app starts with none, and the
-    /// layout tests use it.
-    init(model: SetupModel, result: String = "") {
-        self.model = model
-        _result = State(initialValue: result)
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -274,13 +266,8 @@ struct AccountView: View {
                     Text("Use the saved password").textRole(.sectionHeading)
                     Text("If macOS asks, choose Always Allow. Your Mac password stays with macOS.")
                         .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Button("Allow Keychain Access…") {
-                        do {
-                            try model.allowKeychainAccess()
-                            result = model.readiness.isReady(.password) ? "Keychain access is ready."
-                                : "Available for this run. Choose Always Allow to keep access after reopening the app."
-                        } catch { result = error.localizedDescription }
-                    }.action()
+                    // Its result shows as Account's feedback.
+                    Button("Allow Keychain Access…") { try? model.allowKeychainAccess() }.action()
                 }
                 Divider()
             } else {
@@ -320,7 +307,8 @@ struct AccountView: View {
                               || changesAccountDuringSMS)
             }
             // The result of Save or Allow Keychain Access has its room before it appears (STA-18).
-            ReservedSentence(text: result, capacity: AccountView.resultLines, role: .note).foregroundStyle(.secondary)
+            FeedbackSentence(feedback: model.feedback[.account], capacity: AccountView.resultLines, role: .note)
+                .foregroundStyle(.secondary)
         }
         .onAppear {
             guard !loaded else { return }
@@ -341,10 +329,8 @@ struct AccountView: View {
     }
 
     private func saveAccount() {
-        do {
-            try model.saveAccount(username: username, password: password, realm: realm)
-            password = ""
-            result = "Saved."
-        } catch { result = error.localizedDescription }
+        // The result shows as Account's feedback.
+        guard (try? model.saveAccount(username: username, password: password, realm: realm)) != nil else { return }
+        password = ""
     }
 }

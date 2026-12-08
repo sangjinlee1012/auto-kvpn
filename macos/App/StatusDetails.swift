@@ -56,11 +56,13 @@ private struct RouteComparisonReading: View {
             } else {
                 Text("No comparisons in the \(period.span).").textRole(.sentence).foregroundStyle(.secondary)
             }
-            if let message = snapshot.display.comparisonNote { Text(message).textRole(.sentence) }
-            Text(snapshot.display.connection == .connected
-                 ? "Compares DNS response delay to the same server on both routes."
-                 : "Connect to compare the routes.")
-                .textRole(.note).foregroundStyle(.secondary)
+            // A request that could not compare says why in place of the explanation, for its lifetime (`Feedback`).
+            FeedbackSentence(feedback: snapshot.display.comparisonNote,
+                             otherwise: snapshot.display.connection == .connected
+                                 ? "Compares DNS response delay to the same server on both routes."
+                                 : "Connect to compare the routes.",
+                             capacity: 1, role: .note)
+                .foregroundStyle(.secondary)
         }
     }
 

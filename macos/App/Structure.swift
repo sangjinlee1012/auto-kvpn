@@ -8,6 +8,9 @@
 // and `reservesInlineActionHeight()` for a row of text that may gain an inline action. Only a structural change,
 // such as a new connection state or opening a section, changes a size.
 //
+// Feedback. A sentence that reports what a person's action did, such as "Saved." or a test notification's result,
+// has one lifetime, `Feedback.lifetime`, and sits in a slot, so it never moves a view when it appears or ends.
+//
 // Framed lists. A list of unbounded length inside other content, such as Activity's entries or the diagnostic
 // messages, sits in a frame as macOS draws a bordered list: the control background, a 1-point separator-colored
 // border with rounded corners, and rows inset inside it with a separator between them. So a row cut by scrolling
@@ -54,6 +57,45 @@ struct ReservedSentence: View {
             if !text.isEmpty { Text(text).textRole(role).lineLimit(capacity) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A sentence that reports what a person's last action in one place did, such as "Saved." in Account, the result
+/// of Setup's test notification, a comparison that could not run, or Activity that could not be cleared. The one
+/// owner of when such a sentence ends, so that a report of a past action is never read later as the present:
+/// - the next action in the same place replaces it, and its time starts again;
+/// - leaving its place ends it: another Settings tab, the Settings window closing, or the status panel opening again;
+/// - it ends `lifetime` seconds after it appeared.
+struct Feedback: Equatable {
+    /// Seconds a feedback sentence stays: long enough to read it after looking back from a macOS dialog or a
+    /// banner, short enough that it is gone before the place is looked at again for another reason.
+    static let lifetime: TimeInterval = 60
+
+    let text: String
+    /// When the action reported it.
+    let since: Date
+
+    /// Whether the sentence still shows at `now`.
+    func isCurrent(at now: Date) -> Bool { now >= since && now.timeIntervalSince(since) < Self.lifetime }
+
+    /// When the sentence ends by itself.
+    var ends: Date { since.addingTimeInterval(Self.lifetime) }
+}
+
+/// A feedback sentence in a slot of `capacity` wrapped lines (`ReservedSentence`), drawn while it is current and
+/// gone when its time ends, without waiting for another redraw. `otherwise` shows when there is no current
+/// feedback, such as the line the feedback stands in for.
+struct FeedbackSentence: View {
+    let feedback: Feedback?
+    var otherwise = ""
+    let capacity: Int
+    let role: TextRole
+
+    var body: some View {
+        TimelineView(.explicit(feedback.map { [$0.ends] } ?? [])) { context in
+            let current = feedback.flatMap { $0.isCurrent(at: context.date) ? $0.text : nil }
+            ReservedSentence(text: current ?? otherwise, capacity: capacity, role: role)
+        }
     }
 }
 

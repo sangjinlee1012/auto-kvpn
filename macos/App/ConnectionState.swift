@@ -491,7 +491,14 @@ enum RequestedText: Equatable {
     case missing(since: Date)
 }
 
-enum ComparisonNotice: Equatable {
-    case notConnected
-    case connectionChanged
+/// What a comparison request led to, when no comparison was recorded, and when. The panel shows it as feedback
+/// (`Feedback`).
+struct ComparisonNotice: Equatable {
+    enum Kind: Equatable {
+        case notConnected
+        case connectionChanged
+    }
+
+    let kind: Kind
+    let since: Date
 }

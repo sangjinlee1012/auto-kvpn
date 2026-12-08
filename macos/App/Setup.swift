@@ -32,13 +32,29 @@ enum TestNotificationState: Equatable {
     }
 }
 
+/// The places in Settings that show feedback of an action (`Feedback`).
+enum FeedbackPlace: CaseIterable {
+    /// Setup's Send Test Notification.
+    case testNotification
+    /// Account's Save and Allow Keychain Access.
+    case account
+    /// Activity's Clear Activity.
+    case activity
+}
+
 /// The readiness list's check round and the Setup and Account tabs' actions, shared by Settings and the menu.
 /// The list itself is `readiness`, which Setup and the status panel both read (RDY-1, RDY-4).
 final class SetupModel: ObservableObject {
     @Published private(set) var checks = ReadinessChecks()
-    @Published private(set) var testNotification: TestNotificationState?
+    @Published private(set) var testNotification: TestNotificationState? {
+        didSet { report(testNotification?.message, in: .testNotification) }
+    }
+    /// The feedback each place of Settings shows now. Leaving the tab ends it (`Feedback`).
+    @Published private(set) var feedback: [FeedbackPlace: Feedback] = [:]
     @Published var activity: [String] = []
-    @Published var tab = "setup"
+    @Published var tab = "setup" {
+        didSet { if tab != oldValue { endFeedback() } }
+    }
     @Published var installationComplete = false
     let controller: Controller
     var perform: (Fix) -> Void = { _ in }
@@ -110,22 +126,49 @@ final class SetupModel: ObservableObject {
         }
     }
 
-    /// Saving a missing account returns to Setup so the person can choose to connect.
-    func saveAccount(username: String, password: String, realm: String) throws {
-        if let failure = controller.settings.loadFailure { throw KVPNError.message(failure.sentence) }
-        let returnToSetup = !readiness.isReady(.password) && !controller.settings.desired
-        let name = username.trimmingCharacters(in: .whitespacesAndNewlines)
-        try handOff.returning { try storePassword(password, name) }
-        try controller.updateAccount(username: name, realm: realm, savedPassword: password)
-        if returnToSetup { tab = "setup" }
-        refresh()
+    /// Report what an action in `place` did, replacing the place's earlier feedback. Nil ends it.
+    func report(_ text: String?, in place: FeedbackPlace) {
+        feedback[place] = text.map { Feedback(text: $0, since: controller.clock) }
     }
 
-    /// Explicit macOS authorization resumes a blocked request and preserves a working tunnel.
+    /// The person left the places that show feedback: another tab, or the Settings window closed.
+    func endFeedback() {
+        // A test still being sent keeps its progress line, and its result reports when it comes.
+        if testNotification != .sending { testNotification = nil }
+        feedback = feedback.filter { $0.key == .testNotification && testNotification == .sending }
+    }
+
+    /// Saving a missing account returns to Setup so the person can choose to connect. Account's feedback says
+    /// what happened, also when this throws.
+    func saveAccount(username: String, password: String, realm: String) throws {
+        do {
+            if let failure = controller.settings.loadFailure { throw KVPNError.message(failure.sentence) }
+            let returnToSetup = !readiness.isReady(.password) && !controller.settings.desired
+            let name = username.trimmingCharacters(in: .whitespacesAndNewlines)
+            try handOff.returning { try storePassword(password, name) }
+            try controller.updateAccount(username: name, realm: realm, savedPassword: password)
+            if returnToSetup { tab = "setup" }
+            refresh()
+            report("Saved.", in: .account)
+        } catch {
+            report(error.localizedDescription, in: .account)
+            throw error
+        }
+    }
+
+    /// Explicit macOS authorization resumes a blocked request and preserves a working tunnel. Account's feedback
+    /// says whether access lasts beyond this run, also when this throws.
     func allowKeychainAccess() throws {
-        let password = try handOff.returning { try authorizePassword(controller.settings.username) }
-        controller.keychainAccessAllowed(password: password)
-        refresh()
+        do {
+            let password = try handOff.returning { try authorizePassword(controller.settings.username) }
+            controller.keychainAccessAllowed(password: password)
+            refresh()
+            report(readiness.isReady(.password) ? "Keychain access is ready."
+                   : "Available for this run. Choose Always Allow to keep access after reopening the app.", in: .account)
+        } catch {
+            report(error.localizedDescription, in: .account)
+            throw error
+        }
     }
 
     /// The Automatic SMS setting (D9). Off: the next sign-in asks for a typed code, and Messages is not read.

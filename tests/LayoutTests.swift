@@ -234,11 +234,11 @@ struct LayoutTests {
 
         let longError = "Keychain access was denied. Choose Allow Keychain Access again and choose Always Allow in the "
             + "dialog that macOS shows, or enter the password again."
-        let account = [
-            "no result": await fittedHeight(AccountView(model: model), width: SettingsLayout.width),
-            "saved": await fittedHeight(AccountView(model: model, result: "Saved."), width: SettingsLayout.width),
-            "long error": await fittedHeight(AccountView(model: model, result: longError), width: SettingsLayout.width),
-        ]
+        var account: [String: CGFloat] = [:]
+        for (name, result) in [("no result", nil), ("saved", "Saved."), ("long error", longError)] {
+            model.report(result, in: .account)
+            account[name] = await fittedHeight(AccountView(model: model), width: SettingsLayout.width)
+        }
         #expect(Set(account.values).count == 1, "Account heights: \(account)")
     }
 

@@ -10,7 +10,6 @@ struct ActivityView: View {
     @State private var reload = 0
     @State private var confirmClear = false
     @State private var clearing = false
-    @State private var clearFailed = false
     @State private var showDiagnostics = false
 
     private enum Range: String, CaseIterable, Identifiable {
@@ -75,11 +74,11 @@ struct ActivityView: View {
     private var activity: some View {
         VStack(alignment: .leading, spacing: 10) {
             filters
-            if store.writeFailed || clearFailed {
-                Text(clearFailed ? "Saved activity could not be cleared." : "Some activity could not be saved during this app run.")
-                    .textRole(.note)
-                    .foregroundStyle(Palette.attention)
-            }
+            // Clear Activity's failure is feedback with its lifetime, and the line keeps its room (STA-18).
+            FeedbackSentence(feedback: model.feedback[.activity],
+                             otherwise: store.writeFailed ? "Some activity could not be saved during this app run." : "",
+                             capacity: 1, role: .note)
+                .foregroundStyle(Palette.attention)
             if let result, result.scope == scope {
                 if let page = result.page {
                     history(page)
@@ -251,9 +250,9 @@ struct ActivityView: View {
         do {
             try await store.clear()
             scope.pageIndex = 0
-            clearFailed = false
+            model.report(nil, in: .activity)
         } catch {
-            clearFailed = true
+            model.report("Saved activity could not be cleared.", in: .activity)
         }
     }
 }

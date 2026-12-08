@@ -488,6 +488,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
                 UserDefaults.standard.set(false, forKey: "settingsOpenAtExit")
                 self?.setup.installationComplete = false
+                self?.setup.endFeedback()
             }
         }
         // Reopened after System Settings' Quit & Reopen, which a Full Disk Access change asks for.
