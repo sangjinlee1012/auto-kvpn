@@ -102,7 +102,9 @@ final class ControllerFixture {
         compareRouteDelays: { server, tunnel, physical, seconds, completion in
             self.comparisons.append((server, tunnel, physical, seconds))
             self.comparisonReplies.append(completion)
-        }, recordActivity: { self.activityChanges.append($0) })
+        }, recordActivity: { self.activityChanges.append($0) },
+        // Fixed counters, so no test reads a real interface, such as the tunnel of the Mac the tests run on.
+        traffic: { _ in (received: 2048, sent: 1024) })
 
     /// Replace Other Session for the consent the panel shows, or Sign In Again after it expired, as the panel's
     /// one button does.
@@ -1020,7 +1022,7 @@ struct ControllerTests {
         #expect(Set((json["tunnel"] as? [String: Any] ?? [:]).keys)
             == ["interface", "address", "routes", "connected_at", "renews_at", "session_started_at"])
         let statistics = try #require(json["statistics"] as? [String: Any])
-        // The traffic counters read the real interface of that name, which a Mac may or may not have.
+        #expect(statistics["received_bytes"] as? Int == 2048 && statistics["sent_bytes"] as? Int == 1024)
         #expect(Set(statistics.keys).subtracting(["received_bytes", "sent_bytes"]) == ["interruptions_today", "longest_gap_today_seconds", "monitoring_since",
                                          "automatic_recoveries", "recoveries_needing_attention", "expiry_renewals",
                                          "requested_renewals", "first_connected_at", "vpn_check", "network_check",

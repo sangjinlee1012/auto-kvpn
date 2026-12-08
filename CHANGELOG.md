@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Tests give the status report fixed byte counters. Before, one test read the real tunnel interface of the Mac it ran on and failed when traffic flowed between two reads.
 - **History** shows the period's three counts right under the period picker, as Activity does, then the bar, then what a point of it shows, and ends with the color legend and symbol key. Each count's label keeps one line.
 - After the Keychain dialog of **Allow Keychain Access…** or **Save**, Settings comes back to the front. Before, the app asked once, macOS could refuse, and Settings stayed behind other windows as if it had closed. The app now asks again for 1.5 s and orders the window to the front either way.
 - The status panel stays open through the **Renew Session…** confirmation, so the renewal's progress shows where you confirmed it.

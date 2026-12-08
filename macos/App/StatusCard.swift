@@ -103,7 +103,7 @@ extension StatusSnapshot {
         network = controller.path?.network?.service
         statistics = controller.statistics
         if display.connection == .connected, let interface = tunnel?.interface {
-            traffic = Statistics.traffic(interface: interface)
+            traffic = controller.traffic(interface)
         }
         requested = controller.settings.desired
     }

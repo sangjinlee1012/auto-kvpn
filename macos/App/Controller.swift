@@ -16,6 +16,9 @@ final class Controller {
 
     private var problems = ActivityTracker()
     private let recordActivity: ((ActivityChange) -> Void)?
+    /// The bytes received and sent on a network interface since it came up, nil when the Mac has none of that
+    /// name. The one way the app reads them, so a test gives its own and never reads the real tunnel's.
+    let traffic: (String) -> (received: UInt64, sent: UInt64)?
     private var queue: [Event] = []
     private var handling = false
     private var timer: Timer?
@@ -53,8 +56,10 @@ final class Controller {
          checkPath: ((@escaping (PathReport) -> Void) -> Void)? = nil,
          probeKAIST: (([String], String, @escaping (DNSCheck) -> Void) -> Void)? = nil,
          compareRouteDelays: ((String, String, String, TimeInterval, @escaping (ProbeOutcome, ProbeOutcome) -> Void) -> Void)? = nil,
-         recordActivity: ((ActivityChange) -> Void)? = nil) {
+         recordActivity: ((ActivityChange) -> Void)? = nil,
+         traffic: @escaping (String) -> (received: UInt64, sent: UInt64)? = { Statistics.traffic(interface: $0) }) {
         self.settings = settings
+        self.traffic = traffic
         self.authentication = authentication
         self.save = save
         self.password = password
@@ -464,7 +469,7 @@ final class Controller {
             networkCheck: StatusReport.Check(ProbeSummary(statistics.internet, at: time)),
             kaistDelayMs: statistics.kaist.last?.milliseconds.map(tenth),
             internetDelayMs: statistics.internet.last?.milliseconds.map(tenth))
-        if connected, let interface = helperStatus?.tunnel?.interface, let traffic = Statistics.traffic(interface: interface) {
+        if connected, let interface = helperStatus?.tunnel?.interface, let traffic = traffic(interface) {
             measured.receivedBytes = traffic.received
             measured.sentBytes = traffic.sent
         }
