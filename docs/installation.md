@@ -59,7 +59,7 @@ git pull --ff-only
 
 If Git reports local modifications, preserve or commit them before switching. A fast-forward-only pull stops if your branch has diverged. Review the branch before building. **About Auto KVPN** names the installed version, the commit and whether the build included local changes.
 
-The installer builds before stopping the installed app. Installing restarts the VPN transport, so SSH sessions, transfers and downloads may be interrupted. Choose a suitable time. The account, Keychain password and saved Connect/Disconnect choice are kept. An installed version of 0.3.17 or later hands its working session to the new helper, so the VPN reconnects without a sign-in or SMS code. An upgrade from an older version signs in once. The status, in the panel or the window, shows what happens next. If the VPN was requested, follow the sign-in progress there. If it was off, choose **Connect** when ready. KAIST may still report a session left by a failed logout. Choose **Replace Other Session** if that session can be disconnected.
+The installer builds before stopping the installed app. Installing restarts the VPN transport, so SSH sessions, transfers and downloads may be interrupted. Choose a suitable time. The account, Keychain password and saved Connect/Disconnect choice are kept. An upgrade hands the working session to the new helper, so the VPN reconnects without a sign-in or SMS code. The status, in the panel or the window, shows what happens next. If the VPN was requested, follow the sign-in progress there. If it was off, choose **Connect** when ready. KAIST may still report a session left by a failed logout. Choose **Replace Other Session** if that session can be disconnected.
 
 The same signing identity keeps Full Disk Access across builds. macOS may still ask again for Keychain access after each rebuild, because the locally signed app has no Apple Team ID. The app checks access as soon as it reconnects after an upgrade. If the panel's readiness line shows a **KAIST password** problem, choose **Open Account Settings…**, then **Allow Keychain Access…** while the tunnel keeps working, then **Always Allow**. Setup, which opens after each installation, lists the other permissions. If the signing identity or its private key is lost, fix that in Keychain Access, rebuild, then grant Full Disk Access and review Keychain access when requested. Follow the [password recovery guidance](usage.md#troubleshooting) if saving fails. A failed update never deletes the previous password automatically. Never store the Mac password in a configuration file or script.
 
@@ -77,7 +77,7 @@ A failure while replacing the system payload restores the previous app, helper a
 
 If recovery fails, the installer reports the retained staging directory under `/Library/PrivilegedHelperTools/auto-kvpn-install.*`. Do not delete it until recovery is complete. Rerunning the installer is the normal recovery path. If the system payload installed successfully but the login item could not start, fix the reported error and rerun installation. Power loss or a forced process kill cannot run the rollback handler. Those cases may require reinstalling from the checkout or recovering the retained files with administrator assistance.
 
-There is no one-click downgrade. Check the selected tag's settings format and platform requirements, and keep a backup of `preferences.json`. Releases before 1.0.0 cannot read the current settings format, 2.1, and releases from 0.3.1 refuse to overwrite settings they cannot read. Releases before 0.3.15 leave saved Activity intact but cannot show its renewal details.
+There is no one-click downgrade. Check the selected tag's settings format and platform requirements, and keep a backup of `preferences.json`. Releases before 1.0.0 cannot read the current settings format, 2.1.
 
 ## Uninstall
 
@@ -101,7 +101,7 @@ To reset the retained display preferences after removal, run:
 defaults delete local.auto-kvpn.app
 ```
 
-The signing identity is not the KAIST password. Keep it if you may reinstall. Legacy `kvpn` terminal-tool files and Keychain entries are separate and are not deleted by this uninstaller.
+The signing identity is not the KAIST password. Keep it if you may reinstall. Files and Keychain entries of a `kvpn` command-line tool, such as choidjkaist/kvpn or Auto KVPN 0.1, are separate and are not deleted by this uninstaller.
 
 ## Installed files and retained data
 
