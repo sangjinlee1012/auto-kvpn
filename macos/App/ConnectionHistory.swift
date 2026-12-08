@@ -53,10 +53,10 @@ extension ObservedState {
 
     var color: Color {
         switch self {
-        case .connected: return .green
-        case .recovering: return .orange
-        case .needsAttention: return .red
-        case .inactive: return .secondary.opacity(0.5)
+        case .connected: return Palette.connected
+        case .recovering: return Palette.attention
+        case .needsAttention: return Palette.failure
+        case .inactive: return Palette.inactive
         }
     }
 }
@@ -86,23 +86,23 @@ struct ConnectionTimeline: View {
                         }
                     }.frame(height: 11)
                     ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.08))
+                        RoundedRectangle(cornerRadius: 4).fill(Palette.panelFill)
                         ForEach(Array(statistics.intervals(at: at, period: period).enumerated()), id: \.offset) { _, interval in
                             Rectangle().fill(interval.state.color)
                                 .frame(width: max(1, geometry.size.width * interval.end.timeIntervalSince(interval.start) / period.seconds))
                                 .offset(x: geometry.size.width * interval.start.timeIntervalSince(at.addingTimeInterval(-period.seconds)) / period.seconds)
                         }
                         ForEach(Array(ticks.enumerated()), id: \.offset) { _, tick in
-                            Rectangle().fill(Color.primary.opacity(0.6)).frame(width: 1).offset(x: tick.x)
+                            Rectangle().fill(Palette.historyTick).frame(width: 1).offset(x: tick.x)
                         }
                         if let selectedTime, selectedTime >= at.addingTimeInterval(-period.seconds), selectedTime <= at {
-                            Rectangle().fill(Color.primary).frame(width: 2)
+                            Rectangle().fill(Palette.selection).frame(width: 2)
                                 .offset(x: min(geometry.size.width - 2, x(of: selectedTime, width: geometry.size.width)))
                         }
                     }
                     .frame(height: 24)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
-                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(Palette.outline))
                 }
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { value in

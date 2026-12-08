@@ -41,6 +41,16 @@ struct GeneralView: View {
             PresencePicker(preferences: preferences)
             Divider()
             HStack {
+                Text("Appearance")
+                Spacer()
+                Picker("Appearance", selection: $preferences.appearance) {
+                    ForEach(AppearanceChoice.allCases) { choice in Text(choice.rawValue).tag(choice) }
+                }.labelsHidden().frame(width: 180)
+            }
+            Text("For the windows, the status panel and alerts. System follows macOS. The menu bar shield follows the menu bar.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Divider()
+            HStack {
                 Text("Status Icon")
                 Spacer()
                 Picker("Status Icon", selection: $preferences.iconStyle) {
@@ -191,9 +201,9 @@ extension Readiness.State {
 
     var tint: Color {
         switch self {
-        case .ready: return .green
-        case .problem: return .orange
-        case .checking, .unknown, .offByChoice: return .secondary
+        case .ready: return Palette.connected
+        case .problem: return Palette.attention
+        case .checking, .unknown, .offByChoice: return Palette.neutral
         }
     }
 }

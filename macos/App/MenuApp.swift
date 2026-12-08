@@ -29,6 +29,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     private var activityUpdates: AnyCancellable?
     private var iconStyleUpdates: AnyCancellable?
     private var presenceUpdates: AnyCancellable?
+    private var appearanceUpdates: AnyCancellable?
     /// Whether this launch is the person's, from Finder or Spotlight, rather than a login or launchd's restart.
     private var openedByPerson = false
     private var administratorError = "The administrator operation could not be completed."
@@ -76,6 +77,10 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             }, closed: { [weak self] in
                 self?.setup.installationComplete = false
             })
+            // Applied now and at each change, without a restart (STA-14).
+            appearanceUpdates = displayPreferences.$appearance.sink { [weak self] choice in
+                self?.applyAppearance(choice)
+            }
             activityUpdates = activityStore.$recentProblems.dropFirst().sink { [weak self] _ in
                 // The publisher fires before its value is assigned.
                 DispatchQueue.main.async { self?.status.update() }
@@ -281,6 +286,14 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         case .keep: break
         }
         updateShield(style: displayPreferences.iconStyle)
+    }
+
+    /// The one place the Appearance setting takes effect: every window and alert through the app, and the panel.
+    /// The menu bar shield keeps the menu bar's appearance (see Palette).
+    private func applyAppearance(_ choice: AppearanceChoice) {
+        NSApp.appearance = choice.appearance
+        // The panel hangs from the shield, so without its own appearance it could take the menu bar's.
+        status.popover.appearance = choice.appearance
     }
 
     private func update() {
@@ -521,7 +534,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
                 + "Not the official KAIST client. MIT License. Uses OpenConnect.\n"
                 + "github.com/sangjinlee1012/auto-kvpn",
             attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
-                         .foregroundColor: NSColor.secondaryLabelColor])
+                         .foregroundColor: Palette.Drawing.secondaryText])
         NSApp.activate(ignoringOtherApps: true)
         NSApp.orderFrontStandardAboutPanel(options: [
             .applicationVersion: applicationVersion,

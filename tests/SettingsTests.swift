@@ -1,4 +1,5 @@
 // Persistent intent must survive upgrades. Malformed or newer settings are never silently overwritten.
+import AppKit
 import Foundation
 import Testing
 @testable import KVPNCore
@@ -15,6 +16,26 @@ struct SettingsTests {
         #expect(DisplayPreferences(defaults: defaults).refreshInterval == .tenSeconds)
         defaults.set(-10, forKey: "statisticsRefreshSeconds")
         #expect(DisplayPreferences(defaults: defaults).refreshInterval == .fiveSeconds)
+    }
+
+    /// System by default, each choice kept, an unknown value read as System and left as written, and each
+    /// choice's appearance.
+    /// Checks STA-14.
+    @Test func appearanceDefaultsToSystemAndPersists() {
+        let name = "AutoKVPN.AppearanceTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        #expect(DisplayPreferences(defaults: defaults).appearance == .system)
+        for choice in [AppearanceChoice.light, .dark, .system] {
+            DisplayPreferences(defaults: defaults).appearance = choice
+            #expect(DisplayPreferences(defaults: defaults).appearance == choice)
+        }
+        defaults.set("Sepia", forKey: "appearance")
+        #expect(DisplayPreferences(defaults: defaults).appearance == .system)
+        #expect(defaults.string(forKey: "appearance") == "Sepia")
+        #expect(AppearanceChoice.system.appearance == nil)
+        #expect(AppearanceChoice.light.appearance?.name == .aqua)
+        #expect(AppearanceChoice.dark.appearance?.name == .darkAqua)
     }
 
     /// Formats 1 and 2.0 are read with Automatic SMS on, 2.1 keeps its choice, and saving writes 2.1.

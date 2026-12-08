@@ -44,8 +44,9 @@ struct ShieldStatus {
     func menuBarImage(style: StatusIconStyle) -> NSImage? {
         guard let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label) else { return nil }
         if style == .color, let color = displayedConnection.statusColor {
-            // The filled shield and lock occupy separate symbol layers. Keep the lock legible on green.
-            let palette: [NSColor] = displayedConnection == .connected ? [.black, color] : [color]
+            // The filled shield and lock occupy separate symbol layers. Both colors resolve for the menu bar's own
+            // appearance when the shield is drawn, not the Appearance setting's (STA-14).
+            let palette: [NSColor] = displayedConnection == .connected ? [Palette.Drawing.shieldLock, color] : [color]
             if let colored = image.withSymbolConfiguration(.init(paletteColors: palette)) {
                 colored.isTemplate = false
                 return colored
@@ -56,11 +57,12 @@ struct ShieldStatus {
     }
 
     /// The app icon with the state's shield on a round badge in its lower right corner (STA-1). The badge is
-    /// white, so the shield keeps one look on any Dock background. Monochrome draws the shield in black.
+    /// white, so the shield keeps one look on any Dock background, and it is drawn in the light appearance whatever
+    /// the Appearance setting (STA-14). Monochrome draws the shield in black.
     func dockImage(base: NSImage, style: StatusIconStyle) -> NSImage {
         let color = style == .color ? displayedConnection.statusColor : nil
-        // The filled shield's lock stays white on green, as the menu bar keeps it legible.
-        let palette: [NSColor] = color.map { displayedConnection == .connected ? [.white, $0] : [$0] } ?? [.black]
+        let palette: [NSColor] = color.map { displayedConnection == .connected ? [Palette.Drawing.shieldLock, $0] : [$0] }
+            ?? [Palette.Drawing.dockMonochrome]
         let symbol = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 200, weight: .semibold)
                 .applying(NSImage.SymbolConfiguration(paletteColors: palette)))
@@ -68,18 +70,21 @@ struct ShieldStatus {
         let image = NSImage(size: size, flipped: false) { bounds in
             base.draw(in: bounds)
             let badge = NSRect(x: bounds.width * 0.5, y: bounds.height * 0.02, width: bounds.width * 0.48, height: bounds.height * 0.48)
-            NSColor.white.setFill()
-            NSBezierPath(ovalIn: badge).fill()
-            NSColor.black.withAlphaComponent(0.15).setStroke()
-            let outline = NSBezierPath(ovalIn: badge.insetBy(dx: 2, dy: 2))
-            outline.lineWidth = 4
-            outline.stroke()
-            if let symbol {
-                // Fit the symbol in 60 % of the badge, keeping its proportions.
-                let scale = min(badge.width * 0.6 / symbol.size.width, badge.height * 0.6 / symbol.size.height)
-                let drawn = NSSize(width: symbol.size.width * scale, height: symbol.size.height * scale)
-                symbol.draw(in: NSRect(x: badge.midX - drawn.width / 2, y: badge.midY - drawn.height / 2,
-                                       width: drawn.width, height: drawn.height))
+            // The Dock draws the icon again whenever it likes, so the appearance is set for each drawing.
+            Palette.Drawing.dockAppearance.performAsCurrentDrawingAppearance {
+                Palette.Drawing.dockBadge.setFill()
+                NSBezierPath(ovalIn: badge).fill()
+                Palette.Drawing.dockBadgeOutline.setStroke()
+                let outline = NSBezierPath(ovalIn: badge.insetBy(dx: 2, dy: 2))
+                outline.lineWidth = 4
+                outline.stroke()
+                if let symbol {
+                    // Fit the symbol in 60 % of the badge, keeping its proportions.
+                    let scale = min(badge.width * 0.6 / symbol.size.width, badge.height * 0.6 / symbol.size.height)
+                    let drawn = NSSize(width: symbol.size.width * scale, height: symbol.size.height * scale)
+                    symbol.draw(in: NSRect(x: badge.midX - drawn.width / 2, y: badge.midY - drawn.height / 2,
+                                           width: drawn.width, height: drawn.height))
+                }
             }
             return true
         }
@@ -118,15 +123,23 @@ extension Connection {
         }
     }
 
+    /// The state's color in the menu bar shield and on the Dock badge. The other states draw as a template.
     var statusColor: NSColor? {
         switch self {
-        case .connected: return .systemGreen
-        case .actionRequired: return .systemOrange
+        case .connected: return Palette.Drawing.connected
+        case .actionRequired: return Palette.Drawing.attention
         case .waiting, .connecting, .renewing, .off: return nil
         }
     }
 
-    var tint: Color { statusColor.map(Color.init(nsColor:)) ?? .secondary }
+    /// The state's color in the status view's title.
+    var tint: Color {
+        switch self {
+        case .connected: return Palette.connected
+        case .actionRequired: return Palette.attention
+        case .waiting, .connecting, .renewing, .off: return Palette.neutral
+        }
+    }
 }
 
 struct StatusCard: View {
@@ -340,7 +353,7 @@ struct StatusCard: View {
         .font(.caption)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+        .background(Palette.panelFill, in: RoundedRectangle(cornerRadius: 6))
     }
 
     private func time(_ date: Date) -> String { ReadingFormat.time(date, relativeTo: snapshot.capturedAt) }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Settings → General → Appearance** shows Auto KVPN's windows, status panel and alerts in **Light** or **Dark**, or follows macOS with **System**, the default. The choice applies at once. The menu bar shield follows the menu bar, and the Dock badge stays white. Every color comes from one palette that stays readable in both appearances, so Connected and Action required are a darker green and amber in light windows and on a light menu bar.
 - When several KVPN codes arrive during one sign-in, the newest is used. Earlier versions refused them as ambiguous and asked for the code by hand, although a text from an earlier, cancelled request can arrive late. Activity entries saved with the old "KVPN sender ambiguous" reason still load.
 - An SMS code is accepted until the sign-in's five-minute end, read from Messages or typed. Earlier versions stopped waiting after two minutes. The panel shows until when the KVPN text is awaited, and the code dialog until when a typed code is accepted, such as "Enter by 14:32:10".
 - A code can be typed during the whole code wait, also while Messages is read. When the KVPN text has not reached this Mac 20 s after the request, the panel shows Action required, "The KVPN text has not reached this Mac. If it is on your iPhone, choose Enter Verification Code… and type it by …", with an alert, while reading continues. Earlier versions offered only Retry Now and Disconnect until the deadline.

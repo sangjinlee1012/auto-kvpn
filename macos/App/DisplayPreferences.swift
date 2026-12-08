@@ -1,6 +1,8 @@
-// Presentation-only preferences: where the app shows itself, the icon style and the statistics refresh. They are
-// kept in the app's user defaults, never change connection management or network probing, and carry no format
-// version: a value this app does not know reads as the default and is not overwritten until the person chooses.
+// Presentation-only preferences: where the app shows itself, its appearance, the icon style and the statistics
+// refresh. They are kept in the app's user defaults, never change connection management or network probing, and
+// carry no format version: a value this app does not know reads as the default and is not overwritten until the
+// person chooses.
+import AppKit
 import Combine
 import Foundation
 
@@ -22,12 +24,34 @@ enum StatusIconStyle: String, CaseIterable, Identifiable {
     var id: Self { self }
 }
 
+/// Light or dark for Auto KVPN's windows, status panel and alerts, or the system's choice (STA-14). Stored by its
+/// raw value. The menu bar shield and the Dock badge do not follow it (see Palette).
+enum AppearanceChoice: String, CaseIterable, Identifiable {
+    case system = "System"
+    case light = "Light"
+    case dark = "Dark"
+
+    var id: Self { self }
+
+    /// The appearance to set on the app and the panel. Nil follows macOS.
+    var appearance: NSAppearance? {
+        switch self {
+        case .system: return nil
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
 final class DisplayPreferences: ObservableObject {
     @Published var refreshInterval: DisplayRefreshInterval {
         didSet { defaults.set(refreshInterval.rawValue, forKey: Self.refreshKey) }
     }
     @Published var iconStyle: StatusIconStyle {
         didSet { defaults.set(iconStyle.rawValue, forKey: Self.iconKey) }
+    }
+    @Published var appearance: AppearanceChoice {
+        didSet { defaults.set(appearance.rawValue, forKey: Self.appearanceKey) }
     }
     /// Show Auto KVPN in: the menu bar, the Dock and the window, or both (STA-10).
     @Published var presence: AppPresence {
@@ -37,11 +61,13 @@ final class DisplayPreferences: ObservableObject {
     private static let refreshKey = "statisticsRefreshSeconds"
     private static let iconKey = "menuBarIconStyle"
     private static let presenceKey = "presence"
+    private static let appearanceKey = "appearance"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         refreshInterval = DisplayRefreshInterval(rawValue: defaults.integer(forKey: Self.refreshKey)) ?? .fiveSeconds
         iconStyle = defaults.string(forKey: Self.iconKey).flatMap(StatusIconStyle.init(rawValue:)) ?? .color
         presence = defaults.string(forKey: Self.presenceKey).flatMap(AppPresence.init(rawValue:)) ?? .menuBar
+        appearance = defaults.string(forKey: Self.appearanceKey).flatMap(AppearanceChoice.init(rawValue:)) ?? .system
     }
 }

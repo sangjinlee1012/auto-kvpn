@@ -1,6 +1,6 @@
 # Scripts
 
-The project's tools: the offline check, the build, the installer and uninstaller, and the documentation and
+The project's tools: the offline check, the build, the installer and uninstaller, and the documentation, color and
 release checks. Start with `./scripts/test.sh` for a change and `./scripts/build.sh` for a signed build.
 
 The [project tools table](../docs/development.md#project-tools) in the development guide lists every tool with

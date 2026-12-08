@@ -78,7 +78,7 @@ struct ActivityView: View {
             if store.writeFailed || clearFailed {
                 Text(clearFailed ? "Saved activity could not be cleared." : "Some activity could not be saved during this app run.")
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Palette.attention)
             }
             if let result, result.scope == scope {
                 if let page = result.page {
@@ -233,7 +233,7 @@ struct ActivityView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
             }
-            .background(Color(nsColor: .textBackgroundColor))
+            .background(Palette.textBackground)
         }
     }
 
