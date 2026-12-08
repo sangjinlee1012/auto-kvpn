@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Developers: the live checks have their own page, `docs/live-checks.md`, so that the development guide stays within its length limit.
 - `./scripts/build.sh`, and so the build stage of `./scripts/install.sh`, takes about 12 s instead of 40 s on a 14-core Mac. `swiftc` ran a binary's compile jobs, one per source file, one at a time. The build now runs one per active core. The same sources are compiled with the same options, and the progress lines are unchanged.
 - Developers: architecture names the new owners `Structure.swift` and `HandOff.swift`.
 - Developers: the view pictures add the panel with a merged history mark selected, at the size of the panel without a selection.

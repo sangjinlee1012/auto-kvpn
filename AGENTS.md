@@ -10,7 +10,7 @@ root would stop Claude Code from reading nested AGENTS.md files.
   system. A change is accepted against these pages, and an agreed decision changes them in the
   same commit.
 - How it is built: `docs/architecture.md`. How it is checked: `docs/development.md`, which also
-  lists the project's tools and the live checks.
+  lists the project's tools, and `docs/live-checks.md` for what only the installed app can show.
 - Source: the app, helper and command in `macos/`, the sign-in worker in `signin/`, tools in
   `scripts/`, tests in `tests/`. The root holds no source or script, which `scripts/check-docs.py`
   enforces, so that a reader sees the project's shape at once.

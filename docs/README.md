@@ -6,6 +6,6 @@ you need.
 - People using the app: [installation](installation.md), [usage](usage.md),
   [history, Activity and performance](status-details.md) and [recovery](recovery.md). The build renders these
   into the app's offline help, with `help.css`.
-- People working on the project: [development and verification](development.md), [architecture](architecture.md),
+- People working on the project: [development and verification](development.md), [live checks](live-checks.md), [architecture](architecture.md),
   [the root helper](helper.md) and the [requirements](requirements/index.md), one program page and one page per
   system.

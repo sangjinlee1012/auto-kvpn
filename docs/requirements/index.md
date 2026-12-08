@@ -14,7 +14,7 @@ Each page has one table with three columns:
 - **Requirement**: the statement in bold, then its reason (Why) and an example.
 - **Checked by**: what shows that the requirement holds. One or more of:
   - a link to a test file. The tests in that file that check the requirement name its number: `/// Checks SGN-3.` above a Swift test, or a docstring that starts with `Checks SGN-3.` in Python.
-  - a link to a live check in the [development guide](../development.md#live-checks), for what only the installed app on a real network can show.
+  - a link to a live check in the [development guide](../live-checks.md), for what only the installed app on a real network can show.
   - **Review:** what a reader judges, when no program can.
   - **Not checked yet:** what is missing, and what would check it.
 
