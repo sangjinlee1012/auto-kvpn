@@ -272,52 +272,73 @@ extension Readiness.State {
     }
 }
 
+/// What the Account tab shows, one value, so that the change form of a saved account cannot show without one.
+enum AccountPage: Equatable {
+    /// No account is saved: the form is the page, with Save.
+    case new
+    /// The account is saved and its password is readable: nothing to do here. `changing`: the person chose
+    /// Change Account or Password…, so the form shows with Cancel and Save.
+    case saved(changing: Bool)
+    /// The account is saved and macOS asks before its password is read: Allow Keychain Access… is the one step,
+    /// and Change Account or Password… follows. `changing` as for `saved`.
+    case locked(changing: Bool)
+
+    /// The page for `readiness`, where `changing` is the saved account the person chose to change, if any. A
+    /// choice made for another account, or for one no longer saved, is not a change of this one.
+    init(readiness: Readiness, saved: Account, changing: Account?) {
+        let changes = changing == saved
+        if readiness.savedPasswordNeedsAccess { self = .locked(changing: changes) }
+        else if readiness.isReady(.password) { self = .saved(changing: changes) }
+        else { self = .new }
+    }
+
+    /// Whether the form with its fields and Save shows.
+    var showsForm: Bool { self != .saved(changing: false) && self != .locked(changing: false) }
+
+    /// Whether the form is a change of a saved account, which Cancel ends.
+    var changing: Bool { self == .saved(changing: true) || self == .locked(changing: true) }
+}
+
 /// The Account tab. A saved account shows as what is saved, with one button to change it, so the page never looks
 /// like a form that waits to be filled in. The form shows only when there is no account yet or after the person
 /// chooses to change it (RDY-5).
 struct AccountView: View {
     @ObservedObject var model: SetupModel
-    @State private var username = ""
+    /// The fields start with the saved account, once for the view's life, so a form typed into keeps its text
+    /// when the person looks at another tab.
+    @State private var username: String
     @State private var password = ""
-    @State private var realm = "KAIST Members"
-    @State private var loaded = false
-    /// The person chose Change Account or Password… and has not saved or cancelled yet.
-    @State private var editing: Bool
+    @State private var realm: String
+    /// The saved account the person chose Change Account or Password… for, until they save or cancel
+    /// (`AccountPage`).
+    @State private var changing: Account?
 
-    /// `editing` opens the form of a saved account at once, for a picture or a test.
+    /// `editing` opens the form of the saved account at once, for a picture or a test.
     init(model: SetupModel, editing: Bool = false) {
         self.model = model
-        _editing = State(initialValue: editing)
+        let settings = model.controller.settings
+        _username = State(initialValue: settings.username)
+        _realm = State(initialValue: settings.realm)
+        _changing = State(initialValue: editing ? Account(username: settings.username, realm: settings.realm) : nil)
     }
 
-    /// What the page is for now.
-    private enum Stage {
-        /// No account is saved: the form is the page.
-        case new
-        /// The account is saved and its password is readable: nothing to do here.
-        case saved
-        /// The account is saved and macOS asks before its password is read: Allow Keychain Access… is the one step.
-        case locked
-    }
-
-    private var stage: Stage {
-        if model.readiness.savedPasswordNeedsAccess { return .locked }
-        return model.readiness.isReady(.password) ? .saved : .new
+    private var savedAccount: Account {
+        Account(username: model.controller.settings.username, realm: model.controller.settings.realm)
     }
 
     var body: some View {
-        let stage = stage
+        let page = AccountPage(readiness: model.readiness, saved: savedAccount, changing: changing)
         VStack(alignment: .leading, spacing: 16) {
-            switch stage {
+            switch page {
             case .new:
                 Text("Enter your KAIST ID and password. After saving, choose Connect in Setup.")
                     .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 form
                 Text("Use your KAIST password here. Auto KVPN stores it in your login Keychain.")
                     .textRole(.note).foregroundStyle(.secondary)
-            case .saved:
-                if editing { change } else { saved }
-            case .locked:
+            case .saved(let changing):
+                if changing { change } else { saved }
+            case .locked(let changing):
                 // A saved password that needs permission has one step, which comes first. Changing the account is a
                 // different task with its own name, not a second way to the same result.
                 VStack(alignment: .leading, spacing: 8) {
@@ -330,15 +351,15 @@ struct AccountView: View {
                     Button("Allow Keychain Access…") { try? model.allowKeychainAccess() }.action(.prominent)
                 }
                 Divider()
-                if editing { change } else { changeButton }
+                if changing { change } else { changeButton }
             }
-            if stage == .new || editing {
+            if page.showsForm {
                 if changesAccountDuringSMS {
                     Text(Display.accountChangeRefused).textRole(.note).fixedSize(horizontal: false, vertical: true)
                 }
                 HStack {
                     Spacer()
-                    if editing { Button("Cancel") { stopEditing() }.keyboardShortcut(.cancelAction).action() }
+                    if page.changing { Button("Cancel") { stopEditing() }.keyboardShortcut(.cancelAction).action() }
                     Button("Save") { saveAccount() }.keyboardShortcut(.defaultAction).action()
                         .disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty
                                   || changesAccountDuringSMS)
@@ -346,15 +367,10 @@ struct AccountView: View {
             }
             // Where a step is still open, its result, which may be a long Keychain error, has its room at the page's
             // end before it appears (STA-18). The saved account shows it in its own sentence.
-            if stage != .saved || editing {
+            if page != .saved(changing: false) {
                 PageEndFeedback(feedback: model.feedback[.account], capacity: AccountView.resultLines, role: .note)
                     .foregroundStyle(.secondary)
             }
-        }
-        .onAppear {
-            guard !loaded else { return }
-            loaded = true
-            loadSaved()
         }
     }
 
@@ -388,7 +404,7 @@ struct AccountView: View {
     private var changeButton: some View {
         HStack {
             Spacer()
-            Button("Change Account or Password…") { loadSaved(); editing = true }.action()
+            Button("Change Account or Password…") { loadSaved(); changing = savedAccount }.action()
         }
     }
 
@@ -432,7 +448,7 @@ struct AccountView: View {
     }
 
     private func stopEditing() {
-        editing = false
+        changing = nil
         loadSaved()
     }
 
@@ -450,6 +466,6 @@ struct AccountView: View {
         // The result shows as Account's feedback.
         guard (try? model.saveAccount(username: username, password: password, realm: realm)) != nil else { return }
         password = ""
-        editing = false
+        changing = nil
     }
 }

@@ -49,6 +49,32 @@ struct SetupTests {
         #expect(showsPasswordField(model(.missing)))
     }
 
+    /// The change form belongs to the saved account it was opened for. With no account saved, or with another
+    /// account saved, the form is the new account's, without Cancel, whatever was chosen before.
+    /// Checks RDY-5.
+    @Test func theChangeFormBelongsToTheAccountItWasOpenedFor() {
+        func readiness(_ password: PasswordCheck) -> Readiness {
+            let model = Self.model(ControllerFixture(), checks: SetupChecks(
+                password: { _ in password }, messages: { $0(.read(lastText: nil)) }, notifications: { $0(.enabled) }))
+            model.refresh()
+            return model.readiness
+        }
+        let student = Account(username: "student", realm: "KAIST Members")
+        let other = Account(username: "other", realm: "KAIST Members")
+        let readable = readiness(.readable)
+        let locked = readiness(.unreadable(.denied(errSecInteractionNotAllowed)))
+        #expect(AccountPage(readiness: readable, saved: student, changing: nil) == .saved(changing: false))
+        #expect(AccountPage(readiness: readable, saved: student, changing: student) == .saved(changing: true))
+        #expect(AccountPage(readiness: locked, saved: student, changing: student) == .locked(changing: true))
+        #expect(AccountPage(readiness: readable, saved: student, changing: other) == .saved(changing: false))
+        let removed = AccountPage(readiness: readiness(.missing), saved: Account(username: "", realm: "KAIST Members"),
+                                  changing: student)
+        #expect(removed == .new)
+        #expect(removed.showsForm && !removed.changing)
+        #expect(!AccountPage.saved(changing: false).showsForm && !AccountPage.locked(changing: false).showsForm)
+        #expect(AccountPage.locked(changing: true).showsForm && AccountPage.locked(changing: true).changing)
+    }
+
     @Test func keychainAuthorizationRefreshesAccountReadinessWhileOtherChecksArePending() throws {
         let fixture = ControllerFixture()
         var authorized = false
