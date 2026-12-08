@@ -167,6 +167,46 @@ class ProductVersionTests(unittest.TestCase):
         self.assertEqual(result.stdout, "")
 
 
+class BuildInterpreterTests(unittest.TestCase):
+    """The build records only a python3 that can run the sign-in worker, checked with stand-in interpreters."""
+    builder = SCRIPT.with_name("build.sh")
+
+    def find(self, reported=None):
+        """Runs find_python with a PATH holding only a stand-in python3 that reports `reported` as its version,
+        or no python3 at all when `reported` is None."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        directory = Path(folder.name)
+        if reported is not None:
+            interpreter = directory / "python3"
+            interpreter.write_text(f"#!/bin/sh\necho {reported}\n")
+            interpreter.chmod(0o755)
+        return subprocess.run(["/bin/bash", "-c", 'source "$1"; find_python && printf "%s\\n" "$python"',
+                               "python-test", str(self.builder)],
+                              env=dict(os.environ, PATH=str(directory)), capture_output=True, text=True)
+
+    def test_a_new_enough_interpreter_is_recorded(self):
+        for reported in ("3.10.0", "3.14.6", "4.0.0"):
+            result = self.find(reported)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(result.stdout.strip().endswith("/python3"), result.stdout)
+
+    def test_an_old_or_missing_interpreter_fails_the_build_and_names_the_fix(self):
+        result = self.find("3.9.6")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("python3 is Python 3.9.6", result.stderr)
+        self.assertIn("needs Python 3.10 or newer", result.stderr)
+        self.assertIn("brew install python", result.stderr)
+        self.assertIn("Homebrew's bin before /usr/bin", result.stderr)
+        result = self.find("not a version")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("did not report its version", result.stderr)
+        result = self.find()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("No python3 is on PATH", result.stderr)
+
+
 class UserInstallerTests(unittest.TestCase):
     """Test the user-side installer helpers without running installation or sudo."""
     installer = SCRIPT.with_name("install.sh")

@@ -5,7 +5,7 @@ For account setup and everyday use, see [Using Auto KVPN](usage.md).
 ## Requirements
 
 - A KAIST VPN account and a local build for this Mac. Auto KVPN is developed and used on macOS 27 with Apple silicon. Other macOS versions and Intel Macs are untested. The app records the build Mac's OS version as its minimum deployment version.
-- Apple's Command Line Tools with Swift 6, Homebrew Python 3.10 or newer, OpenConnect and Pandoc. Pandoc generates the offline help during the build. It is not part of the running app.
+- Apple's Command Line Tools with Swift 6, Homebrew Python 3.10 or newer, OpenConnect and Pandoc. The app runs the first `python3` on `PATH` at build time, and the build stops before compiling, with the fix, when that one is older, such as Apple's `/usr/bin/python3`. Pandoc generates the offline help during the build. It is not part of the running app.
 - For automatic SMS, Messages on the Mac, iPhone Text Message Forwarding, a recent KVPN message and Full Disk Access for Auto KVPN.
 - Administrator authorization for installation, removal or helper repair. Routine Connect and Disconnect need no administrator prompt.
 

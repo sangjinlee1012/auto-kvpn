@@ -255,6 +255,15 @@ def check(root):
         if words > MAXIMUM_WORDS:
             failures.append(f"{page}: {words} words, more than the limit of {MAXIMUM_WORDS}")
 
+    # The build owns the oldest Python it accepts, and the installation guide states it to the person who
+    # installs, so the two must say the same number.
+    owner = re.search(r"^minimum_python=(\S+)$", (root / "scripts/build.sh").read_text(), re.MULTILINE)
+    guide = docs / "installation.md"
+    if not owner:
+        failures.append(f"{root / 'scripts/build.sh'}: no line minimum_python=X.Y")
+    elif f"Python {owner.group(1)} or newer" not in guide.read_text():
+        failures.append(f"{guide}: does not state 'Python {owner.group(1)} or newer', the minimum in scripts/build.sh")
+
     # A page that nothing links is not read: guides are listed in the README, system pages in the index.
     # docs/README.md is the folder's own guide, found by opening the folder, so the README need not list it.
     readme = (root / "README.md").read_text()

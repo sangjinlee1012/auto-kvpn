@@ -86,12 +86,40 @@ product_version() {
     fi
 }
 
+# The oldest Python that runs the sign-in worker, whose annotations such as `str | None` need 3.10. The one owner
+# of this number: docs/installation.md states it, and scripts/check-docs.py fails when the two differ.
+minimum_python=3.10
+
+# Sets `python` to the python3 on PATH, which the app records and runs the sign-in worker with, or fails with one
+# sentence naming the interpreter, its version, the requirement and the fix. Apple's /usr/bin/python3 is too
+# old, and a build that recorded it would install an app whose every sign-in ends before it starts.
+find_python() {
+    local reported
+    local fix="Run brew install python, and put Homebrew's bin before /usr/bin on PATH."
+    if ! python=$(command -v python3); then
+        echo "No python3 is on PATH, and the sign-in worker needs Python $minimum_python or newer. $fix" >&2
+        return 1
+    fi
+    if ! reported=$("$python" -c 'import sys; print("%d.%d.%d" % sys.version_info[:3])' 2>&1) ||
+       [[ ! $reported =~ ^([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then
+        echo "$python did not report its version ($reported), and the sign-in worker needs Python $minimum_python or newer. $fix" >&2
+        return 1
+    fi
+    local major=${BASH_REMATCH[1]}
+    local minor=${BASH_REMATCH[2]}
+    if (( major < ${minimum_python%.*} || (major == ${minimum_python%.*} && minor < ${minimum_python#*.}) )); then
+        echo "$python is Python $reported, and the sign-in worker needs Python $minimum_python or newer. $fix" >&2
+        return 1
+    fi
+}
+
 prepare_build() {
     # A stable identity keeps Full Disk Access and Keychain trust across rebuilds.
     if ! /usr/bin/security find-certificate -c "$identity" >/dev/null 2>&1; then
         echo "Missing the \"$identity\" certificate. Run ./scripts/create-signing-certificate.sh once." >&2
         return 1
     fi
+    find_python || return 1
     version=$(product_version) || return 1
     commit=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
     [[ -z $(git status --porcelain 2>/dev/null) ]] || commit="$commit with local changes"
@@ -122,7 +150,7 @@ compile_helper() { compile_binary build/helper/AutoKVPNHelper Shared Helper; }
 package_app() {
     cp signin/auth_worker.py signin/kvpn_gateway.py signin/kvpn_sms.py "$app/Resources/"
     cp scripts/uninstall-system.sh build/helper/
-    command -v python3 > "$app/Resources/python-path"
+    printf '%s\n' "$python" > "$app/Resources/python-path"
     ./scripts/build-help.sh "$app/Resources"
     cp LICENSE "$app/Resources/LICENSE"
     cp macos/App/AppIcon.icns "$app/Resources/AppIcon.icns"
@@ -185,6 +213,7 @@ build_local() (
     local identity="Auto KVPN Local Signing"
     local app="build/AutoKVPN.app/Contents"
     local commit
+    local python
     local version
     # The trap also runs after Bash unwinds this function's local variables on failure.
     build_elapsed_pid=''
