@@ -83,7 +83,8 @@ Each picture has the size the app gives the view: its content's own size, within
 | `history-hover-*.png` | The history bar with the pointer on the renewal's tick: the tick highlighted, the state there and its events under the bar |
 | `history-hover-merged-*.png` | The pointer on a merged mark while the recovery is selected: the lines preview the mark, not the selection |
 | `settings-setup-*.png`, `settings-general-*.png`, `settings-account-*.png`, `settings-activity-*.png` | Each tab at the height the window takes for it: Setup with mixed readiness states and its inline item actions, General with **Show Auto KVPN in** and **Appearance**, Account with a saved account, and Activity at its stated height with twenty saved entries, whose list scrolls with its scroller beside the entries |
-| `settings-account-keychain-*.png` | Account when the saved password needs permission: **Allow Keychain Access…** leads, and the form follows under **Change the account or password** |
+| `settings-account-change-*.png` | Account after **Change Account or Password…**: the form under **Change the account or password**, with **Cancel** and **Save** |
+| `settings-account-keychain-*.png` | Account when the saved password needs permission: **Allow Keychain Access…** leads, and **Change Account or Password…** follows |
 | `menu-bar-shields-*.png` | The menu bar shield of every state, in color and monochrome, as a light or a dark menu bar draws it |
 | `dock-*.png` | The Dock icon's state badge in color and monochrome, which looks the same in both appearances |
 

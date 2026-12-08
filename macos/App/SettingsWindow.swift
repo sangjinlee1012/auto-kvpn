@@ -251,19 +251,54 @@ extension Readiness.State {
     }
 }
 
+/// The Account tab. A saved account shows as what is saved, with one button to change it, so the page never looks
+/// like a form that waits to be filled in. The form shows only when there is no account yet or after the person
+/// chooses to change it (RDY-5).
 struct AccountView: View {
     @ObservedObject var model: SetupModel
     @State private var username = ""
     @State private var password = ""
     @State private var realm = "KAIST Members"
     @State private var loaded = false
+    /// The person chose Change Account or Password… and has not saved or cancelled yet.
+    @State private var editing: Bool
+
+    /// `editing` opens the form of a saved account at once, for a picture or a test.
+    init(model: SetupModel, editing: Bool = false) {
+        self.model = model
+        _editing = State(initialValue: editing)
+    }
+
+    /// What the page is for now.
+    private enum Stage {
+        /// No account is saved: the form is the page.
+        case new
+        /// The account is saved and its password is readable: nothing to do here.
+        case saved
+        /// The account is saved and macOS asks before its password is read: Allow Keychain Access… is the one step.
+        case locked
+    }
+
+    private var stage: Stage {
+        if model.readiness.savedPasswordNeedsAccess { return .locked }
+        return model.readiness.isReady(.password) ? .saved : .new
+    }
 
     var body: some View {
-        let needsAccess = model.readiness.savedPasswordNeedsAccess
+        let stage = stage
         VStack(alignment: .leading, spacing: 16) {
-            // A saved password that needs permission has one step, which comes first. The form is then a different
-            // task with its own name, not a second way to the same result.
-            if needsAccess {
+            switch stage {
+            case .new:
+                Text("Enter your KAIST ID and password. After saving, choose Connect in Setup.")
+                    .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                form
+                Text("Use your KAIST password here. Auto KVPN stores it in your login Keychain.")
+                    .textRole(.note).foregroundStyle(.secondary)
+            case .saved:
+                if editing { change } else { saved }
+            case .locked:
+                // A saved password that needs permission has one step, which comes first. Changing the account is a
+                // different task with its own name, not a second way to the same result.
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Allow access to your saved password").textRole(.sectionHeading)
                     Text("Your KAIST password for \(model.controller.settings.username) is saved in your Keychain, and macOS "
@@ -274,48 +309,19 @@ struct AccountView: View {
                     Button("Allow Keychain Access…") { try? model.allowKeychainAccess() }.action(.prominent)
                 }
                 Divider()
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Change the account or password").textRole(.sectionHeading)
-                    Text("Only to use another KAIST ID or realm, or a changed KAIST password. Saving the same password "
-                         + "again also restores access.")
-                        .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-            } else {
-                Text(model.readiness.isReady(.password)
-                     ? "Your account is saved. You do not need to re-enter the password to connect."
-                     : "Enter your KAIST ID and password. After saving, choose Connect in Setup.")
-                    .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if editing { change } else { changeButton }
             }
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 12) {
-                GridRow {
-                    Text("KAIST ID")
-                    TextField("KAIST ID", text: $username).labelsHidden()
+            if stage == .new || editing {
+                if changesAccountDuringSMS {
+                    Text(Display.accountChangeRefused).textRole(.note).fixedSize(horizontal: false, vertical: true)
                 }
-                GridRow {
-                    Text("KAIST password")
-                    SecureField("Enter to save changes", text: $password)
-                        .accessibilityLabel("KAIST password")
+                HStack {
+                    Spacer()
+                    if editing { Button("Cancel") { stopEditing() }.keyboardShortcut(.cancelAction).action() }
+                    Button("Save") { saveAccount() }.keyboardShortcut(.defaultAction).action()
+                        .disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty
+                                  || changesAccountDuringSMS)
                 }
-                GridRow {
-                    Text("Realm")
-                    Picker("Realm", selection: $realm) {
-                        ForEach(["KAIST Members", "Visitors", "Graduates"], id: \.self) { Text($0) }
-                    }.labelsHidden()
-                }
-            }
-            Text(model.readiness.isReady(.password)
-                 ? "Saving a password for this account keeps a working tunnel connected. Changing the KAIST ID or realm starts a new connection."
-                 : "Use your KAIST password here. Auto KVPN stores it in your login Keychain.")
-                .textRole(.note).foregroundStyle(.secondary)
-            if changesAccountDuringSMS {
-                Text(Display.accountChangeRefused).textRole(.note).fixedSize(horizontal: false, vertical: true)
-            }
-            HStack {
-                Spacer()
-                // Return saves, except while Allow Keychain Access is the one needed step.
-                Button("Save") { saveAccount() }.keyboardShortcut(needsAccess ? nil : .defaultAction).action()
-                    .disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty
-                              || changesAccountDuringSMS)
             }
             // The result of Save or Allow Keychain Access has its room at the page's end before it appears (STA-18).
             PageEndFeedback(feedback: model.feedback[.account], capacity: AccountView.resultLines, role: .note)
@@ -324,9 +330,83 @@ struct AccountView: View {
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            username = model.controller.settings.username
-            realm = model.controller.settings.realm
+            loadSaved()
         }
+    }
+
+    /// The saved account as plain text, with the one button that opens the form.
+    @ViewBuilder private var saved: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Your KAIST account is saved").textRole(.sectionHeading)
+            Text("Auto KVPN signs in with it. Nothing needs to be typed here.")
+                .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 12) {
+            GridRow {
+                Text("KAIST ID").foregroundStyle(.secondary)
+                Text(model.controller.settings.username).textSelection(.enabled)
+            }
+            GridRow {
+                Text("KAIST password").foregroundStyle(.secondary)
+                Text("Saved in your login Keychain")
+            }
+            GridRow {
+                Text("Realm").foregroundStyle(.secondary)
+                Text(model.controller.settings.realm)
+            }
+        }
+        changeButton
+    }
+
+    private var changeButton: some View {
+        HStack {
+            Spacer()
+            Button("Change Account or Password…") { loadSaved(); editing = true }.action()
+        }
+    }
+
+    /// The form under its own name, after the person chose to change the saved account.
+    @ViewBuilder private var change: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Change the account or password").textRole(.sectionHeading)
+            Text("Only to use another KAIST ID or realm, or a changed KAIST password. Saving needs the KAIST password, "
+                 + "also when only the ID or realm changes.")
+                .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        form
+        Text("Saving a password for this account keeps a working tunnel connected. Changing the KAIST ID or realm starts a new connection.")
+            .textRole(.note).foregroundStyle(.secondary)
+    }
+
+    private var form: some View {
+        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 12) {
+            GridRow {
+                Text("KAIST ID")
+                TextField("KAIST ID", text: $username).labelsHidden()
+            }
+            GridRow {
+                Text("KAIST password")
+                SecureField("", text: $password).accessibilityLabel("KAIST password")
+            }
+            GridRow {
+                Text("Realm")
+                Picker("Realm", selection: $realm) {
+                    ForEach(["KAIST Members", "Visitors", "Graduates"], id: \.self) { Text($0) }
+                }.labelsHidden()
+            }
+        }
+    }
+
+    /// The fields show the saved account, and no password.
+    private func loadSaved() {
+        username = model.controller.settings.username
+        realm = model.controller.settings.realm
+        password = ""
+    }
+
+    private func stopEditing() {
+        editing = false
+        loadSaved()
     }
 
     /// The most lines a result sentence takes, such as a Keychain error.
@@ -343,5 +423,6 @@ struct AccountView: View {
         // The result shows as Account's feedback.
         guard (try? model.saveAccount(username: username, password: password, realm: realm)) != nil else { return }
         password = ""
+        editing = false
     }
 }

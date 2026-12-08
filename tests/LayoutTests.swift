@@ -88,8 +88,8 @@ struct LayoutTests {
         // The window takes each tab's own height, not one height for all.
         #expect(Set(heights.values).count == heights.count, "Tab heights: \(heights)")
 
-        // Account at its tallest: a saved password that needs permission leads with Allow Keychain Access, and the
-        // form follows under its own heading.
+        // Account when a saved password needs permission: Allow Keychain Access leads, and the button to change the
+        // account follows.
         let locked = SetupModel(controller: controller, checks: SetupChecks(
             password: { _ in .unreadable(.denied(errSecInteractionNotAllowed)) }, messages: { $0(.read(lastText: nil)) },
             notifications: { $0(.enabled) }), appVersion: applicationVersion)
@@ -105,7 +105,10 @@ struct LayoutTests {
         let cutOff = overflows(in: lockedContent).filter { $0 > rounding }
         #expect(cutOff.isEmpty, "Account with Keychain access needed scrolls by \(cutOff) points.")
         #expect(lockedContent.bounds.height <= SettingsLayout.maxContentHeight(visibleHeight: ScreenRoom.smallestVisibleHeight))
-        #expect(lockedContent.bounds.height > heights["account"] ?? .infinity)
+        // Account at its tallest, with the form open below Allow Keychain Access, still fits the smallest screen.
+        let tallest = await fittedHeight(AccountView(model: locked, editing: true), width: SettingsLayout.width)
+        #expect(tallest + lockedContent.bounds.height - (await fittedHeight(AccountView(model: locked), width: SettingsLayout.width))
+                <= SettingsLayout.maxContentHeight(visibleHeight: ScreenRoom.smallestVisibleHeight))
     }
 
     /// The status panel in every state the view pictures show, with its sections closed, takes its content's height

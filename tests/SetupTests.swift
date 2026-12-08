@@ -1,6 +1,7 @@
 // Setup's check round and actions use synthetic responses. No Keychain, Messages, helper or notification
 // access occurs.
 import AppKit
+import SwiftUI
 import Testing
 @testable import KVPNCore
 
@@ -14,6 +15,38 @@ struct SetupTests {
         fixture.controller.refresh()
         return SetupModel(controller: fixture.controller, checks: checks, appVersion: "test", storePassword: storePassword,
                           authorizePassword: authorizePassword, sendTestAlert: sendTestAlert)
+    }
+
+    /// Whether the Account tab of `model` draws a password field.
+    @MainActor private func showsPasswordField(_ model: SetupModel, editing: Bool = false) -> Bool {
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        let host = NSHostingView(rootView: AccountView(model: model, editing: editing).frame(width: SettingsLayout.width))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: SettingsLayout.width, height: 600), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        return all(host).contains { $0 is NSSecureTextField }
+    }
+
+    /// A saved account shows no field to fill in, readable or waiting for permission. The form is there with no
+    /// account saved, and after Change Account or Password….
+    /// Checks RDY-5.
+    @Test @MainActor func aSavedAccountShowsNoPasswordFieldUntilThePersonChoosesToChangeIt() {
+        _ = NSApplication.shared
+        func model(_ password: PasswordCheck) -> SetupModel {
+            let model = Self.model(ControllerFixture(), checks: SetupChecks(
+                password: { _ in password }, messages: { $0(.read(lastText: nil)) }, notifications: { $0(.enabled) }))
+            model.refresh()
+            return model
+        }
+        let saved = model(.readable)
+        let locked = model(.unreadable(.denied(errSecInteractionNotAllowed)))
+        #expect(locked.readiness.savedPasswordNeedsAccess)
+        #expect(!showsPasswordField(saved))
+        #expect(!showsPasswordField(locked))
+        #expect(showsPasswordField(saved, editing: true))
+        #expect(showsPasswordField(locked, editing: true))
+        #expect(showsPasswordField(model(.missing)))
     }
 
     @Test func keychainAuthorizationRefreshesAccountReadinessWhileOtherChecksArePending() throws {

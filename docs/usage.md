@@ -15,7 +15,7 @@ The first time Auto KVPN runs, and after each installation, it opens **Settings 
 | **Notifications** | macOS allows Auto KVPN's alerts. |
 | **Automatic SMS** | The switch is on. |
 
-1. Under **KAIST password**, choose **Open Account Settings…**. Enter your KAIST ID, KAIST password and realm, then choose **Save**. The password stays in your login Keychain. If Setup shows your account is saved, the password field still stays blank. Credentials of the older `kvpn` terminal tool are not imported.
+1. Under **KAIST password**, choose **Open Account Settings…**. Enter your KAIST ID, KAIST password and realm, then choose **Save**. The password stays in your login Keychain. Account then shows what is saved, with no field to fill in. To use another KAIST ID or realm, or a changed password, choose **Change Account or Password…** there. Credentials of the older `kvpn` terminal tool are not imported.
 2. Back in **Setup**, choose **Connect**. The status opens, in the panel at the menu bar shield or in the status window, and shows sign-in progress and any required action. If **System helper** has a problem, follow its repair or installation instructions first.
 3. If the app asks for the SMS code, choose **Enter Verification Code…** and type the current code. Once connected, Auto KVPN renews and restores the connection until you disconnect.
 
@@ -23,7 +23,7 @@ For automatic SMS codes, turn on **Text Message Forwarding** for this Mac in the
 
 **Send Test Notification** reports whether macOS accepted the test and where to look, without touching the VPN. Focus can still suppress presentation.
 
-If a saved account needs permission, choose **Settings → Account → Allow Keychain Access…**, which Account then shows first. In the macOS dialog, choose **Always Allow** to permit later launches. You do not need to re-enter the KAIST password. The form below it, **Change the account or password**, is for another KAIST ID or realm or a changed password. Saving the same password there also restores access, so either way works, but only the first needs nothing typed. Setup verifies that the password can be read without a prompt.
+If a saved account needs permission, choose **Settings → Account → Allow Keychain Access…**, which Account then shows first. In the macOS dialog, choose **Always Allow** to permit later launches. You do not need to re-enter the KAIST password. **Change Account or Password…** below it is for another KAIST ID or realm or a changed password. Saving the same password there also restores access, so either way works, but only the first needs nothing typed. Setup verifies that the password can be read without a prompt.
 
 The app keeps the KAIST password in memory while a connection is requested, including through sleep and renewal. After an upgrade or an app restart it reads the password once, without a dialog, as soon as it finds the existing session. Disconnect, changing accounts, a rejected password or app exit clears that copy. It is never written outside Keychain. Saving a password for the same account keeps a working tunnel. Changing the KAIST ID or realm restarts the connection. While a sign-in waits for its SMS code, **Save** of another account is disabled and says why, because a new sign-in would request another code.
 

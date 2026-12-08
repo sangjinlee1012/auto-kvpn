@@ -294,8 +294,12 @@ struct RenderViews {
             try render(SettingsView(model: setup, preferences: preferences, activityStore: store, maxHeight: room),
                        named: "settings-\(tab)", in: folder)
         }
+        // Account after Change Account or Password…: the form under its own heading, with Cancel and Save.
+        try render(AccountView(model: setup, editing: true).padding(.horizontal, SettingsLayout.pageMargin)
+                       .padding(.vertical, SettingsLayout.pageVerticalMargin).frame(width: SettingsLayout.width),
+                   named: "settings-account-change", in: folder)
         // Account when the saved password needs permission, as after a reinstall: Allow Keychain Access leads, and the
-        // form follows under its own heading.
+        // button to change the account follows.
         let locked = SetupModel(controller: controller, checks: SetupChecks(
             password: { _ in .unreadable(.denied(errSecInteractionNotAllowed)) }, messages: { $0(.unreadable(.permission)) },
             notifications: { $0(.enabled) }), appVersion: applicationVersion)
