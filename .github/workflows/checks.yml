@@ -1,6 +1,8 @@
 name: Checks
 on:
-  # Automatic runs resume when preparing 1.0.0. Pre-release iteration uses local tests.
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
