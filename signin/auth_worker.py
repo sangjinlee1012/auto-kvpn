@@ -17,8 +17,10 @@ from kvpn_sms import SMSReader, SMSError
 ERROR_KINDS = ("replacement-expired", "session", "code", "code-refused", "account", "verification", "security",
                "protocol", "network", "unexpected")
 
-# Causes the person can fix while a code is pending. The others need a code typed by hand.
-RECOVERABLE = {"permission", "no-messages"}
+# Causes that can clear while a code is pending, so Messages is tried again at each tick: the person can fix
+# `permission` and `no-messages`, and a `database` query over its time budget, a busy Messages, may finish next
+# time. With `no-sender` the code is typed by hand.
+RECOVERABLE = {"permission", "no-messages", "database"}
 
 
 def emit(value):
@@ -73,8 +75,8 @@ def obtain_code(send, expires_at, automatic=True):
                     and time.monotonic() < deadline):
                 return value
         if sender is None and problem is not None and problem.reason in RECOVERABLE:
-            # The person may fix the cause while the code is pending, for example by turning on
-            # Full Disk Access. Only texts dated after the request can then supply the code.
+            # The cause may clear while the code is pending, for example when the person turns on Full
+            # Disk Access. Only texts dated after the request can then supply the code.
             try:
                 sender = reader.find_sender()
                 mark = (0, requested_at)

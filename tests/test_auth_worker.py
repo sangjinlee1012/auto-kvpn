@@ -192,6 +192,24 @@ class CodeWaitTests(unittest.TestCase):
         self.assertEqual(emit.call_args_list[-2].args[0], {"event": "code", "automatic": True, "deadline": 800.0})
         self.assertEqual(emit.call_args.args[0], {"event": "code-read"})
 
+    def test_a_busy_messages_database_is_read_again_at_the_next_tick(self):
+        """Checks SGN-1. One query over its time budget does not end automatic reading for the attempt."""
+        reader = Mock()
+        reader.find_sender.return_value = "KAIST-SENDER"
+        reader.mark.return_value = (10, 400)
+        reader.fresh_code.side_effect = [SMSError("database"), "123456"]
+        with patch.object(auth_worker, "SMSReader", return_value=reader), \
+             patch.object(auth_worker, "emit") as emit, \
+             patch.object(auth_worker.time, "time", return_value=500.0), \
+             patch.object(auth_worker.time, "monotonic", side_effect=clock(0, *range(1, 20), 301)), \
+             patch.object(auth_worker.select, "select", return_value=([], [], [])):
+            self.assertEqual(auth_worker.obtain_code(Mock(return_value=ACCEPTED), 800.0), "123456")
+        events = [call.args[0] for call in emit.call_args_list]
+        self.assertIn({"event": "code", "automatic": False, "reason": "database", "deadline": 800.0}, events)
+        self.assertEqual(events[-2:], [{"event": "code", "automatic": True, "deadline": 800.0}, {"event": "code-read"}])
+        # Only texts after the request can supply the code once reading resumes.
+        self.assertEqual(reader.fresh_code.call_args.args, ("KAIST-SENDER", (0, 500)))
+
     def test_timeout_keeps_the_reason_codes_were_not_read(self):
         reader = Mock()
         reader.find_sender.side_effect = SMSError("no-sender")

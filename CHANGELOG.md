@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A Messages database that is busy for one read no longer stops automatic code reading for the rest of the sign-in. The next read, two seconds later, tries again.
 - When launchd will not start the login item for a copy opened from Finder, **Recent Diagnostic Messages** says that this copy runs by itself without being restarted after a crash, with launchctl's answers.
 - When the **Automatic SMS** setting cannot be saved, Setup says why in that item's sentence and **Recent Diagnostic Messages** keeps it. The switch kept its saved value without a word before.
 - A sign-in that ends with "Sign-in ended without a session" now leaves the reason in **Recent Diagnostic Messages**: the worker's exit status, and the exception and the file, line and function of the innermost frames from its error output, never its text. Worker output the app does not read is noted the same way.
