@@ -139,12 +139,16 @@ def link_failures(page):
     return failures
 
 
-def root_folders(root):
-    """The repository's top-level folders that hold tracked files, so ignored output such as build/ is skipped.
-    Hidden folders hold tool configuration, and GitHub would show .github/README.md instead of the root README."""
+def tracked_files(root):
+    """The repository's tracked files, relative to its root, so ignored output such as build/ is never read."""
     listed = subprocess.run(["git", "-C", str(root), "ls-files"], capture_output=True, text=True, check=True).stdout
-    return sorted({root / line.split("/", 1)[0] for line in listed.splitlines()
-                   if "/" in line and not line.startswith(".")})
+    return listed.splitlines()
+
+
+def root_folders(root):
+    """The repository's top-level folders that hold tracked files. Hidden folders hold tool configuration, and
+    GitHub would show .github/README.md instead of the root README."""
+    return sorted({root / line.split("/", 1)[0] for line in tracked_files(root) if "/" in line and not line.startswith(".")})
 
 
 # The tracked files a repository root may hold: what tools and readers look for there by convention.
@@ -153,8 +157,7 @@ ROOT_FILES = {".gitignore", "AGENTS.md", "CHANGELOG.md", "LICENSE", "Package.swi
 
 def root_files(root):
     """The tracked files directly at the repository's root."""
-    listed = subprocess.run(["git", "-C", str(root), "ls-files"], capture_output=True, text=True, check=True).stdout
-    return sorted(line for line in listed.splitlines() if "/" not in line)
+    return sorted(line for line in tracked_files(root) if "/" not in line)
 
 
 def check(root):

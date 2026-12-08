@@ -15,6 +15,8 @@ import re
 import sys
 from pathlib import Path
 
+from swift_check import line_failures, run
+
 OWNER = Path("macos/App/Palette.swift")
 
 HUES = r"(?:red|orange|yellow|green|mint|teal|cyan|blue|indigo|purple|pink|brown|gray|grey|black|white)"
@@ -32,40 +34,11 @@ FIXED = [
     (re.compile(r"\b(?:primary|secondary|tertiary|quaternary)\s*\.\s*opacity\s*\("), "an opacity set by hand on a color"),
     (re.compile(r"\bColor\s*\.\s*\w+\s*\.\s*opacity\s*\("), "an opacity set by hand on a color"),
 ]
-STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
-
-
-def code(line):
-    """The line without string literals and its `//` comment, because prose such as "the lock stays white" is no color."""
-    return STRING.sub('""', line).split("//", 1)[0]
 
 
 def check(root):
-    failures = []
-    for path in sorted((root / "macos").rglob("*.swift")):
-        if path.relative_to(root) == OWNER:
-            continue
-        for number, line in enumerate(path.read_text().splitlines(), 1):
-            text = code(line)
-            for pattern, what in FIXED:
-                match = pattern.search(text)
-                if match:
-                    failures.append(f"{path.relative_to(root)}:{number}: {what} outside {OWNER}: '{match.group(0)}'")
-                    break
-    return failures
-
-
-def main():
-    root = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent)
-    failures = check(root)
-    for failure in failures:
-        print(failure)
-    if failures:
-        print(f"check-colors: {len(failures)} failures")
-        return 1
-    print("check-colors: ok")
-    return 0
+    return line_failures(root, FIXED, OWNER, {OWNER})
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run("check-colors", check))

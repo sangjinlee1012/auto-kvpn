@@ -4,4 +4,5 @@ The project's tools: the offline check, the build, the installer and uninstaller
 text, scrolling and release checks. Start with `./scripts/test.sh` for a change and `./scripts/build.sh` for a signed build.
 
 The [project tools table](../docs/development.md#project-tools) in the development guide lists every tool with
-its purpose, how to run it and what it enforces.
+its purpose, how to run it and what it enforces. `swift_check.py` is no tool of its own: it holds what the four
+Swift source checks share.

@@ -14,6 +14,8 @@ import re
 import sys
 from pathlib import Path
 
+from swift_check import line_failures, run
+
 OWNER = Path("macos/App/Scrolling.swift")
 
 # Each pattern with what it finds. `List` and `Table` count only where a view is built, so that a name such as
@@ -24,40 +26,11 @@ BY_HAND = [
     (re.compile(r"\bScrollViewReader\b"), "a scroll position set by hand"),
     (re.compile(r"\bNSScrollView\b"), "an AppKit scroll view"),
 ]
-STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
-
-
-def code(line):
-    """The line without string literals and its `//` comment."""
-    return STRING.sub('""', line).split("//", 1)[0]
 
 
 def check(root):
-    failures = []
-    for path in sorted((root / "macos").rglob("*.swift")):
-        if path.relative_to(root) == OWNER:
-            continue
-        for number, line in enumerate(path.read_text().splitlines(), 1):
-            text = code(line)
-            for pattern, what in BY_HAND:
-                match = pattern.search(text)
-                if match:
-                    failures.append(f"{path.relative_to(root)}:{number}: {what} outside {OWNER}: '{match.group(0)}'")
-                    break
-    return failures
-
-
-def main():
-    root = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent)
-    failures = check(root)
-    for failure in failures:
-        print(failure)
-    if failures:
-        print(f"check-scrolling: {len(failures)} failures")
-        return 1
-    print("check-scrolling: ok")
-    return 0
+    return line_failures(root, BY_HAND, OWNER, {OWNER})
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run("check-scrolling", check))

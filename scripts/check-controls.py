@@ -15,6 +15,8 @@ import re
 import sys
 from pathlib import Path
 
+from swift_check import run, swift_files
+
 OWNER = Path("macos/App/Controls.swift")
 
 # Each modifier with what it sets, found anywhere outside the owner.
@@ -132,10 +134,8 @@ def chain_fonts(text, start):
 
 def check(root):
     failures = []
-    for path in sorted((root / "macos").rglob("*.swift")):
+    for path in swift_files(root, {OWNER}):
         relative = path.relative_to(root)
-        if relative == OWNER:
-            continue
         text = blank(path.read_text())
         found = []
         for pattern, what in BY_HAND:
@@ -148,17 +148,5 @@ def check(root):
     return failures
 
 
-def main():
-    root = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent)
-    failures = check(root)
-    for failure in failures:
-        print(failure)
-    if failures:
-        print(f"check-controls: {len(failures)} failures")
-        return 1
-    print("check-controls: ok")
-    return 0
-
-
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run("check-controls", check))
