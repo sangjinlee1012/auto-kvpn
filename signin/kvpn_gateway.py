@@ -203,6 +203,7 @@ def redact_reply(value):
 
 @dataclass(frozen=True)
 class Account:
+    """The KAIST account of one sign-in. The password lives only in this worker's memory."""
     username: str
     password: str
     realm: str

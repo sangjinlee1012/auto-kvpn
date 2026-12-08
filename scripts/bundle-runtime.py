@@ -1,4 +1,9 @@
-"""Bundle local OpenConnect and its dylibs so the installed root runtime is immutable."""
+"""Copy Homebrew's OpenConnect and its whole chain of dynamic libraries into build/helper/runtime, point their load
+paths at that private folder and sign the copies, so the installed root runtime is immutable.
+
+Usage: python3 scripts/bundle-runtime.py, run by scripts/build.sh. Fails on a relative dependency or two libraries
+with one name.
+"""
 from pathlib import Path
 import shutil
 import subprocess
@@ -13,6 +18,7 @@ EXPECTED_NOTICES = ("will invalidate the code signature", "replacing existing si
 
 
 def quietly(command):
+    """Run `command`, showing its output except the expected signature notices, and fail when it fails."""
     result = subprocess.run(command, capture_output=True, text=True)
     for line in (result.stdout + result.stderr).splitlines():
         if not any(notice in line for notice in EXPECTED_NOTICES):
@@ -21,11 +27,13 @@ def quietly(command):
 
 
 def dependencies(path):
+    """The load paths of the dynamic libraries the binary at `path` names, as otool lists them."""
     output = subprocess.check_output(["/usr/bin/otool", "-L", str(path)], text=True)
     return [line.strip().split(" (", 1)[0] for line in output.splitlines()[1:]]
 
 
 def main():
+    """Copy the runtime, rewrite its load paths, sign it and record its version in build/runtime-version.txt."""
     binary = shutil.which("openconnect")
     if not binary:
         raise SystemExit("Install OpenConnect with Homebrew first: brew install openconnect")

@@ -3,9 +3,9 @@ import io
 import json
 import unittest
 import urllib.error
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-import support  # noqa: F401  (sets the import path)
+import support
 import kvpn_gateway as gateway
 from kvpn_gateway import Account, ExistingSessionError, GatewayError
 
@@ -113,18 +113,17 @@ class SessionLimitTests(unittest.TestCase):
                 self.assertIsNone(self.limit(value))
 
     def test_optional_session_metadata_failure_does_not_discard_a_valid_sign_in(self):
-        with patch.object(gateway, "_request", side_effect=GatewayError("Unexpectedly large metadata page")):
+        with patch.object(gateway, "_request", side_effect=GatewayError("large-page")):
             self.assertIsNone(gateway._Gateway().max_session_seconds())
 
     def test_optional_metadata_does_not_suppress_a_security_failure(self):
-        with patch.object(gateway, "_request", side_effect=gateway.GatewaySecurityError("Unsafe redirect")):
+        with patch.object(gateway, "_request", side_effect=gateway.GatewaySecurityError("redirect")):
             with self.assertRaises(gateway.GatewaySecurityError):
                 gateway._Gateway().max_session_seconds()
 
 
 class RequestDestinationTests(unittest.TestCase):
     def test_manual_redirect_requests_preserve_http_service_failures(self):
-        from unittest.mock import Mock
         for status in (403, 429, 503):
             with self.subTest(status=status):
                 response = io.BytesIO(b"Service unavailable")
@@ -140,7 +139,6 @@ class RequestDestinationTests(unittest.TestCase):
                 self.assertTrue(response.closed)
 
     def test_oversized_authentication_page_is_rejected_with_bounded_read(self):
-        from unittest.mock import Mock
         response = io.BytesIO(b"a" * (gateway.MAXIMUM_PAGE_BYTES + 500))
         response.geturl = lambda: gateway.GATEWAY
         response.getcode = lambda: 200
@@ -151,7 +149,6 @@ class RequestDestinationTests(unittest.TestCase):
             gateway._request(opener, gateway.GATEWAY)
 
     def test_untrusted_destination_is_rejected_before_the_request(self):
-        from unittest.mock import Mock
         for url in ("http://kvpn.kaist.ac.kr/login", "https://other.test/login",
                     "https://kvpn.kaist.ac.kr@other.test/login"):
             with self.subTest(url=url):
@@ -233,6 +230,7 @@ class StepCodeTests(unittest.TestCase):
         raised = (support.string_literals("kvpn_gateway.py", call="GatewayError")
                   | support.string_literals("auth_worker.py", call="GatewayError"))
         self.assertEqual(raised, set(gateway.GATEWAY_STEPS))
+
 
 if __name__ == "__main__":
     unittest.main()

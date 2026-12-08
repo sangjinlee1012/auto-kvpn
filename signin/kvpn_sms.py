@@ -66,6 +66,8 @@ def _message_text(text, attributed_body):
 
 
 class SMSReader:
+    """Reads the Messages database at `path`, by default this user's, read-only and within a time budget."""
+
     def __init__(self, path=None):
         self.path = Path(path or Path.home() / "Library/Messages/chat.db")
 
@@ -149,7 +151,6 @@ class SMSReader:
             if code is not None:
                 newest = code
         return newest
-
 
     def last_text_at(self, sender):
         """When the newest KVPN code text from `sender` in the search window arrived, in Unix seconds."""

@@ -8,7 +8,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-import support  # noqa: F401
+import support
 from kvpn_sms import APPLE_EPOCH, SMSError, SMSReader, extract_code, readiness
 
 
@@ -152,6 +152,7 @@ class ReasonCodeTests(unittest.TestCase):
         # The app reads REASONS through WorkerCodeTests, so a reason missing from it has no sentence.
         import kvpn_sms
         self.assertEqual(support.string_literals("kvpn_sms.py", call="SMSError"), set(kvpn_sms.REASONS))
+
 
 if __name__ == "__main__":
     unittest.main()

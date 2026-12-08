@@ -1,4 +1,5 @@
-"""Built transport isolation checks. The build runs this lane without root or VPN access."""
+"""The packaged OpenConnect runtime under its sandbox profile: it loads, runs its network hook, and can neither read
+user configuration nor start other programs. scripts/build.sh runs these after packaging, without root or VPN access."""
 import os
 from pathlib import Path
 import subprocess

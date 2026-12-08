@@ -22,6 +22,7 @@ RECOVERABLE = {"permission", "no-messages"}
 
 
 def emit(value):
+    """Send one event to the app as a JSON line on standard output."""
     print(json.dumps(value), flush=True)
 
 
@@ -145,6 +146,8 @@ def confirm_replacement(expires_at):
 
 
 def main():
+    """Run one sign-in from the account request on standard input, and report each step and its end on standard
+    output, one JSON event per line."""
     try:
         value = json.loads(sys.stdin.readline(16_384))
         if not isinstance(value, dict) or set(value) != {"username", "password", "realm", "expires_at", "automatic_sms"}:
@@ -196,6 +199,7 @@ def main():
     except Exception as error:
         # Only the exception type is reported: its text could contain page content.
         emit({"event": "error", "kind": "unexpected", "error_type": type(error).__name__})
+
 
 if __name__ == "__main__":
     main()

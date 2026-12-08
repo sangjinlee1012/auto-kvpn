@@ -6,7 +6,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-import support  # noqa: F401
+import support
 import auth_worker
 from kvpn_gateway import (AccountRejected, CodeRequestRefused, CodeRequestReply, ExistingSessionError, GatewayError,
                           GatewaySecurityError, VerificationRejected)
@@ -237,7 +237,6 @@ class CodeWaitTests(unittest.TestCase):
                 auth_worker.obtain_code(Mock(return_value=ACCEPTED), EXPIRES_AT)
 
 
-
 class ExistingSessionTests(unittest.TestCase):
     def test_confirmation_resumes_one_verified_sign_in_without_another_sms(self):
         expiry = time.time() + 300
@@ -319,6 +318,7 @@ class ErrorKindTests(unittest.TestCase):
     def test_every_emitted_error_kind_is_in_the_shared_set(self):
         # The app reads ERROR_KINDS through WorkerCodeTests, so a kind missing from it has no sentence.
         self.assertEqual(support.string_literals("auth_worker.py", key="kind"), set(auth_worker.ERROR_KINDS))
+
 
 if __name__ == "__main__":
     unittest.main()
