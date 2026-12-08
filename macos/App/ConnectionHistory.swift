@@ -6,9 +6,13 @@ struct ConnectionCountsRow: View {
     let counts: ConnectionCounts
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        // Each count takes its label's own width and the room left is shared between them, so the longest label
+        // keeps one line in the panel, the narrowest surface.
+        HStack(alignment: .top, spacing: 0) {
             count("Recovered automatically", counts.automaticRecoveries)
+            Spacer(minLength: 8)
             count("Recovered after your action", counts.recoveriesAfterAction)
+            Spacer(minLength: 8)
             count("Completed renewals", counts.completedRenewals)
         }
     }
@@ -16,9 +20,8 @@ struct ConnectionCountsRow: View {
     private func count(_ title: String, _ value: Int) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(value.formatted()).textRole(.figure)
-            Text(title).textRole(.note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(title).textRole(.note).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.9)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(value.formatted())

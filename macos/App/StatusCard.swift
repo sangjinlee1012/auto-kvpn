@@ -300,6 +300,13 @@ struct StatusCard: View {
             }.pickerStyle(.segmented).labelsHidden()
             let recoveries = snapshot.statistics.recoveries(in: period, at: snapshot.capturedAt)
             let assisted = recoveries.filter(\.neededAttention).count
+            // The period's totals sit under the control that sets the period, as in Activity, so choosing a period
+            // shows them change. Then the bar, what a point of it shows, and last the key to read the bar.
+            ConnectionCountsRow(counts: ConnectionCounts(
+                automaticRecoveries: recoveries.count - assisted,
+                recoveriesAfterAction: assisted,
+                completedRenewals: snapshot.statistics.renewalCount(in: period, at: snapshot.capturedAt)
+            ))
             // The period's summary shows in the history's selection area while nothing is pointed at or selected.
             ConnectionTimeline(statistics: snapshot.statistics, at: snapshot.capturedAt, period: period, selectedTime: $selectedTime,
                                summary: [
@@ -309,11 +316,6 @@ struct StatusCard: View {
                                    } ?? "No recovery in the \(period.span)",
                                    "Recorded since \(time(snapshot.statistics.monitoringSince)). Blank time has no record.",
                                ])
-            ConnectionCountsRow(counts: ConnectionCounts(
-                automaticRecoveries: recoveries.count - assisted,
-                recoveriesAfterAction: assisted,
-                completedRenewals: snapshot.statistics.renewalCount(in: period, at: snapshot.capturedAt)
-            )).padding(.top, 4)
         }
     }
 

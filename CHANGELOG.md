@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **History** shows the period's three counts right under the period picker, as Activity does, then the bar, then what a point of it shows, and ends with the color legend and symbol key. Each count's label keeps one line.
 - Setup no longer keeps an empty line under **Notifications**, and Activity none above its counts. A test notification's result and Activity's failure to clear now show in the place of a sentence that is there anyway, for their lifetime.
 - Account says which step a saved password needs. When a KAIST password is saved but macOS asks before Auto KVPN reads it, as after a reinstall, Account leads with **Allow Keychain Access…** as its one prominent action and says nothing needs typing, and the form follows under **Change the account or password**. When no password is saved, Setup says so and Account shows only the form. Before, one sentence covered both cases and the two routes had no word on which to use.
 - A sentence that reports what an action did no longer stays for good. "macOS accepted the test. Look for a banner.", Account's "Saved." and Keychain results, a comparison that could not run and Activity that could not be cleared end after a minute, when the next action replaces them, and when their place is left: another Settings tab, Settings closing, or the panel opening again. Each keeps its room, so nothing moves when it ends.
