@@ -24,6 +24,18 @@ struct LayoutTests {
         return found
     }
 
+    /// The visible scroll views under `view` whose content fits but which still bounce under a trackpad or a wheel,
+    /// which moves content that has nowhere to scroll.
+    private func bouncingWhileFitting(in view: NSView) -> [NSScrollView] {
+        var found: [NSScrollView] = []
+        if let scroll = view as? NSScrollView, !scroll.isHiddenOrHasHiddenAncestor, let document = scroll.documentView,
+           document.frame.height <= scroll.contentView.bounds.height + rounding, scroll.verticalScrollElasticity != .none {
+            found.append(scroll)
+        }
+        for subview in view.subviews { found += bouncingWhileFitting(in: subview) }
+        return found
+    }
+
     private func tabView(in view: NSView) -> NSTabView? {
         if let tabs = view as? NSTabView { return tabs }
         return view.subviews.lazy.compactMap { tabView(in: $0) }.first
@@ -68,6 +80,7 @@ struct LayoutTests {
             #expect(content.bounds.contains(frame), "The \(tab) tab view, \(frame), lies outside the window's content, \(content.bounds).")
             let cutOff = overflows(in: content).filter { $0 > rounding }
             #expect(cutOff.isEmpty, "The \(tab) tab scrolls by \(cutOff) points in a window of \(content.bounds.size).")
+            #expect(bouncingWhileFitting(in: content).isEmpty, "The \(tab) tab fits but bounces when scrolled.")
             #expect(content.bounds.height <= SettingsLayout.maxContentHeight(visibleHeight: ScreenRoom.smallestVisibleHeight))
             heights[tab] = content.bounds.height
         }
@@ -99,6 +112,7 @@ struct LayoutTests {
             panel.view.layoutSubtreeIfNeeded()
             let cutOff = overflows(in: panel.view).filter { $0 > rounding }
             #expect(cutOff.isEmpty, "\(name) scrolls by \(cutOff) points in a panel of \(size).")
+            #expect(bouncingWhileFitting(in: panel.view).isEmpty, "\(name) fits but bounces when scrolled.")
         }
 
         // The window of the tallest state, with no frame saved by an earlier run of the tests.
@@ -113,8 +127,109 @@ struct LayoutTests {
         if presenter.windowContentHeight() <= room {
             let cutOff = overflows(in: content).filter { $0 > rounding }
             #expect(cutOff.isEmpty, "The window scrolls by \(cutOff) points at \(content.bounds.size).")
+            #expect(bouncingWhileFitting(in: content).isEmpty, "The window fits but bounces when scrolled.")
         }
         window.close()
+    }
+
+    /// The history's height, and so the panel's, is the same with nothing under the pointer, with the pointer on a
+    /// tick of one event, and with a merged tick selected, which shows the most lines, in every period. Nothing
+    /// else in the panel changes with the pointer or the selection, so the history's own height decides the
+    /// panel's.
+    /// Checks STA-18.
+    @Test func hoverAndSelectionNeverChangeTheHistorysHeight() throws {
+        _ = NSApplication.shared
+        let width = Double(StatusLayout.width - 2 * StatusLayout.margin)
+        var heights: [String: CGFloat] = [:]
+        for period in HistoryPeriod.allCases {
+            // One lone event halfway along the bar, and five events within four seconds near its end, which merge.
+            let lone = now.addingTimeInterval(-period.seconds / 2)
+            let merged = (0..<5).map { now.addingTimeInterval(-60 + Double($0)) }
+            var statistics = Statistics(startedAt: now.addingTimeInterval(-period.seconds))
+            statistics.recordMarks([HistoryMark(time: lone, kind: .action(.connect))]
+                + merged.map { HistoryMark(time: $0, kind: .action(.retryNow)) }, at: now)
+            let cases: [(String, ConnectionTimeline)] = [
+                ("no pointer", ConnectionTimeline(statistics: statistics, at: now, period: period, selectedTime: .constant(nil))),
+                ("pointer on one event", ConnectionTimeline(statistics: statistics, at: now, period: period, selectedTime: .constant(nil), pointerX: width / 2)),
+                ("merged tick selected", ConnectionTimeline(statistics: statistics, at: now, period: period, selectedTime: .constant(merged.last))),
+                ("time selected", ConnectionTimeline(statistics: statistics, at: now, period: period,
+                                                     selectedTime: .constant(now.addingTimeInterval(-period.seconds / 4)))),
+            ]
+            for (name, timeline) in cases {
+                heights["\(period.rawValue), \(name)"] = fittedHeight(timeline, width: width)
+            }
+        }
+        #expect(Set(heights.values).count == 1, "History heights: \(heights)")
+    }
+
+    /// The height `view` takes at `width`, as a window or the panel sized by its content takes it, once it has
+    /// appeared in a window, which places the history's ticks.
+    private func fittedHeight<Content: View>(_ view: Content, width: CGFloat) -> CGFloat {
+        let host = NSHostingView(rootView: view.frame(width: width))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 800), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.contentView = host
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        host.layoutSubtreeIfNeeded()
+        return host.fittingSize.height
+    }
+
+    /// What changes on its own within one connection state, a readiness check that answers with a fix, a first
+    /// recovery, a selected time, a test notification's feedback and Account's result, never changes the size of
+    /// the panel or a Settings tab.
+    /// Checks STA-18.
+    @Test func transientStatesKeepEachSurfacesSize() throws {
+        _ = NSApplication.shared
+        let preferences = preferences("AutoKVPN.LayoutTests.Transient")
+        let connected = try #require(states().first { $0.0 == "connected with history" }).1
+        let notificationsOff = Readiness.Shortfall(label: "Notifications off",
+            detail: "Allow notifications to get an alert when Auto KVPN needs your attention.", fix: .allowNotifications)
+        var withProblem = connected
+        withProblem.readiness = readiness((.notifications, .problem(notificationsOff)))
+        var checking = connected
+        checking.readiness = readiness((.notifications, .checking))
+        var noRecovery = connected
+        var calm = Statistics(startedAt: now.addingTimeInterval(-70 * 60))
+        for minute in stride(from: -55.0, through: 0, by: 0.5) {
+            calm.update(connected: true, requested: true, awake: true, needsAttention: false, at: now.addingTimeInterval(minute * 60))
+        }
+        noRecovery.statistics = calm
+        let cases: [(String, StatusSnapshot, Date?)] = [
+            ("ready", connected, nil), ("problem with fix", withProblem, nil), ("checking", checking, nil),
+            ("no recovery", noRecovery, nil), ("time selected", connected, now.addingTimeInterval(-31 * 60)),
+        ]
+        var panel: [String: CGFloat] = [:]
+        for (name, snapshot, selected) in cases {
+            let model = StatusModel(snapshot)
+            model.maxHeight = .infinity
+            model.selectedTime = selected
+            panel[name] = fittedHeight(StatusView(model: model, preferences: preferences, layout: .panel) { _, _ in },
+                                       width: StatusLayout.width)
+        }
+        #expect(Set(panel.values).count == 1, "Panel heights: \(panel)")
+
+        var settings = AccountSettings(username: "synthetic")
+        settings.desired = false
+        let controller = Controller(settings: settings, observesSystem: false)
+        let checks = SetupChecks(password: { _ in true }, messages: { $0(.read(lastText: nil)) }, notifications: { $0(.enabled) })
+        let model = SetupModel(controller: controller, checks: checks, appVersion: applicationVersion,
+                               sendTestAlert: { _, completion in completion(false) })
+        model.refresh()
+        var setup: [String: CGFloat] = [:]
+        setup["no test"] = fittedHeight(SetupView(model: model), width: SettingsLayout.width)
+        model.sendTestNotification()
+        #expect(model.testNotification == .failed)
+        setup["test failed"] = fittedHeight(SetupView(model: model), width: SettingsLayout.width)
+        #expect(Set(setup.values).count == 1, "Setup heights: \(setup)")
+
+        let longError = "Keychain access was denied. Choose Allow Keychain Access again and choose Always Allow in the "
+            + "dialog that macOS shows, or enter the password again."
+        let account = [
+            "no result": fittedHeight(AccountView(model: model), width: SettingsLayout.width),
+            "saved": fittedHeight(AccountView(model: model, result: "Saved."), width: SettingsLayout.width),
+            "long error": fittedHeight(AccountView(model: model, result: longError), width: SettingsLayout.width),
+        ]
+        #expect(Set(account.values).count == 1, "Account heights: \(account)")
     }
 
     /// A machine in `phase`, requested and holding the password, or off without a phase.

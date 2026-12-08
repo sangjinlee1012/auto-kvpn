@@ -65,20 +65,26 @@ struct ConnectionTimeline: View {
     let statistics: Statistics
     let at: Date
     let period: HistoryPeriod
-    @State private var selectedTime: Date?
+    /// The period's summary, such as the last recovery, shown under the hint while nothing is pointed at or
+    /// selected. At most `HistoryTimelineText.mostLines - 1` lines.
+    let summary: [String]
+    /// The selected time, held by the status model, so the panel and the window show one selection.
+    @Binding var selectedTime: Date?
     @State private var dragWindowEnd: Date?
     /// The pointer's position over the bar, in points. The tick under it draws highlighted, and its events show
     /// instead of the selection while hovering.
     @State private var hoverX: Double?
     @State private var width: Double = 0
 
-    /// `selectedTime` starts the bar with a time selected, as after a click, and `pointerX` with the pointer that
-    /// many points from the bar's left edge, as while hovering. The app starts with neither.
-    init(statistics: Statistics, at: Date, period: HistoryPeriod, selectedTime: Date? = nil, pointerX: Double? = nil) {
+    /// `pointerX` starts the bar with the pointer that many points from its left edge, as while hovering. The app
+    /// starts without, and the view pictures and tests use it.
+    init(statistics: Statistics, at: Date, period: HistoryPeriod, selectedTime: Binding<Date?>, summary: [String] = [],
+         pointerX: Double? = nil) {
         self.statistics = statistics
+        self.summary = summary
         self.at = at
         self.period = period
-        _selectedTime = State(initialValue: selectedTime)
+        _selectedTime = selectedTime
         _hoverX = State(initialValue: pointerX)
     }
 
@@ -150,22 +156,17 @@ struct ConnectionTimeline: View {
                 Spacer()
                 Text(ReadingFormat.time(at, relativeTo: at))
             }.textRole(.chartLabel).foregroundStyle(.secondary)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(Array(selectionLines.enumerated()), id: \.offset) { index, line in
-                        Text(line).textRole(.liveNote)
-                            .foregroundStyle(selectedTime == nil && hoveredTick == nil ? .secondary : .primary)
-                            .lineLimit(index == 0 ? 1 : 2)
-                            .minimumScaleFactor(0.85)
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                if selectedTime != nil {
-                    Button("Clear Selection", action: clearSelection)
-                        .inlineAction(.borderless)
-                        .fixedSize()
-                }
+            // The selection area is a slot (STA-18): it keeps the room of the most it shows, a selected time with
+            // a merged tick's events, and Clear Selection keeps its place, shown only with a selection. So pointing
+            // at a tick, selecting and clearing never move a view or resize the panel.
+            HStack(alignment: .top, spacing: 8) {
+                ReservedLines(lines: selectionLines, capacity: HistoryTimelineText.mostLines, role: .liveNote)
+                    .foregroundStyle(selectedTime == nil && hoveredTick == nil ? .secondary : .primary)
+                Button("Clear Selection", action: clearSelection)
+                    .inlineAction(.borderless)
+                    .fixedSize()
+                    .keepsPlace(shown: selectedTime != nil)
             }
-            .frame(minHeight: 18)
             // The color legend, then the symbol key, always shown, so the panel's height does not depend on the ticks.
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 12) {
@@ -199,7 +200,7 @@ struct ConnectionTimeline: View {
     /// at the selected time.
     private var selectionLines: [String] {
         if let hoveredTick { return HistoryTimelineText.lines(for: hoveredTick, relativeTo: at) }
-        guard let selectedTime else { return ["Click or drag the bar to inspect a time. Click a tick to see its events."] }
+        guard let selectedTime else { return ["Click the bar or point at a mark to see what happened."] + summary }
         let point = HistoryPoint(time: selectedTime, statistics: statistics, at: at, period: period)
         let state = selectedTime < at.addingTimeInterval(-period.seconds) ? "Outside displayed period" : point.state?.title ?? "No observation"
         var lines = ["\(ReadingFormat.time(point.time, relativeTo: at, seconds: true)) · \(state)"]
@@ -228,7 +229,10 @@ struct ConnectionTimeline: View {
 /// What a tick shows when clicked or under the pointer: each event with its time, newest first.
 enum HistoryTimelineText {
     /// At most this many events are listed, so the panel keeps its size. The rest are counted.
-    static let shownEvents = 3
+    static let shownEvents = 2
+    /// The most lines the selection area shows: a selected time, a merged tick's shown events and the count of
+    /// the rest. The area always keeps room for this many.
+    static let mostLines = 1 + shownEvents + 1
 
     static func lines(for tick: HistoryTick, relativeTo now: Date) -> [String] {
         let newest = tick.marks.reversed()

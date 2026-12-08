@@ -11,12 +11,19 @@
 // scroller. One inside other content, such as Activity's list, gives it only the scroller's width at the trailing
 // edge.
 //
+// Content that fits its room does not move when scrolled: a macOS scroll view bounces at its edges under a
+// trackpad even when its content fits, which made General, Setup and Account move. So a scroll area bounces only
+// when its content is taller than its room (`scrollBounceBehavior(.basedOnSize)`), and content that fits stays
+// still, while the scroll view and the state inside it stay in place for the moment a section opens past the
+// screen.
+//
 // Views scroll only through `ScrollArea`, and scripts/check-scrolling.py fails on a `ScrollView` or `List` anywhere
 // else.
 import AppKit
 import SwiftUI
 
-/// The app's one scroll container: vertical, with the content's trailing inset at least a legacy scroller's width.
+/// The app's one scroll container: vertical, moving only when its content does not fit, with the content's trailing
+/// inset at least a legacy scroller's width.
 struct ScrollArea<Content: View>: View {
     /// The content's inset on the leading and trailing sides, in points: the window's margin when the area spans to
     /// a window's or the panel's edge, or 0 inside other content. The trailing inset is never less than
@@ -44,7 +51,20 @@ struct ScrollArea<Content: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .id(ScrollTop.id)
             }
+            .bouncesOnlyWhenScrolling()
             .onChange(of: topRequest) { _ in scroll.scrollTo(ScrollTop.id, anchor: .top) }
+        }
+    }
+}
+
+extension View {
+    /// A scroll view that moves only when its content is taller than its room. Without this, a macOS scroll view
+    /// bounces under a trackpad or a mouse wheel even when everything fits, which moves a whole page.
+    @ViewBuilder fileprivate func bouncesOnlyWhenScrolling() -> some View {
+        if #available(macOS 13.3, *) {
+            scrollBounceBehavior(.basedOnSize, axes: .vertical)
+        } else {
+            self
         }
     }
 }

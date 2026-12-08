@@ -1,0 +1,124 @@
+// The one owner of how Auto KVPN's views hold content whose amount changes, and of its framed lists.
+//
+// Slots (STA-18). Within one connection state and one structural choice, such as a tab, an open section or a
+// history period, what changes on its own or under the pointer never moves another view or resizes a window or
+// the panel: a hovered or selected history tick, a readiness check that answers, a fix button that appears, a
+// result or feedback sentence, a recovery that is recorded. So each such place is a slot that keeps the room of
+// the most it shows: `ReservedLines` for lines of text, `keepsPlace(shown:)` for a control that comes and goes,
+// and `reservesInlineActionHeight()` for a row of text that may gain an inline action. Only a structural change,
+// such as a new connection state or opening a section, changes a size.
+//
+// Framed lists. A list of unbounded length inside other content, such as Activity's entries or the diagnostic
+// messages, sits in a frame as macOS draws a bordered list: the control background, a 1-point separator-colored
+// border with rounded corners, and rows inset inside it with a separator between them. So a row cut by scrolling
+// is cut by the frame, and the text above and below reads as outside the list. A short list that does not scroll,
+// such as Recent Problems, takes the same frame.
+import SwiftUI
+
+/// Lines of text in a slot that always has the height of `capacity` lines of `role`, whatever it shows. Each line
+/// is one line high: a longer one shrinks a little, then is shortened in its middle.
+struct ReservedLines: View {
+    let lines: [String]
+    let capacity: Int
+    let role: TextRole
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            column(Array(repeating: "M", count: capacity)).hidden().accessibilityHidden(true)
+            column(Array(lines.prefix(capacity)))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func column(_ texts: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(texts.enumerated()), id: \.offset) { _, line in
+                Text(line).textRole(role).lineLimit(1).minimumScaleFactor(0.85).truncationMode(.middle)
+            }
+        }
+    }
+}
+
+/// A sentence in a slot that always has the height of `capacity` wrapped lines of `role`, such as Account's
+/// result, which is empty until the person saves.
+struct ReservedSentence: View {
+    let text: String
+    let capacity: Int
+    let role: TextRole
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Text(Array(repeating: "M", count: capacity).joined(separator: "\n")).textRole(role)
+                .hidden().accessibilityHidden(true)
+            // An empty text is a little taller than a line, so it is left out rather than drawn empty.
+            if !text.isEmpty { Text(text).textRole(role).lineLimit(capacity) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension View {
+    /// Shows this view when `shown`, and otherwise keeps its room empty, so its neighbours never move. A hidden
+    /// control cannot be clicked or reached by VoiceOver.
+    func keepsPlace(shown: Bool) -> some View {
+        opacity(shown ? 1 : 0).disabled(!shown).accessibilityHidden(!shown)
+    }
+
+    /// A row of text that is at least as tall as an inline action, so an action that appears in it, such as a
+    /// readiness fix, does not make the row taller.
+    func reservesInlineActionHeight() -> some View {
+        ZStack(alignment: .leading) {
+            Button(" ") {}.inlineAction().hidden().accessibilityHidden(true)
+            self
+        }
+    }
+
+    /// The frame of a list inside other content: the control background, rounded corners and a 1-point border.
+    func listFrame() -> some View {
+        background(Palette.listBackground)
+            .clipShape(RoundedRectangle(cornerRadius: ListFrame.cornerRadius))
+            .overlay(RoundedRectangle(cornerRadius: ListFrame.cornerRadius).strokeBorder(Palette.listBorder))
+    }
+}
+
+/// The measures of a framed list, in points.
+enum ListFrame {
+    static let cornerRadius: CGFloat = 6
+    /// The rows' inset from the frame on the leading and trailing sides.
+    static let inset: CGFloat = 10
+    /// The space above the first row and below the last.
+    static let verticalInset: CGFloat = 4
+}
+
+/// A list of unbounded length in its frame, scrolling inside it. `rows` are drawn in order with a separator
+/// between each two. A change of `topRequest`, such as a new page, scrolls back to the top.
+struct FramedList<Row: Identifiable, RowView: View>: View {
+    let rows: [Row]
+    var topRequest = 0
+    @ViewBuilder let row: (Row) -> RowView
+
+    var body: some View {
+        ScrollArea(margin: ListFrame.inset, topRequest: topRequest) {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 { Divider() }
+                    row(item)
+                }
+            }
+            .padding(.vertical, ListFrame.verticalInset)
+        }
+        .listFrame()
+    }
+}
+
+/// Text of unbounded length in a list's frame, such as the diagnostic messages, scrolling inside it.
+struct FramedText<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ScrollArea(margin: ListFrame.inset) {
+            content().padding(.vertical, ListFrame.inset)
+        }
+        .listFrame()
+    }
+}

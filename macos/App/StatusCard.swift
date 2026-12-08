@@ -143,7 +143,7 @@ extension Connection {
 }
 
 /// A disclosure section of the status view, closed until the person opens it.
-enum StatusSection {
+enum StatusSection: Hashable {
     case performance
     case connectionDetails
 }
@@ -153,8 +153,9 @@ struct StatusCard: View {
     let snapshot: StatusSnapshot
     @Binding var period: HistoryPeriod
     @Binding var showsRecentProblems: Bool
-    /// The sections open when the card first appears.
-    var openSections: Set<StatusSection> = []
+    /// The open sections and the history's selected time, held by the status model.
+    @Binding var openSections: Set<StatusSection>
+    @Binding var selectedTime: Date?
     let perform: (StatusCommand) -> Void
 
     var body: some View {
@@ -163,15 +164,21 @@ struct StatusCard: View {
             Divider()
             historySection.padding(.vertical, 16)
             Divider()
-            StatusDisclosure(title: "Performance", open: openSections.contains(.performance)) {
+            StatusDisclosure(title: "Performance", expanded: open(.performance)) {
                 PerformanceDetails(snapshot: snapshot, period: period) { perform(.act(.compareRoutes)) }
             }
             Divider()
-            StatusDisclosure(title: "Connection Details", open: openSections.contains(.connectionDetails)) {
+            StatusDisclosure(title: "Connection Details", expanded: open(.connectionDetails)) {
                 ConnectionDetails(snapshot: snapshot)
             }
         }
         .padding(.vertical, 14)
+    }
+
+    /// Whether `section` is open, as a switch its heading turns.
+    private func open(_ section: StatusSection) -> Binding<Bool> {
+        Binding(get: { openSections.contains(section) },
+                set: { if $0 { openSections.insert(section) } else { openSections.remove(section) } })
     }
 
     private var connectionSection: some View {
@@ -258,6 +265,8 @@ struct StatusCard: View {
                 EmptyView()
             }
         }
+        // A fix that appears when a check answers does not make the line taller (STA-18).
+        .reservesInlineActionHeight()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Readiness")
     }
@@ -288,20 +297,22 @@ struct StatusCard: View {
             Picker("History period", selection: $period) {
                 ForEach(HistoryPeriod.allCases) { value in Text(value.rawValue).tag(value) }
             }.pickerStyle(.segmented).labelsHidden()
-            ConnectionTimeline(statistics: snapshot.statistics, at: snapshot.capturedAt, period: period)
             let recoveries = snapshot.statistics.recoveries(in: period, at: snapshot.capturedAt)
             let assisted = recoveries.filter(\.neededAttention).count
+            // The period's summary shows in the history's selection area while nothing is pointed at or selected.
+            ConnectionTimeline(statistics: snapshot.statistics, at: snapshot.capturedAt, period: period, selectedTime: $selectedTime,
+                               summary: [
+                                   recoveries.last.map { recovery in
+                                       "Last recovery: \(ReadingFormat.duration(recovery.seconds)) · "
+                                           + "\(recovery.neededAttention ? "after your action" : "automatic") at \(time(recovery.completedAt))"
+                                   } ?? "No recovery in the \(period.span)",
+                                   "Recorded since \(time(snapshot.statistics.monitoringSince)). Blank time has no record.",
+                               ])
             ConnectionCountsRow(counts: ConnectionCounts(
                 automaticRecoveries: recoveries.count - assisted,
                 recoveriesAfterAction: assisted,
                 completedRenewals: snapshot.statistics.renewalCount(in: period, at: snapshot.capturedAt)
             )).padding(.top, 4)
-            if let recovery = recoveries.last {
-                Text("Last recovery: \(ReadingFormat.duration(recovery.seconds)) · \(recovery.neededAttention ? "required action" : "automatic") at \(time(recovery.completedAt))")
-                    .textRole(.note).foregroundStyle(.secondary)
-            }
-            Text("Monitoring since \(time(snapshot.statistics.monitoringSince)) · gaps have no data")
-                .textRole(.note).foregroundStyle(.secondary)
         }
     }
 
@@ -324,8 +335,8 @@ struct StatusCard: View {
         }
         .textRole(.note)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(Palette.panelFill, in: RoundedRectangle(cornerRadius: 6))
+        .padding(ListFrame.inset)
+        .listFrame()
     }
 
     private func time(_ date: Date) -> String { ReadingFormat.time(date, relativeTo: snapshot.capturedAt) }
@@ -444,17 +455,12 @@ struct ActionRowLayout: Layout {
     }
 }
 
-/// The complete heading is a button, not just the small chevron. Expansion survives live updates.
+/// The complete heading is a button, not just the small chevron. Whether it is open is held by the status model,
+/// so it survives live updates and is the same in the panel and the window.
 private struct StatusDisclosure<Content: View>: View {
     let title: String
+    @Binding var expanded: Bool
     @ViewBuilder let content: () -> Content
-    @State private var expanded: Bool
-
-    init(title: String, open: Bool, @ViewBuilder content: @escaping () -> Content) {
-        self.title = title
-        self.content = content
-        _expanded = State(initialValue: open)
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {

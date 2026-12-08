@@ -226,7 +226,7 @@ struct StatisticsTests {
         let lines = HistoryTimelineText.lines(for: tick, relativeTo: time)
         #expect(lines.count == HistoryTimelineText.shownEvents + 1)
         #expect(lines[0] == ReadingFormat.time(time.addingTimeInterval(4), relativeTo: time, seconds: true) + " · You chose Retry Now")
-        #expect(lines.last == "and 3 more")
+        #expect(lines.last == "and 4 more")
     }
 
     /// Marks are kept within the history's day and its entry limit, oldest dropped first.

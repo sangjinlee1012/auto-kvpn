@@ -189,16 +189,18 @@ struct SetupView: View {
             VStack(alignment: .leading, spacing: 4) {
                 // An item's fix and its own control are inline actions of the row, as in the status view's
                 // readiness line (STA-15), and at the row's trailing edge.
+                // A fix that appears when a check answers does not make the row taller (STA-18).
                 HStack(alignment: .firstTextBaseline) {
                     Text(item.title).textRole(.itemTitle)
                     Spacer(minLength: 8)
                     if let fix = readiness.fix(item) { Button(fix.title) { model.perform(fix) }.inlineAction() }
                     actions(item)
-                }
+                }.reservesInlineActionHeight()
                 Text(readiness.detail(item))
                     .textRole(.note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                if item == .notifications, let feedback = model.testNotification?.message {
-                    Text(feedback).textRole(.note).fixedSize(horizontal: false, vertical: true)
+                // The test's feedback has its room while the test can be sent, so it does not move the rows below.
+                if item == .notifications && model.alertAvailability.canDeliver {
+                    ReservedSentence(text: model.testNotification?.message ?? "", capacity: 1, role: .note)
                 }
             }
         }.textRole(.sentence)
@@ -255,8 +257,15 @@ struct AccountView: View {
     @State private var username = ""
     @State private var password = ""
     @State private var realm = "KAIST Members"
-    @State private var result = ""
+    @State private var result: String
     @State private var loaded = false
+
+    /// `result` starts the page with a result sentence shown, as after Save. The app starts with none, and the
+    /// layout tests use it.
+    init(model: SetupModel, result: String = "") {
+        self.model = model
+        _result = State(initialValue: result)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -310,7 +319,8 @@ struct AccountView: View {
                     .disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty
                               || changesAccountDuringSMS)
             }
-            Text(result).textRole(.note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            // The result of Save or Allow Keychain Access has its room before it appears (STA-18).
+            ReservedSentence(text: result, capacity: AccountView.resultLines, role: .note).foregroundStyle(.secondary)
         }
         .onAppear {
             guard !loaded else { return }
@@ -319,6 +329,9 @@ struct AccountView: View {
             realm = model.controller.settings.realm
         }
     }
+
+    /// The most lines a result sentence takes, such as a Keychain error.
+    static let resultLines = 2
 
     /// Another account while a sign-in waits for its SMS code would start a second request (SGN-4, D4).
     private var changesAccountDuringSMS: Bool {

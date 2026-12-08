@@ -124,13 +124,8 @@ struct ActivityView: View {
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
             } else {
-                // The record's one scrolling list (STA-17). A new page starts at its top.
-                ScrollArea {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(page.entries) { row($0) }
-                    }
-                }
-                .id(scope.pageIndex)
+                // The record's one scrolling list, in its frame (STA-17). A new page starts at its top.
+                FramedList(rows: page.entries, topRequest: scope.pageIndex) { row($0) }
             }
             HStack {
                 Button("Clear Activity…") { confirmClear = true }.action()
@@ -190,7 +185,6 @@ struct ActivityView: View {
         }
         .textRole(.sentence)
         .padding(.vertical, 6)
-        .overlay(alignment: .bottom) { Divider() }
     }
 
     private func renewalDetails(_ evidence: RenewalEvidence, relativeTo now: Date) -> some View {
@@ -227,13 +221,11 @@ struct ActivityView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Newest messages from this run · up to 200 entries or 16 KiB. Long messages are shortened. Review before sharing.")
                 .textRole(.note).foregroundStyle(.secondary)
-            ScrollArea(margin: 10) {
+            FramedText {
                 Text(model.activity.isEmpty ? "Nothing yet." : model.activity.joined(separator: "\n"))
                     .textRole(.code)
                     .textSelection(.enabled)
-                    .padding(.vertical, 10)
             }
-            .background(Palette.textBackground)
         }
     }
 

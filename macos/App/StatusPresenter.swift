@@ -54,6 +54,10 @@ final class StatusModel: ObservableObject {
     @Published var period = HistoryPeriod.hour
     @Published var opening = 0
     @Published var showsRecentProblems = false
+    /// The disclosure sections open and the history's selected time. The model holds them, not a view, so the
+    /// panel and the window show the same, and they survive a refresh.
+    @Published var openSections: Set<StatusSection> = []
+    @Published var selectedTime: Date?
 
     init(_ snapshot: StatusSnapshot) { self.snapshot = snapshot }
 }
@@ -63,9 +67,6 @@ struct StatusView: View {
     @ObservedObject var model: StatusModel
     @ObservedObject var preferences: DisplayPreferences
     let layout: StatusLayout
-    /// The disclosure sections open when the view first appears. The app opens none, and the view pictures open
-    /// one to show its content.
-    var openSections: Set<StatusSection> = []
     let perform: (StatusCommand, StatusSnapshot) -> Void
 
     var body: some View {
@@ -74,7 +75,7 @@ struct StatusView: View {
             // Each opening of the panel starts at the top.
             ScrollArea(margin: StatusLayout.margin, topRequest: model.opening) {
                 StatusCard(snapshot: shown, period: $model.period, showsRecentProblems: $model.showsRecentProblems,
-                           openSections: openSections, perform: { perform($0, shown) })
+                           openSections: $model.openSections, selectedTime: $model.selectedTime, perform: { perform($0, shown) })
             }
             Divider()
             VStack(alignment: .leading, spacing: 12) {

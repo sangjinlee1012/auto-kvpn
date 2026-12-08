@@ -27,7 +27,7 @@ enum Palette {
 
     // MARK: Surfaces and marks
 
-    /// A recessed area on the window: the history bar's track and the recent-problems box.
+    /// A recessed area on the window: the history bar's track.
     static let panelFill = Color(nsColor: Drawing.panelFill)
     /// The history bar's edge, which shows its extent where there is no data.
     static let outline = Color(nsColor: Drawing.outline)
@@ -37,8 +37,11 @@ enum Palette {
     static let highlightedTick = Color(nsColor: Drawing.highlightedTick)
     /// The selected time on the history bar.
     static let selection = Color(nsColor: .labelColor)
-    /// Behind selectable text, such as the diagnostic messages.
-    static let textBackground = Color(nsColor: .textBackgroundColor)
+    /// Behind a framed list, such as Activity's entries, the diagnostic messages and Recent Problems: the control
+    /// background macOS draws behind a bordered list.
+    static let listBackground = Color(nsColor: .controlBackgroundColor)
+    /// A framed list's border and the separators between its rows, as macOS draws them.
+    static let listBorder = Color(nsColor: .separatorColor)
     /// A window's own background. Windows draw it themselves. The view renderer draws it behind each picture.
     static let windowBackground = Color(nsColor: .windowBackgroundColor)
 

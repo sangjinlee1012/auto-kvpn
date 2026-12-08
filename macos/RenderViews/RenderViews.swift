@@ -161,7 +161,8 @@ func statusView(_ snapshot: StatusSnapshot, layout: StatusLayout, preferences: D
                 openSections: Set<StatusSection> = []) -> StatusView {
     let model = StatusModel(snapshot)
     model.maxHeight = StatusPresenter.panelMaxHeight(visibleHeight: ScreenRoom.smallestVisibleHeight)
-    return StatusView(model: model, preferences: preferences, layout: layout, openSections: openSections) { _, _ in }
+    model.openSections = openSections
+    return StatusView(model: model, preferences: preferences, layout: layout) { _, _ in }
 }
 
 /// A saved Activity record of twenty entries over the last week, in a database at `path`, so the Activity tab
@@ -238,14 +239,14 @@ struct RenderViews {
 
         // The history bar with a selected time, as after a click on the recovery, with Clear Selection beside it.
         // Each history picture is taller than the bar, which is drawn from its top, so the background fills it.
-        let selected = ConnectionTimeline(statistics: history(), at: now, period: .hour, selectedTime: now.addingTimeInterval(-30.5 * 60))
+        let selected = ConnectionTimeline(statistics: history(), at: now, period: .hour, selectedTime: .constant(now.addingTimeInterval(-30.5 * 60)))
             .padding(20).frame(maxHeight: .infinity, alignment: .top)
         try render(selected, size: NSSize(width: StatusLayout.width, height: 180), named: "history-selection", in: folder)
 
         // The history bar with the pointer on the renewal's tick, 10 minutes before the end of the 20-point inset
         // bar: the tick highlighted and its events in the selection line.
         let barWidth = Double(StatusLayout.width) - 40
-        let hovered = ConnectionTimeline(statistics: history(), at: now, period: .hour, pointerX: barWidth * 50 / 60)
+        let hovered = ConnectionTimeline(statistics: history(), at: now, period: .hour, selectedTime: .constant(nil), pointerX: barWidth * 50 / 60)
             .padding(20).frame(maxHeight: .infinity, alignment: .top)
         try render(hovered, size: NSSize(width: StatusLayout.width, height: 180), named: "history-hover", in: folder)
 
