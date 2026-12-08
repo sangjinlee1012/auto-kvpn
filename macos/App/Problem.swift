@@ -415,7 +415,9 @@ extension SignInFailure {
         case .unsafeRedirect: return "The sign-in service pointed to an unexpected address. Sign-in was stopped safely."
         case .pageChanged(let step): return step.sentence + Self.retry
         case .unexpected(let type):
-            return "Sign-in stopped on an unexpected \(type). Choose Retry Now. If it repeats, the KAIST sign-in page may have changed."
+            // The Python class name is a detail for a report, so it follows the sentence instead of being its noun.
+            let detail = type == "error" ? "" : " (\(type))"
+            return "Sign-in stopped on an unexpected error\(detail). Choose Retry Now. If it repeats, the KAIST sign-in page may have changed."
         case .timedOut: return "Sign-in timed out after five minutes. Choose Retry Now to start a new sign-in."
         case .endedWithoutSession: return "Sign-in ended without a session. Choose Retry Now."
         case .invalidSession: return "Sign-in returned invalid session data. Choose Retry Now."
