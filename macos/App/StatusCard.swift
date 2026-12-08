@@ -267,9 +267,9 @@ struct StatusCard: View {
                     Label("Recent Problems", systemImage: showsRecentProblems ? "chevron.up" : "chevron.down")
                         .labelStyle(.titleAndIcon)
                 }
-                .inlineAction(.borderless)
+                .action(.borderless)
                 .accessibilityValue(showsRecentProblems ? "Expanded" : "Collapsed")
-                Button("Activity…") { perform(.activity) }.inlineAction(.borderless)
+                Button("Activity…") { perform(.activity) }.action(.borderless)
             }
             if showsRecentProblems { recentProblems }
             if snapshot.requested || snapshot.statistics.firstConnectedAt != nil { liveHistory }

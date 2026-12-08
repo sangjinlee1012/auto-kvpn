@@ -55,7 +55,7 @@ struct ActivityView: View {
                 Spacer()
                 Button(showDiagnostics ? "Back to Activity" : "Recent Diagnostic Messages") {
                     showDiagnostics.toggle()
-                }.inlineAction(.borderless)
+                }.action(.borderless)
             }
             if showDiagnostics {
                 diagnostics

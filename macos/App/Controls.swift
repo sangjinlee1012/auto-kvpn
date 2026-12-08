@@ -1,12 +1,12 @@
 // The one owner of the size and style of Auto KVPN's buttons and controls (STA-15). There are two sizes:
 //
 // - An action is a main action of a place, at the regular control size: the connection's action row, the Setup
-//   footer, Account's Save and Allow Keychain Access…, and Activity's footer and Try Again. It is bordered or
-//   prominent.
+//   footer, Account's Save and Allow Keychain Access…, Activity's footer and Try Again, and the link-like titles
+//   in a heading or a footer, such as Recent Problems, Activity…, Settings… and Help. It is bordered, prominent
+//   or borderless. Regular is the platform's default size, so a place uses it unless it is a row of text.
 // - An inline action is a side action inside a row of text, at the small control size: the readiness line's fix
-//   and Open Setup, Compare Routes, Setup's item fixes, Send Test Notification, and every link-like button, such as
-//   Recent Problems, Activity…, Clear Selection and the panel's Settings… and Help. It is bordered, prominent or
-//   borderless.
+//   and Open Setup, Compare Routes, Setup's item fixes, Send Test Notification and Clear Selection. It is
+//   bordered, prominent or borderless.
 //
 // Each role also resets the font, so a button's title is the system font of its control size whatever `.font` the
 // surrounding text sets. Views give every button one of these roles, and scripts/check-controls.py fails on a
@@ -20,6 +20,8 @@ enum ActionStyle {
     case bordered
     /// The one button a place most expects, filled with the accent color.
     case prominent
+    /// A link-like title without a border, for a way to more, such as Recent Problems or Activity….
+    case borderless
 }
 
 /// How an inline action stands out in its row.
@@ -28,17 +30,18 @@ enum InlineActionStyle {
     case bordered
     /// The row's one fix, filled with the accent color.
     case prominent
-    /// A link-like title without a border, for a way to more, such as Recent Problems or Activity….
+    /// A link-like title without a border in a row of text, such as Clear Selection.
     case borderless
 }
 
 extension View {
-    /// A main action of a place, at the regular size.
+    /// A main action of a place, at the regular size. A `Menu` shown as a button takes the borderless style.
     func action(_ style: ActionStyle = .bordered) -> some View {
-        styled(style == .prominent ? .prominent : .bordered).controlSize(.regular).font(nil)
+        styled(style == .prominent ? .prominent : style == .borderless ? .borderless : .bordered)
+            .controlSize(.regular).font(nil)
     }
 
-    /// A side action in a row of text, at the small size. A `Menu` shown as a button takes the borderless style.
+    /// A side action in a row of text, at the small size.
     func inlineAction(_ style: InlineActionStyle = .bordered) -> some View {
         styled(style).controlSize(.small).font(nil)
     }

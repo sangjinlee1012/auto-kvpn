@@ -72,8 +72,8 @@ struct StatusView: View {
                     Text("Statistics every \(preferences.refreshInterval.rawValue) s")
                 }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 HStack(spacing: 16) {
-                    Button("Settings…") { perform(.settings, shown) }.keyboardShortcut(",").inlineAction(.borderless)
-                    Button("Help") { perform(.help, shown) }.inlineAction(.borderless)
+                    Button("Settings…") { perform(.settings, shown) }.keyboardShortcut(",").action(.borderless)
+                    Button("Help") { perform(.help, shown) }.action(.borderless)
                     Spacer()
                     // ⌘Q belongs to the main menu's Quit, which asks first (STA-12).
                     Menu {
@@ -81,7 +81,7 @@ struct StatusView: View {
                         Divider()
                         Button("Quit and Disconnect") { perform(.quit, shown) }
                     } label: { Image(systemName: "ellipsis") }
-                    .inlineAction(.borderless).fixedSize().accessibilityLabel("More actions")
+                    .action(.borderless).fixedSize().accessibilityLabel("More actions")
                 }
             }.padding(16)
         }
