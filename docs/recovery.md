@@ -29,20 +29,6 @@ Saved **Activity → Renewals → Renewal Details** shows the app build, when ea
 
 A problem or renewal whose sign-in requested a text also keeps **KAIST's Reply to the Code Request**: the HTTP status, whether the body was JSON, its length, and its shape. The shape keeps key names, true and false, nulls, numbers of at most three digits, and texts of at most 40 characters without a run of four digits. Every other value keeps only its kind or length, so no phone number, code or token is saved. When a text never came, this reply shows what KAIST answered: a request KAIST accepted, or a refusal the app does not recognize yet.
 
-## Renewal stages and limits
-
-A renewal at expiry is credential preflight → fresh authentication → tunnel configuration → KAIST verification, after KAIST has ended the session. A requested renewal is credential preflight → transport termination → route/DNS cleanup → HTTPS logout → fresh authentication → tunnel configuration → KAIST verification. These are separate observations. For example, a failed disconnect hook can coexist with successful helper cleanup and logout. That case can continue automatically.
+## Renewal limits
 
 The logout request uses only this helper's cookie and has a 15-second timeout. HTTP acceptance cannot prove that KAIST released the session slot. A remaining conflict still requires consent. Auto KVPN cannot guarantee unattended renewal when the gateway changes, permission is revoked, forwarding fails or the Mac is asleep. Recovering a tunnel cannot restore every interrupted SSH session or transfer. Concurrent VPN clients or external route changes are unsupported.
-
-## Verification boundaries
-
-The offline suite covers each category at its owning boundary: synthetic HTTPS pages and Messages databases, isolated Keychain storage, controller state transitions, real private child processes, substituted routing/DNS effects, SQLite persistence, installer file transactions and native view interactions. Failure tests assert preserved state and the next operation, not merely the displayed message. They never sign in or change the Mac's routes.
-
-The packaged-runtime lane additionally exercises the copied OpenConnect binary under the actual sandbox and checks its fixed network-hook launch path. It does not establish successful privileged routing on a live VPN.
-
-The [live checks](live-checks.md) cover what only the installed app on a real network can show: requested renewals and renewals at expiry, sleep and network moves, upgrades and removal. A passing offline suite does not replace those observations.
-
-## Sources
-
-The separation of transport and network hooks follows [OpenConnect's network-script model](https://www.infradead.org/openconnect/vpnc-script.html). Its [shutdown implementation](https://gitlab.com/openconnect/openconnect/-/blob/v9.21/tun.c) runs a disconnect hook while closing the old tunnel. [Apple's route implementation](https://github.com/apple-oss-distributions/network_cmds/blob/main/route.tproj/route.c) motivates checking route state rather than relying on exit status. Capped retries and uncertainty after timeouts follow [AWS's timeout and retry guidance](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/).

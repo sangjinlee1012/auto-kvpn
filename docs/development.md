@@ -56,7 +56,9 @@ def test_...(self):
     """Checks SGN-3. ..."""
 ```
 
-Offline tests show that the transitions and invariants hold against stand-ins. They do not show that the installed gateway, root service or macOS permissions behave the same. The [live checks](#live-checks) cover that.
+The tests cover each category of the [failure and recovery model](recovery.md) at its owning boundary: synthetic HTTPS pages and Messages databases, isolated Keychain storage, controller state transitions, real private child processes, substituted routing and DNS effects, SQLite persistence, installer file transactions and native view interactions. Failure tests assert the preserved state and the next operation, not merely the displayed message. The packaged-runtime tests, run by `build.sh`, also start the copied OpenConnect under the real sandbox and check its fixed network-hook launch path, but they do not show privileged routing on a live VPN.
+
+Offline tests show that the transitions and invariants hold against stand-ins. They do not show that the installed gateway, root service or macOS permissions behave the same. The [live checks](#live-checks) cover that: requested renewals and renewals at expiry, sleep and network moves, upgrades and removal.
 
 ## View pictures
 
@@ -146,6 +148,8 @@ What only the installed app on a real network can show is on its own page, [Live
 
 - [OpenConnect manual](https://www.infradead.org/openconnect/manual.html): transport, signals and reconnect options.
 - [OpenConnect network script](https://www.infradead.org/openconnect/vpnc-script.html): the split between transport and routes and DNS.
+- [OpenConnect shutdown](https://gitlab.com/openconnect/openconnect/-/blob/v9.21/tun.c): the disconnect hook runs while the old tunnel closes.
+- [Apple route(8) source](https://github.com/apple-oss-distributions/network_cmds/blob/main/route.tproj/route.c): why route state is checked rather than the command's exit status.
 - [Apple launchd jobs](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html): background service lifetime.
 - [Apple timers](https://developer.apple.com/documentation/foundation/timer): run-loop modes decide when timers fire.
 - [Apple popovers](https://developer.apple.com/documentation/appkit/nspopover): the status panel's presentation.
@@ -153,5 +157,5 @@ What only the installed app on a real network can show is on its own page, [Live
 - [Apple file-based Keychain interaction](https://developer.apple.com/documentation/security/seckeychainsetuserinteractionallowed(_:)): suppressing dialogs during unattended reads.
 - [Apple Keychain access control lists](https://developer.apple.com/documentation/security/access-control-lists): a denied read does not mean the item is missing.
 - [p11-kit configuration](https://p11-glue.github.io/p11-glue/p11-kit/manual/pkcs11-conf.html): why copied load paths alone do not stop optional module loading.
-- [AWS timeouts, retries and backoff](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/): bounded retries.
+- [AWS timeouts, retries and backoff](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/): capped retries and uncertainty after a timeout.
 - [Pandoc manual](https://pandoc.org/MANUAL.html): offline guides from Markdown.

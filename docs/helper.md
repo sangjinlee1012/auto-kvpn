@@ -23,6 +23,7 @@ The helper keeps its own state in one private value, from which the reported pha
 - A full tunnel uses two half-default routes, so the physical default route stays.
 - Each route is written to the journal `/var/run/auto-kvpn-helper/routes.json` before it is added. The table read afterwards must show every recorded route as intended. The exit status of route(8) is not trusted, because it can exit zero after a routing-socket error.
 - Cleanup deletes only recorded routes that the table still shows unchanged, and keeps the record until a later read shows the route gone. Unreadable or corrupt ownership is kept, never treated as empty. Transient failures are retried with a capped delay, also after Disconnect.
+- A failed disconnect hook and a successful cleanup and logout by the helper are separate observations. The hook's failure is recorded, and a renewal continues when the helper's own cleanup is verified.
 
 DNS is a supplemental resolver in a temporary SystemConfiguration Dynamic Store key owned by the helper. In a split tunnel it matches only KAIST names: `kaist.ac.kr`, `248.143.in-addr.arpa` and the validated domains the gateway sends. In a full tunnel it matches every name. The key disappears with the helper. Saved Wi-Fi and Ethernet DNS and `/etc/resolv.conf` are never written.
 
