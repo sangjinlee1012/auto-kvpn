@@ -135,6 +135,49 @@ enum OpenRequest {
     }
 }
 
+/// What a copy that launchd did not start does after it asks launchd to start the login item, which then runs
+/// as the one managed copy (`MenuApp.handOverToLaunchd`).
+enum LaunchdHandOver: Equatable {
+    /// launchd started the login item, or another copy serves: this copy leaves.
+    case leave
+    /// No login item is installed, as for a build run from its folder: this copy runs by itself.
+    case noLoginItem
+    /// launchd could neither start nor load the login item, and no other copy serves: this copy runs by itself,
+    /// and launchd will not restart it after a crash or Quit & Reopen. `answers` says what each launchctl call
+    /// answered.
+    case refused(answers: [String])
+
+    /// Output of a launchctl answer kept in the diagnostic messages, in bytes of UTF-8: its first line, which
+    /// names launchd's reason, such as "Bootstrap failed: 5: Input/output error".
+    static let answerLimit = 200
+
+    /// Starts the login item `label` in `domain`, loading it from `plist` first if it is not loaded. `launchctl`
+    /// runs launchctl with arguments and returns its exit status and output. `takeLock` takes the app's single
+    /// instance lock and returns false when another copy holds it.
+    static func ask(domain: String, label: String, plist: String,
+                    launchctl: ([String]) throws -> (Int32, String), takeLock: () throws -> Bool) throws -> LaunchdHandOver {
+        var answers: [String] = []
+        for arguments in [["kickstart", "\(domain)/\(label)"], ["bootstrap", domain, plist]] {
+            do {
+                let (status, output) = try launchctl(arguments)
+                if status == 0 { return .leave }
+                let line = output.split(separator: "\n").first.map { String(decoding: $0.utf8.prefix(answerLimit), as: UTF8.self) } ?? ""
+                answers.append("launchctl \(arguments[0]) exited with status \(status)" + (line.isEmpty ? "" : ": \(line)"))
+            } catch {
+                answers.append("launchctl \(arguments[0]) could not run: \(error.localizedDescription)")
+            }
+        }
+        return try takeLock() ? .refused(answers: answers) : .leave
+    }
+
+    /// The diagnostic message of a refused hand-over, nil otherwise.
+    var diagnostic: String? {
+        guard case .refused(let answers) = self else { return nil }
+        return "launchd did not start the login item, so this copy runs by itself, and launchd will not restart it "
+            + "after a crash or Quit & Reopen. " + answers.map { $0.hasSuffix(".") ? $0 : $0 + "." }.joined(separator: " ")
+    }
+}
+
 /// The two places the one status view is shown (STA-11).
 enum StatusSurface: Equatable {
     case panel

@@ -49,13 +49,18 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
                 account.desired = false
                 try account.save()
             }
+            var handOver: LaunchdHandOver?
             if ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] != Self.loginItem {
                 OpenRequest.mark()
-                if try handOverToLaunchd() { exit(0) }
+                handOver = try handOverToLaunchd()
+                if handOver == .leave { exit(0) }
             }
             // Started by launchd for this person's open, or a copy that runs by itself without a login item.
             openedByPerson = OpenRequest.consume()
             controller = Controller(settings: account, recordActivity: activityStore.record)
+            // A copy that launchd refused to start keeps working for this run, so the diagnostic messages say so
+            // rather than Setup, whose items are what a connection needs.
+            if let diagnostic = handOver?.diagnostic { controller.note(diagnostic) }
             let notificationSender = Notifier(delegate: self)
             notifier = notificationSender
             setup = SetupModel(controller: controller, sendTestAlert: notificationSender.sendTest)
@@ -122,15 +127,13 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         }
     }
 
-    /// Starts the login item, loading it first if it was unloaded. Returns false when there is none to start,
-    /// for example in a build run from its folder, and this copy then keeps running by itself.
-    private func handOverToLaunchd() throws -> Bool {
-        guard FileManager.default.fileExists(atPath: Self.loginItemPlist) else { return false }
+    /// Starts the login item, loading it first if it was unloaded (`LaunchdHandOver`). Without a login item, for
+    /// example in a build run from its folder, this copy keeps running by itself.
+    private func handOverToLaunchd() throws -> LaunchdHandOver {
+        guard FileManager.default.fileExists(atPath: Self.loginItemPlist) else { return .noLoginItem }
         Darwin.close(instanceLock)
-        let domain = "gui/\(getuid())"
-        if (try? execute("/bin/launchctl", ["kickstart", "\(domain)/\(Self.loginItem)"]))?.0 == 0 { return true }
-        if (try? execute("/bin/launchctl", ["bootstrap", domain, Self.loginItemPlist]))?.0 == 0 { return true }
-        return try !takeInstanceLock()
+        return try LaunchdHandOver.ask(domain: "gui/\(getuid())", label: Self.loginItem, plist: Self.loginItemPlist,
+                                       launchctl: { try execute("/bin/launchctl", $0) }, takeLock: takeInstanceLock)
     }
 
     /// A duplicate owner is normal. A disk or permission failure must be reported instead of silently exiting.

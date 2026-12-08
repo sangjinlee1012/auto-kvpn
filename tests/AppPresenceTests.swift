@@ -113,4 +113,30 @@ struct AppPresenceTests {
         #expect(OpenRequest.consume(in: folder))
         #expect(!OpenRequest.consume(in: folder))
     }
+
+    /// A copy launchd did not start leaves once launchctl starts or loads the login item. When both calls fail
+    /// and no other copy serves, it runs by itself and its diagnostic keeps each call's status and reason.
+    @Test func aRefusedHandOverRunsAloneAndSaysWhatLaunchctlAnswered() throws {
+        var calls: [[String]] = []
+        let started = try LaunchdHandOver.ask(domain: "gui/501", label: "item", plist: "/item.plist", launchctl: {
+            calls.append($0)
+            return $0[0] == "bootstrap" ? (0, "") : (113, "Could not find service")
+        }, takeLock: { Issue.record("A started login item leaves without the lock."); return true })
+        #expect(started == .leave)
+        #expect(calls == [["kickstart", "gui/501/item"], ["bootstrap", "gui/501", "/item.plist"]])
+        #expect(started.diagnostic == nil)
+
+        let launchctl: ([String]) throws -> (Int32, String) = {
+            if $0[0] == "kickstart" { throw KVPNError.message("No launchctl.") }
+            return (5, "Bootstrap failed: 5: Input/output error\nTry re-running the command as root.")
+        }
+        let refused = try LaunchdHandOver.ask(domain: "gui/501", label: "item", plist: "/item.plist",
+                                              launchctl: launchctl, takeLock: { true })
+        #expect(refused == .refused(answers: ["launchctl kickstart could not run: No launchctl.",
+                                              "launchctl bootstrap exited with status 5: Bootstrap failed: 5: Input/output error"]))
+        #expect(refused.diagnostic?.hasSuffix("will not restart it after a crash or Quit & Reopen. launchctl kickstart could not run: No launchctl. launchctl bootstrap exited with status 5: Bootstrap failed: 5: Input/output error.") == true)
+        // Another copy that took the lock meanwhile serves, so this one leaves.
+        #expect(try LaunchdHandOver.ask(domain: "gui/501", label: "item", plist: "/item.plist",
+                                        launchctl: launchctl, takeLock: { false }) == .leave)
+    }
 }
