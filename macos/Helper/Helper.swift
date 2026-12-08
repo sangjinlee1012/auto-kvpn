@@ -528,7 +528,7 @@ final class Helper {
             }
             // OpenConnect keeps the tunnel open when its network script fails, so an established
             // encrypted link alone does not mean the address and routes exist.
-            if !stoppingTransport, line.contains("esp session established") && network.device != nil {
+            if !stoppingTransport, line.contains("esp session established") && network.applied != nil {
                 updateTransport { $0.progress = .connected }
             }
             // OpenConnect's network-script failures. Its CSD and HIP script messages have other prefixes.

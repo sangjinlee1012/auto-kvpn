@@ -68,7 +68,7 @@ struct ReadinessTests {
 
         // A connection whose own read was refused names that cause, and leads with the same step.
         var machine = Self.machine(requested: true)
-        var request = Requested(phase: .observing(Observing(request: nil, reason: .connect)))
+        var request = Requested(phase: .observing)
         request.credential = .unavailable(.denied(errSecAuthFailed))
         machine.connection = .requested(request)
         let refused = Self.readiness(machine, checks: Self.healthy)

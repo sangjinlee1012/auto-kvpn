@@ -97,7 +97,7 @@ extension Machine {
     private mutating func handleOff(_ off: Off, _ event: Event, at now: Date) -> [Effect] {
         switch event {
         case .connect(.saved):
-            return beginRequest(.connect)
+            return beginRequest()
         case .connect(.failed(let problem)):
             connection = .off(Off(problem: problem))
         case .disconnect(let save):
@@ -121,7 +121,7 @@ extension Machine {
         var stopping = stopping
         switch event {
         case .connect(.saved):
-            return beginRequest(.connect)
+            return beginRequest()
         case .connect(.failed(let problem)):
             stopping.choiceProblem = problem
         case .disconnect(let save):
@@ -163,9 +163,9 @@ extension Machine {
         return [.sendHelper(id, .stop)]
     }
 
-    private mutating func beginRequest(_ reason: ObservingReason) -> [Effect] {
+    private mutating func beginRequest() -> [Effect] {
         let id: WorkID<HelperRequestWork> = ids.next()
-        connection = .requested(Requested(phase: .observing(Observing(request: id, reason: reason))))
+        connection = .requested(Requested(phase: .observing))
         return [.sendHelper(id, .status)]
     }
 
@@ -271,7 +271,7 @@ extension Machine {
         }
         request.backoff.networkChanged()
         // Without any status yet, nothing is known about a transport or a session to keep.
-        guard helper.status != nil else { return effects + observe(.connect) }
+        guard helper.status != nil else { return effects + observe() }
         // A running transport is rebuilt over the new network with the session it holds (REC-1). An expired
         // session is not resumed: the helper would refuse it, and its renewal follows when KAIST closes it.
         if let status = helper.status, status.transport.id != nil || status.session.heldTimes != nil,
@@ -408,7 +408,7 @@ extension Machine {
             switch asleep.holding {
             case .paused(let pause)?: phase = .paused(pause)
             case .keychain(let wait)?: phase = .needsKeychainPermission(wait)
-            case nil: return observe(.wake)
+            case nil: return observe()
             }
             return []
         }
@@ -487,7 +487,7 @@ extension Machine {
             switch blocked.problem {
             // The helper answers again with this app's version, for example after a reinstall.
             case .helperUnanswered, .helperIncompatible:
-                phase = .observing(Observing(request: nil, reason: .helperAnswered))
+                phase = .observing
                 return decide(status, at: now)
             case .network where status.network == .clean:
                 return checkPath(rechecking: nil)
@@ -524,15 +524,15 @@ extension Machine {
             phase = .waiting(Waiting(problem: .network(failure), retryAt: nil))
             return [.sendHelper(id, .stop)]
         case .helperUnanswered?, .helperIncompatible?, .helperRefused?, .noAccount?:
-            return observe(.connect)
+            return observe()
         default:
             return checkPath(rechecking: nil)
         }
     }
 
-    mutating func observe(_ reason: ObservingReason) -> [Effect] {
+    mutating func observe() -> [Effect] {
         let id: WorkID<HelperRequestWork> = ids.next()
-        phase = .observing(Observing(request: id, reason: reason))
+        phase = .observing
         return [.sendHelper(id, .status)]
     }
 

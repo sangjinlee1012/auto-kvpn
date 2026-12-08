@@ -40,7 +40,7 @@ struct ConnectionMachineTests {
     @Test func aNetworkReportBeforeTheFirstStatusWaitsForIt() {
         var bench = MachineBench()
         #expect(bench.send(.networkChanged(.online)).isEmpty)
-        #expect(bench.phase == .observing(Observing(request: nil, reason: .launch)))
+        #expect(bench.phase == .observing)
         let effects = bench.answerPoll(.connected(startedAt: bench.now, expiresAt: bench.now.addingTimeInterval(36_000)))
         #expect(!effects.startsSignIn)
         guard case .verifying? = bench.phase else { Issue.record("the running tunnel was not adopted"); return }

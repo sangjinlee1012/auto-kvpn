@@ -114,9 +114,8 @@ final class NetworkConfiguration {
     private var routes: [OwnedRoute] = []
     private var loaded = false
     private(set) var cleanupFailure: NetworkFailure?
-    private(set) var device: String?
-    private(set) var address: String?
-    /// The applied tunnel, for status: its DNS servers and whether it carries all traffic.
+    /// The applied tunnel, for status: its interface, DNS servers and whether it carries all traffic. Set once its
+    /// address, routes and DNS are all in place, nil otherwise.
     private(set) var applied: TunnelConfiguration?
 
     init(system: NetworkSystem = MacNetworkSystem()) {
@@ -188,8 +187,6 @@ final class NetworkConfiguration {
                     configuration.address, "netmask", "255.255.255.255", "mtu", String(configuration.mtu), "up"])
                 guard configured.0 == 0 else { throw NetworkFailure.interfaceUnavailable }
             } catch { throw NetworkFailure.interfaceUnavailable }
-            device = configuration.device
-            address = configuration.address
             try install(tunnel, in: table)
             let result = try readTable()
             guard routes.allSatisfy({ $0.isPresent(in: result) }),
@@ -227,8 +224,6 @@ final class NetworkConfiguration {
     /// A pass that cannot remove everything keeps the rest recorded. A later pass continues from there.
     func cleanup() {
         cleanupFailure = nil
-        device = nil
-        address = nil
         applied = nil
         do { try system.removeDNS() }
         catch { cleanupFailure = .cleanupPending }

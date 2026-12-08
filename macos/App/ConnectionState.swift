@@ -85,7 +85,7 @@ struct Machine: Equatable {
     init(requested: Bool, account: Account, settingsProblem: Problem? = nil, build: String, at now: Date,
          seed: UUID = UUID()) {
         connection = requested
-            ? .requested(Requested(phase: .observing(Observing(request: nil, reason: .launch))))
+            ? .requested(Requested(phase: .observing))
             : .disconnecting(Disconnecting(stop: nil, choiceProblem: settingsProblem))
         self.account = account
         self.build = build
@@ -166,8 +166,9 @@ struct RenewalRecord: Equatable {
 
 /// The phases of a requested connection.
 enum Phase: Equatable {
-    /// Waiting for one helper status before deciding: after launch, Connect, wake, or a helper that answers again.
-    case observing(Observing)
+    /// Waiting for a helper status before deciding: after launch, Connect, wake, or a helper that answers again.
+    /// Any status reply decides, whichever request it answers.
+    case observing
 
     /// Checking network, internet and KVPN server before a sign-in or a resume (REC-5).
     case checkingPath(PathCheck)
@@ -208,16 +209,6 @@ enum Phase: Equatable {
 
     /// The Mac sleeps. Nothing runs.
     case asleep(Asleep)
-}
-
-struct Observing: Equatable {
-    /// The status request of this observation. Nil at launch, when the first status poll decides.
-    var request: WorkID<HelperRequestWork>?
-    let reason: ObservingReason
-}
-
-enum ObservingReason: Equatable {
-    case launch, connect, wake, helperAnswered
 }
 
 struct PathCheck: Equatable {

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Developers: fields that were written and never read are gone: the request and reason of the connection machine's Observing phase, and the helper's own copies of the tunnel's interface and address, whose applied tunnel holds both.
 - Account's new-account form shows no **Cancel** after the saved account is removed while its change form was open, and the change form does not reopen for an account saved later.
 - A Messages database that is busy for one read no longer stops automatic code reading for the rest of the sign-in. The next read, two seconds later, tries again.
 - When launchd will not start the login item for a copy opened from Finder, **Recent Diagnostic Messages** says that this copy runs by itself without being restarted after a crash, with launchctl's answers.

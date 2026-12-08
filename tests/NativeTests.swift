@@ -416,6 +416,10 @@ struct NativeTests {
         #expect(system.tunnelRoutes == [])
         #expect(system.dns == [])
         #expect(!system.commands.contains { $0.contains("delete") && $0.contains("128.0.0.0/1") })
+        // The interface was configured before the route failed, and still no tunnel counts as applied, which
+        // the helper reads before it reports an established transport as connected.
+        #expect(system.commands.contains { $0.first == "/sbin/ifconfig" })
+        #expect(network.applied == nil)
     }
 
     /// Checks PRG-4.

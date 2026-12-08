@@ -39,7 +39,7 @@ struct DisplayTests {
     static let base: Set<Action> = [.disconnect, .changeAccount]
 
     static let rows: [Row] = [
-        Row(name: "observing", phase: .observing(Observing(request: nil, reason: .connect)), connection: .connecting,
+        Row(name: "observing", phase: .observing, connection: .connecting,
             sentence: "Checking the network.", problem: nil, fix: nil, actions: base),
         Row(name: "checking path", phase: .checkingPath(PathCheck(id: WorkID(value: 3), rechecking: nil)), connection: .connecting,
             sentence: "Checking the network.", problem: nil, fix: nil, actions: base),
@@ -141,7 +141,7 @@ struct DisplayTests {
     /// Off offers Connect only, and a stop the helper has not confirmed offers Disconnect too.
     /// Checks STA-3.
     @Test func offAndDisconnectingOfferConnect() {
-        var machine = Self.machine(.observing(Observing(request: nil, reason: .launch)))
+        var machine = Self.machine(.observing)
         machine.connection = .off(Off(problem: nil))
         machine.helper.status = .stopped
         let off = Display(machine, at: Self.now)
@@ -251,7 +251,7 @@ struct DisplayTests {
         }
 
         // Off offers a prominent Connect and no Disconnect. A stop the helper has not confirmed shows Disconnect only.
-        var machine = Self.machine(.observing(Observing(request: nil, reason: .launch)))
+        var machine = Self.machine(.observing)
         machine.connection = .off(Off(problem: nil))
         machine.helper.status = .stopped
         let off = StatusSnapshot(display: Display(machine, at: Self.now)).actionRow
