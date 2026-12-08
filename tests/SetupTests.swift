@@ -1,6 +1,6 @@
 // Setup's check round and actions use synthetic responses. No Keychain, Messages, helper or notification
 // access occurs.
-import Foundation
+import AppKit
 import Testing
 @testable import KVPNCore
 
@@ -36,6 +36,47 @@ struct SetupTests {
         messages.removeFirst()(.read(lastText: nil))
         #expect(model.readiness.readyToConnect)
         #expect(fixture.authentication.starts == 0)
+    }
+
+    /// After the Keychain's dialog for Allow Keychain Access or Save, whether it was allowed or refused, the window
+    /// that was key comes back to the front, so Settings shows the result instead of falling behind another app.
+    /// Checks STA-19.
+    @MainActor @Test func theKeychainDialogReturnsToTheWindowThatAsked() throws {
+        _ = NSApplication.shared
+        let settings = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled],
+                                backing: .buffered, defer: false)
+        // Created in code, a window would otherwise release itself when closed, under ARC's own release.
+        settings.isReleasedWhenClosed = false
+        settings.orderFront(nil)
+        defer { settings.close() }
+        var broughtBack: [NSWindow] = []
+        let handOff = HandOff(keyWindow: { settings }, bringBack: { broughtBack.append($0) })
+        let fixture = ControllerFixture()
+        var refuse = false
+        var duringDialog: [Int] = []
+        fixture.controller.refresh()
+        let model = SetupModel(controller: fixture.controller,
+                               checks: SetupChecks(password: { _ in false }, messages: { $0(.read(lastText: nil)) },
+                                                   notifications: { $0(.enabled) }),
+                               appVersion: "test", storePassword: { _, _ in },
+                               authorizePassword: { _ in
+                                   duringDialog.append(broughtBack.count)
+                                   if refuse { throw KVPNError.message("User interaction is not allowed.") }
+                                   return "synthetic"
+                               }, handOff: handOff)
+        try model.allowKeychainAccess()
+        #expect(broughtBack == [settings])
+        refuse = true
+        #expect(throws: KVPNError.self) { try model.allowKeychainAccess() }
+        #expect(broughtBack == [settings, settings])
+        try model.saveAccount(username: "synthetic", password: "test-password", realm: "KAIST Members")
+        #expect(broughtBack == [settings, settings, settings])
+        // Each time the window came back only after the dialog ended.
+        #expect(duringDialog == [0, 1])
+        // A window that closed meanwhile, such as the panel, stays closed.
+        settings.orderOut(nil)
+        try? model.allowKeychainAccess()
+        #expect(broughtBack.count == 3)
     }
 
     @Test func explicitKeychainAuthorizationUsesTheSavedAccountAndPreservesItsTunnel() throws {

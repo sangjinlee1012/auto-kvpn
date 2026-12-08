@@ -56,12 +56,16 @@ final class SetupModel: ObservableObject {
     private let storePassword: (String, String) throws -> Void
     private let authorizePassword: (String) throws -> String
     private let sendTestAlert: (AlertAvailability, @escaping (Bool) -> Void) -> Void
+    /// Saving and allowing the password may show the Keychain's dialog, after which Settings comes back (STA-19).
+    private let handOff: HandOff
 
     init(controller: Controller, checks: SetupChecks = SetupChecks(), appVersion: String = applicationVersion,
          storePassword: @escaping (String, String) throws -> Void = { try savePassword($0, username: $1) },
          authorizePassword: @escaping (String) throws -> String = { try passwordForAccount($0, allowInteraction: true) },
-         sendTestAlert: @escaping (AlertAvailability, @escaping (Bool) -> Void) -> Void = { _, completion in completion(false) }) {
+         sendTestAlert: @escaping (AlertAvailability, @escaping (Bool) -> Void) -> Void = { _, completion in completion(false) },
+         handOff: HandOff = .app) {
         self.controller = controller
+        self.handOff = handOff
         probes = checks
         self.appVersion = appVersion
         self.storePassword = storePassword
@@ -111,7 +115,7 @@ final class SetupModel: ObservableObject {
         if let failure = controller.settings.loadFailure { throw KVPNError.message(failure.sentence) }
         let returnToSetup = !readiness.isReady(.password) && !controller.settings.desired
         let name = username.trimmingCharacters(in: .whitespacesAndNewlines)
-        try storePassword(password, name)
+        try handOff.returning { try storePassword(password, name) }
         try controller.updateAccount(username: name, realm: realm, savedPassword: password)
         if returnToSetup { tab = "setup" }
         refresh()
@@ -119,7 +123,7 @@ final class SetupModel: ObservableObject {
 
     /// Explicit macOS authorization resumes a blocked request and preserves a working tunnel.
     func allowKeychainAccess() throws {
-        let password = try authorizePassword(controller.settings.username)
+        let password = try handOff.returning { try authorizePassword(controller.settings.username) }
         controller.keychainAccessAllowed(password: password)
         refresh()
     }

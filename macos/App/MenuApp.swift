@@ -368,8 +368,13 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         case .reinstall:
             if let url = Bundle.main.url(forResource: "installation", withExtension: "html") { NSWorkspace.shared.open(url) }
         case .allowNotifications:
+            // macOS asks in its own prompt, after which the window that asked comes back (STA-19).
+            let returnToWindow = HandOff.app.returnLater()
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] _, _ in
-                DispatchQueue.main.async { self?.setup.refresh() }
+                DispatchQueue.main.async {
+                    returnToWindow()
+                    self?.setup.refresh()
+                }
             }
         case .notificationSettings:
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
@@ -420,7 +425,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             administratorError = "The administrator dialog could not be created."
             return false
         }
-        script.executeAndReturnError(&error)
+        // macOS's administrator dialog is another process, so the window that asked comes back after it (STA-19).
+        HandOff.app.returning { _ = script.executeAndReturnError(&error) }
         administratorError = error?[NSAppleScript.errorMessage] as? String ?? "The administrator operation could not be completed."
         return error == nil
     }
