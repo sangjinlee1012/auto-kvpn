@@ -194,7 +194,7 @@ struct ReadinessTests {
         // The text may be on the iPhone and not forwarded, or KAIST may not have sent it (SGN-12).
         #expect(failed.detail(.codeDelivery) == "The last requested KVPN text did not reach this Mac before the sign-in's "
             + "deadline. If it is on your iPhone, check Settings → Apps → Messages → Text Message Forwarding for this Mac. "
-            + "If the KVPN text is not on your iPhone either, KAIST did not send it.")
+            + "If the KVPN text is not on your iPhone either, KAIST did not send it or it has not arrived yet.")
         // Messages access itself works.
         #expect(failed.isReady(.messagesAccess))
 

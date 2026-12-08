@@ -170,7 +170,7 @@ struct ConnectionMachineTests {
         if automatic {
             #expect(bench.phase?.problem == .signIn(.codeTimedOut(unreadable: nil)))
             #expect(bench.display.sentence == "No KVPN text reached this Mac, and no code was typed before the sign-in's deadline. "
-                    + "This sign-in has ended. If the KVPN text is not on your iPhone either, KAIST did not send it. Choose "
+                    + "This sign-in has ended. If the KVPN text is not on your iPhone either, KAIST did not send it or it has not arrived yet. Choose "
                     + "Retry Now to request a new code, which invalidates the earlier one, or Disconnect to stop.")
             #expect(bench.machine.requestedText == .missing(since: signIn.deadline))
         } else {
@@ -281,7 +281,7 @@ struct ConnectionMachineTests {
         #expect(display.problem == .signIn(.textNotArrived(deadline: signIn.deadline)))
         #expect(display.sentence == "The KVPN text has not reached this Mac. If it is on your iPhone, choose Enter "
                 + "Verification Code… and type it by \(formatter.string(from: signIn.deadline)). If the KVPN text is not on "
-                + "your iPhone either, KAIST did not send it.")
+                + "your iPhone either, KAIST did not send it or it has not arrived yet.")
         #expect(display.fix == .enterCode)
         #expect(display.codePrompt != nil)
         #expect(display.deadline == Deadline(kind: .typedCode, date: signIn.deadline))

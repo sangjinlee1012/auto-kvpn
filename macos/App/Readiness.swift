@@ -291,7 +291,7 @@ struct Readiness: Equatable {
             return .problem(Shortfall(label: "Requested KVPN text not received",
                 detail: "The last requested KVPN text did not reach this Mac before the sign-in's deadline. If it is on your "
                     + "iPhone, check Settings → Apps → Messages → Text Message Forwarding for this Mac."
-                    + SignInFailure.notSentByKAIST, fix: .messages))
+                    + SignInFailure.missingOnIPhoneToo, fix: .messages))
         }
         switch check {
         case nil:
