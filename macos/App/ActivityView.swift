@@ -1,6 +1,8 @@
 // Browse the bounded record in Settings. Current-run diagnostics remain separately accessible.
 import SwiftUI
 
+/// The Activity tab: the saved entries by period and kind, a page at a time, each with its renewal evidence, and
+/// this run's diagnostic messages.
 struct ActivityView: View {
     @ObservedObject var model: SetupModel
     @ObservedObject var store: ActivityStore

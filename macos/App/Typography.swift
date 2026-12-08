@@ -15,6 +15,7 @@
 import AppKit
 import SwiftUI
 
+/// Every text role of the app. See the file's purpose above.
 enum TextRole {
     /// The connection's state beside its shield, such as Connected.
     case stateTitle

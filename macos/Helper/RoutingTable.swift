@@ -50,6 +50,7 @@ struct RouteEntry: Equatable {
     var installed: Bool { !cloned && !scoped }
 }
 
+/// Reads the kernel's IPv4 routing table and finds the route ordinary traffic to an address follows.
 enum RoutingTable {
     /// Read every IPv4 route in one sysctl call. Reading needs no privilege.
     static func read() throws -> [RouteEntry] {

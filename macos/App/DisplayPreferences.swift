@@ -6,6 +6,7 @@ import AppKit
 import Combine
 import Foundation
 
+/// How often the visible status panel or window copies the latest readings, in seconds (STA-2).
 enum DisplayRefreshInterval: Int, CaseIterable, Identifiable {
     case twoSeconds = 2
     case fiveSeconds = 5
@@ -43,6 +44,7 @@ enum AppearanceChoice: String, CaseIterable, Identifiable {
     }
 }
 
+/// The display preferences, read from and written to `defaults` as each changes.
 final class DisplayPreferences: ObservableObject {
     @Published var refreshInterval: DisplayRefreshInterval {
         didSet { defaults.set(refreshInterval.rawValue, forKey: Self.refreshKey) }

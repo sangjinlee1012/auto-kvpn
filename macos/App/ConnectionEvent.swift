@@ -64,6 +64,7 @@ enum ChoiceSave: Equatable {
     }
 }
 
+/// The result of a silent Keychain read. The password stays in the runner's memory.
 enum PasswordReadResult: Equatable {
     case read
     case failed(KeychainProblem)
@@ -154,6 +155,7 @@ enum Effect: Equatable {
     case record(ActivityChange)
 }
 
+/// A reading for live statistics, from a transition the machine accepted.
 enum Measurement: Equatable {
     case kaist(milliseconds: Double?)
     case internet(milliseconds: Double?)

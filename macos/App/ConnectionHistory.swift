@@ -28,6 +28,7 @@ struct ConnectionCountsRow: View {
     }
 }
 
+/// The observed state at one time of the history bar, nil where nothing was observed.
 struct HistoryPoint {
     let time: Date
     let state: ObservedState?
@@ -64,6 +65,8 @@ extension ObservedState {
     }
 }
 
+/// The history bar of a period: the observed states, the event ticks, and the lines under it for the point
+/// pointed at or selected (STA-5, STA-6).
 struct ConnectionTimeline: View {
     let statistics: Statistics
     let at: Date

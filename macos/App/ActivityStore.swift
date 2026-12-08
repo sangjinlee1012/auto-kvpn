@@ -4,6 +4,7 @@ import Darwin
 import Foundation
 import SQLite3
 
+/// Which entries Activity lists: all, problems or renewals. The raw value is the picker's label.
 enum ActivityFilter: String, CaseIterable, Identifiable {
     case all = "All Events"
     case problems = "Problems"
@@ -21,6 +22,7 @@ enum ActivityFilter: String, CaseIterable, Identifiable {
     }
 }
 
+/// One page of Activity's entries, with the period's totals beside it.
 struct ActivityPage {
     let entries: [ActivityEntry]
     let oldest: Date?
@@ -37,6 +39,7 @@ struct ActivityPage {
     }
 }
 
+/// The status panel's last problems: still loading, read, or unreadable.
 enum RecentProblems {
     case loading
     case available([ActivityEntry])

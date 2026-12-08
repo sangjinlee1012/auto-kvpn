@@ -2,6 +2,7 @@
 import Foundation
 import Security
 
+/// One logout request of the helper's session cookie to KAIST, trusting only the installed system roots.
 final class SessionLogout: NSObject, URLSessionDataDelegate {
     static let endpoint = URL(string: "https://kvpn.kaist.ac.kr/dana-na/auth/logout.cgi")!
     private let completion: (LogoutResult) -> Void

@@ -36,6 +36,7 @@ extension WorkerMessage {
     }
 }
 
+/// What the controller asks of the sign-in worker. Tests give a fake, so no test starts Python.
 protocol AuthenticationSession {
     func start(settings: AccountSettings, password: String, expiresAt: Date, event: @escaping ([String: Any]) -> Void) throws
     func submit(code: String) throws
@@ -44,6 +45,7 @@ protocol AuthenticationSession {
     func cancel()
 }
 
+/// The sign-in worker as a child process: one attempt at a time, its JSON lines delivered on the main thread.
 final class Authentication: AuthenticationSession {
     private var process: Process?
     private var input: FileHandle?

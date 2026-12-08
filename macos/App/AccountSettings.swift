@@ -2,6 +2,7 @@
 // Automatic SMS setting, in a versioned format (`FormatVersions.accountPreferences`). The password is never here.
 import Foundation
 
+/// The saved account and Connect choice, as read from and written to `preferences.json`.
 struct AccountSettings: Codable {
     var username = ""
     var realm = "KAIST Members"

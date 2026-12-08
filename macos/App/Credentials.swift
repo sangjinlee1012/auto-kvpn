@@ -37,6 +37,8 @@ func withKeychainInteraction<T>(_ allowed: Bool, operation: () throws -> T) thro
     return try operation()
 }
 
+/// The saved KAIST password of `username`. Without `allowInteraction` a read that needs a Keychain dialog fails
+/// instead of showing it (SGN-8). `read` is the Keychain query, which tests replace.
 func passwordForAccount(_ username: String, allowInteraction: Bool = false,
                         read: (CFDictionary, UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus = SecItemCopyMatching) throws -> String {
     try withKeychainInteraction(allowInteraction) {

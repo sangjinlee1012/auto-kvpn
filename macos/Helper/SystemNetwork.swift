@@ -2,6 +2,7 @@
 import Foundation
 import SystemConfiguration
 
+/// The macOS operations the network configuration performs. `SimulatedKernel` in the tests stands in for it.
 protocol NetworkSystem {
     func run(_ path: String, _ arguments: [String]) throws -> (Int32, String)
     /// One snapshot of the IPv4 routing table.
@@ -13,6 +14,7 @@ protocol NetworkSystem {
     func saveRoutes(_ routes: [[String: String]]) throws
 }
 
+/// The real operations: route(8) and ifconfig(8), the routing table, the dynamic store's DNS and the journal file.
 final class MacNetworkSystem: NetworkSystem {
     private let store = SCDynamicStoreCreate(nil, "Auto KVPN" as CFString, nil, nil)
     private let dnsKey = "State:/Network/Service/local.auto-kvpn/DNS" as CFString

@@ -1,6 +1,7 @@
 // Expanded readings for the status panel. The controller and Statistics own the measurements.
 import SwiftUI
 
+/// The Performance section: the routine checks' delays and the route comparison (STA-9).
 struct PerformanceDetails: View {
     let snapshot: StatusSnapshot
     let period: HistoryPeriod
@@ -125,6 +126,8 @@ private struct ProbeReading: View {
     }
 }
 
+/// The connection details section: the network, the VPN address, how long connected, the last renewal, the VPN
+/// traffic, and today's recovered interruptions and longest gap.
 struct ConnectionDetails: View {
     let snapshot: StatusSnapshot
 

@@ -11,6 +11,7 @@
 import AppKit
 import SwiftUI
 
+/// Every color role of the app. See the file's purpose above.
 enum Palette {
     // MARK: States, as text and as marks
 

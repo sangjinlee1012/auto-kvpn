@@ -32,6 +32,7 @@ enum ActivityCause: String, Codable {
     }
 }
 
+/// How an Activity entry ended, or that it has not. Saved rows keep these names.
 enum ActivityOutcome: String {
     case waiting
     case connected
@@ -60,6 +61,7 @@ enum ActivityOutcome: String {
     }
 }
 
+/// Why a renewal began: the session reached its expiry, or the person chose Renew Session….
 enum RenewalTrigger: String, Codable {
     case scheduled
     case requested
@@ -179,6 +181,8 @@ enum RenewalIssue: Equatable, Codable {
     }
 }
 
+/// What one renewal met, saved with its Activity entry: its stages, its transport stop, its first and latest
+/// issues and the helper's network failures (PRG-7).
 struct RenewalEvidence: Codable, Equatable {
     struct Observation: Equatable, Codable {
         let issue: RenewalIssue
@@ -215,6 +219,7 @@ struct RenewalEvidence: Codable, Equatable {
     }
 }
 
+/// One saved Activity entry: a problem from its first cause to its outcome, or a renewal.
 struct ActivityEntry: Identifiable, Equatable {
     let id: UUID
     let startedAt: Date
@@ -239,6 +244,7 @@ struct ActivityEntry: Identifiable, Equatable {
     }
 }
 
+/// One change of the saved Activity record, which the store applies in order.
 enum ActivityChange: Equatable {
     case add(ActivityEntry)
     case finish(UUID, ActivityOutcome, TimeInterval?, completedAt: Date? = nil)

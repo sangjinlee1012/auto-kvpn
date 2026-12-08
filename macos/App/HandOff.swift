@@ -22,6 +22,7 @@
 import AppKit
 import os
 
+/// Brings the window that was key back after a step that shows a dialog of macOS. See the file's purpose above.
 struct HandOff {
     /// The window that is key before the dialog, nil when none is.
     var keyWindow: () -> NSWindow? = { NSApp?.keyWindow }

@@ -71,6 +71,7 @@ enum HelperRefusal: String, Codable, Error {
     case operationFailed = "operation-failed"
 }
 
+/// The helper's whole state, sent as the reply to every request it accepts.
 struct HelperStatus: Codable, Equatable {
     var `protocol`: FormatVersion
     var build: HelperBuild
@@ -90,6 +91,7 @@ struct HelperStatus: Codable, Equatable {
     }
 }
 
+/// The helper's version and the version of the OpenConnect it runs.
 struct HelperBuild: Codable, Equatable {
     var version: String
     var openConnect: String
@@ -175,6 +177,7 @@ struct TunnelNetwork: Codable, Equatable {
     var routes: RouteScope
 }
 
+/// Which traffic the tunnel carries.
 enum RouteScope: String, Codable {
     /// KAIST's networks only.
     case split
@@ -182,6 +185,7 @@ enum RouteScope: String, Codable {
     case full
 }
 
+/// The KAIST session the helper holds, if any.
 enum SessionStatus: Codable, Equatable {
     case none
     /// The helper holds a cookie that has not reached its expiry.
@@ -229,6 +233,7 @@ enum SessionStatus: Codable, Equatable {
     }
 }
 
+/// When a session started and when KAIST ends it.
 struct SessionTimes: Codable, Hashable {
     let startedAt: Date
     let expiresAt: Date
@@ -279,6 +284,7 @@ enum NetworkCondition: Codable, Equatable {
     }
 }
 
+/// How the last Stop went: the transport's end and the logout's result.
 struct StopEvidence: Codable, Equatable {
     let transport: TransportStop?
     let logout: LogoutResult?

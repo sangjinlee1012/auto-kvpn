@@ -2,6 +2,8 @@
 import Foundation
 import Darwin
 
+/// The root service: it answers the helper protocol and owns the one OpenConnect process, the tunnel's routes
+/// and DNS through `NetworkConfiguration`, and the logout of its session.
 final class Helper {
     /// One OpenConnect process and what the helper has seen of it.
     private struct Transport {

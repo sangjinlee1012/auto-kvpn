@@ -34,6 +34,7 @@ struct NetworkObservation: Equatable {
     var siblingDNS: [String] = []
 }
 
+/// What the internet check found on the physical network.
 enum InternetObservation: Equatable {
     case reachable(milliseconds: Double)
     /// The network answers web requests with its own page: a captive portal sign-in.
@@ -44,6 +45,7 @@ enum InternetObservation: Equatable {
     case unreachable(ProbeFailure)
 }
 
+/// Whether the KVPN server accepted a connection over the physical network.
 enum ServerObservation: Equatable {
     case reachable(milliseconds: Double)
     case unreachable(ProbeFailure)

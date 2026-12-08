@@ -42,6 +42,7 @@ enum Problem: Equatable {
     case sessionExpiredBeforeStart
 }
 
+/// Why a sign-in stopped, from the worker's codes or the machine's deadlines.
 enum SignInFailure: Equatable {
     /// The code must be typed, because Messages cannot be read for the given reason, or nil when only
     /// automatic reading was not set up.
@@ -108,6 +109,7 @@ enum GatewayStep: String, CaseIterable {
     case unrecognized
 }
 
+/// Why the saved password did not read without a dialog, with Keychain's status where it gave one.
 enum KeychainProblem: Equatable {
     case missing
     case denied(OSStatus)

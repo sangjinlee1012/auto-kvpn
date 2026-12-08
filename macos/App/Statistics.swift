@@ -55,6 +55,7 @@ struct RouteComparison: Equatable {
     }
 }
 
+/// The state the history draws for a stretch of time.
 enum ObservedState: String {
     case connected
     case recovering
@@ -69,6 +70,7 @@ struct StateInterval {
     let state: ObservedState
 }
 
+/// One interruption that ended with the tunnel back, with its awake length in seconds.
 struct RecoveryEvent {
     let startedAt: Date
     let completedAt: Date

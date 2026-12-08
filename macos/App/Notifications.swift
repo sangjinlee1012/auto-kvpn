@@ -2,6 +2,7 @@
 import Foundation
 import UserNotifications
 
+/// Whether macOS lets Auto KVPN's alerts reach the person: not asked yet, off, listed quietly, or shown.
 enum AlertAvailability: Equatable {
     case checking
     case notRequested

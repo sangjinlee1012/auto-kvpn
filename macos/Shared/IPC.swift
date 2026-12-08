@@ -3,11 +3,16 @@
 import Foundation
 import Darwin
 
+/// The installed helper's root-owned folder, with its runtime, sandbox profile and system roots.
 let helperRoot = "/Library/PrivilegedHelperTools/local.auto-kvpn"
+/// The helper's socket. Only root may own it.
 let helperSocket = "/var/run/auto-kvpn-helper/control.sock"
+/// The app's socket for the `auto-kvpn` command. Only this user may own it.
 let appSocket = NSHomeDirectory() + "/Library/Application Support/auto-kvpn/control.sock"
+/// The longest message either socket carries, in bytes, its newline included.
 let maximumMessage = 16_384
 
+/// A failure with a sentence for the person, or a missing physical route to the VPN server.
 enum KVPNError: Error, LocalizedError {
     case message(String)
     case networkUnavailable
@@ -17,6 +22,7 @@ enum KVPNError: Error, LocalizedError {
     }
 }
 
+/// The Unix socket address of `path`. Throws when the path is too long for one.
 func socketAddress(_ path: String) throws -> sockaddr_un {
     var address = sockaddr_un()
     address.sun_family = sa_family_t(AF_UNIX)
@@ -29,6 +35,7 @@ func socketAddress(_ path: String) throws -> sockaddr_un {
     return address
 }
 
+/// Calls `body` with `address` as the generic socket address that bind(2) and connect(2) take.
 func withSocketAddress<T>(_ address: inout sockaddr_un, _ body: (UnsafePointer<sockaddr>, socklen_t) -> T) -> T {
     withUnsafePointer(to: &address) {
         $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
@@ -174,7 +181,8 @@ final class LocalServer {
     }
 }
 
-// Only fixed executable paths and argument arrays are used. No shell is involved.
+/// Runs the program at `path` with `arguments`, no shell involved, and returns its exit status and at most 64 KiB of
+/// its output. It is killed after `timeout` seconds. Only fixed executable paths and argument arrays are used.
 @discardableResult
 func execute(_ path: String, _ arguments: [String], input: Data? = nil, timeout: TimeInterval = 5) throws -> (Int32, String) {
     let process = Process()

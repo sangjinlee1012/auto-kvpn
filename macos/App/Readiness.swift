@@ -46,6 +46,7 @@ enum MessagesCheck: Equatable {
     }
 }
 
+/// Every readiness item's state, with the summary and fix the panel's readiness line shows.
 struct Readiness: Equatable {
     enum Item: CaseIterable {
         case helper

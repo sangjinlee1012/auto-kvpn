@@ -11,6 +11,7 @@ import Darwin
 import SwiftUI
 import UserNotifications
 
+/// The app delegate. See the file's purpose above.
 final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private var item: NSStatusItem!
     private var controller: Controller!

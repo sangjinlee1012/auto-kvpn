@@ -3,6 +3,7 @@
 import Foundation
 import Darwin
 
+/// The redacted transport log at `systemPath`, rotated at a fixed size.
 final class TransportLog {
     /// Root writes it. Members of the admin group, which includes the Mac's administrators, can read it.
     static let systemPath = "/Library/Logs/auto-kvpn/transport.log"

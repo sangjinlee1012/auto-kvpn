@@ -5,6 +5,7 @@ import AppKit
 import Network
 import SystemConfiguration
 
+/// The runner of the connection machine. See the file's purpose above.
 final class Controller {
     /// The saved account and Connect choice. The runner writes it before telling the machine.
     private(set) var settings: AccountSettings

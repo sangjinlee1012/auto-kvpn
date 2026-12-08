@@ -1,6 +1,7 @@
 // Install only connection-owned routes and temporary DNS. Saved service settings are untouched.
 import Foundation
 
+/// The tunnel OpenConnect's network hook describes, validated: its interface, addresses, DNS and routes.
 struct TunnelConfiguration {
     let device: String
     let address: String
@@ -102,6 +103,8 @@ private struct OwnedRoute {
     }
 }
 
+/// Installs and removes the tunnel's routes and DNS, recording every route in the journal before it exists, so
+/// cleanup removes exactly the routes this helper owns (NET-3, PRG-4).
 final class NetworkConfiguration {
     /// Cleanup stops starting deletions after this long, so the helper's lock and launchd's exit limit
     /// are not held up. Routes it did not reach stay in the journal for the next pass.

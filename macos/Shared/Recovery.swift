@@ -1,6 +1,8 @@
 // Pure recovery policy. Requested connection survives failures and sleep.
 import Foundation
 
+/// The delays between automatic retries: 2, 5, 10, 20, then 30 s, from the start again after a network change
+/// (REC-3).
 struct RecoveryPolicy: Equatable {
     private(set) var failures = 0
 

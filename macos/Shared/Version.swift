@@ -2,6 +2,7 @@
 // tag, such as 0.4.0 or 0.4.0+3.g1a2b3c4, into CFBundleShortVersionString. App and helper of one build compare equal.
 import Foundation
 
+/// This build's version from its bundle's `CFBundleShortVersionString`, or "development" outside a bundle.
 let applicationVersion: String = {
     // The command is usually started through the ~/.local/bin link by bare name, so argv[0] is not a path.
     guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else { return "development" }

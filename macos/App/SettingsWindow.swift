@@ -43,6 +43,7 @@ enum SettingsLayout {
     }
 }
 
+/// The Settings window's content: its four tabs, each at its own height.
 struct SettingsView: View {
     @ObservedObject var model: SetupModel
     @ObservedObject var preferences: DisplayPreferences
@@ -82,6 +83,7 @@ private struct SettingsPage<Content: View>: View {
     }
 }
 
+/// The General tab: where the app shows itself, its appearance, the icon style and the refresh interval.
 struct GeneralView: View {
     @ObservedObject var preferences: DisplayPreferences
 
