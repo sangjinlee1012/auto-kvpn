@@ -32,6 +32,10 @@ enum StatusLayout: Equatable {
     static let width: CGFloat = 420
     /// The status window's width when it first opens, in points.
     static let windowWidth: CGFloat = 460
+    /// The status window's greatest width, in points: room for a history bar almost twice the panel's. A window has
+    /// a greatest width because macOS's Fill, Zoom and tiling take a window to its greatest size, which without one
+    /// is the screen's width at the content's height.
+    static let widestWindow: CGFloat = 800
     /// The margin between the panel's or the window's edge and the status, in points, on the leading and trailing
     /// sides. A scroller sits inside it.
     static let margin: CGFloat = 20
@@ -116,9 +120,10 @@ struct StatusView: View {
             // top edge under the menu bar.
             content.frame(width: StatusLayout.width).frame(height: fitted).frame(maxHeight: maxHeight)
         case .window:
-            // The person's width. The window's hosting view makes the height the window's least and greatest, so the
-            // window takes it with its top edge in place and cannot be made taller or shorter by hand.
-            content.frame(minWidth: StatusLayout.width, maxWidth: .infinity).frame(height: fitted)
+            // The person's width, between the panel's and the widest. The window's hosting view makes the height the
+            // window's least and greatest, so the window takes it with its top edge in place and cannot be made
+            // taller or shorter by hand.
+            content.frame(minWidth: StatusLayout.width, maxWidth: StatusLayout.widestWindow).frame(height: fitted)
         }
     }
 
@@ -242,7 +247,7 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
 
     /// The status window, created once. It takes its content's height at the width the person gives it, with its top
     /// edge in place, so opening or closing a section never moves the heading just clicked, up to the room between its
-    /// top edge and the screen's bottom, past which its content scrolls (STA-17). It can be made wider, not taller,
+    /// top edge and the screen's bottom, past which its content scrolls (STA-17). It can be made wider up to `StatusLayout.widestWindow`, not taller,
     /// stays open behind other apps, and keeps its place and width between launches.
     func makeWindow() -> NSWindow {
         if let window { return window }

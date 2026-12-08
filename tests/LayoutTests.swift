@@ -233,8 +233,8 @@ struct LayoutTests {
     /// Opening and closing each section, showing and hiding Recent Problems and choosing another period, in the
     /// status window on a screen with room for it: the window takes its content's height each time, with its top
     /// edge in place, so the heading or control just clicked, and everything above it, stays where it was on screen.
-    /// The window cannot be made taller or shorter by hand.
-    /// Checks STA-17.
+    /// The window cannot be made taller or shorter by hand, and has a greatest width.
+    /// Checks STA-11 and STA-17.
     @Test func theWindowFollowsItsContentWithItsTopEdgeInPlace() async throws {
         _ = NSApplication.shared
         let shown = try structuralState()
@@ -274,6 +274,8 @@ struct LayoutTests {
             #expect(overflows(in: content).filter { $0 > rounding }.isEmpty, "\(name): the window scrolls.")
             #expect(window.contentMinSize.height == window.contentMaxSize.height || window.minSize.height == window.maxSize.height,
                     "\(name): the window's height can be changed by hand.")
+            // Fill, Zoom and tiling take a window to its greatest size, so the width has one (STA-11).
+            #expect(window.contentMaxSize.width == StatusLayout.widestWindow, "\(name): greatest width \(window.contentMaxSize.width).")
             heights.insert(content.bounds.height)
         }
         // The actions changed the height, so the window did follow its content.
