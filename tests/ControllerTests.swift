@@ -399,7 +399,7 @@ struct ControllerTests {
         #expect(fixture.controller.display.comparisonNote != nil)
     }
 
-    /// The old command-line tool's policy: a working session is never logged out early. Renewal begins when
+    /// A working session is never logged out early. Renewal begins when
     /// KAIST has ended the session and its transport has closed, and it is counted once the new tunnel answers.
     /// Checks PRG-2, RNW-1, RNW-2 and CLI-2.
     @Test func aSessionIsRenewedAfterKAISTEndsItAtExpiryWithoutALogout() throws {

@@ -15,9 +15,10 @@ requests without a browser and without running any page JavaScript:
   7. POST gateway login.cgi              ID + password + realm + token -> DSID cookie
 
 The DSID cookie is the gateway session. OpenConnect uses it to build the tunnel
-(through the installed helper). The flow was reverse-engineered from the live service by the
-upstream projects, so a change to KAIST's pages can break it; every unexpected
-page stops the sign-in with an error instead of guessing.
+(through the installed helper). The flow follows the requests a browser makes, as the
+upstream projects choidjkaist/kvpn and predict-woo/kaist-openconnect documented, so a
+change to KAIST's pages can break it. Every unexpected page stops the sign-in with an
+error instead of guessing.
 
 Only two hosts are ever contacted: GATEWAY and PORTAL.
 """

@@ -1,6 +1,6 @@
 // The real controller with every boundary to the system replaced: a synthetic clock, path check, KAIST probe,
 // sign-in worker, Keychain, preferences, helper and traffic counters. Tests that need a controller build it here,
-// so none reaches the installed helper, the network, the Keychain or the owner's preferences.
+// so none reaches the installed helper, the network, the Keychain or the developer's preferences.
 import AppKit
 @testable import KVPNCore
 

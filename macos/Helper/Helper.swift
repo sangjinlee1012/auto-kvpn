@@ -541,7 +541,7 @@ final class Helper {
                 let lastNumber = line.split(whereSeparator: { !$0.isNumber && $0 != "-" }).last.flatMap { Int32($0) }
                 hookFailure = HookFailure(stage: disconnect ? .disconnect : .setup, kind: kind,
                                           status: kind == .launch ? HookFailure.launchError(in: line) : lastNumber)
-                // A disconnect-hook failure is evidence about teardown. Our own verified cleanup
+                // A disconnect-hook failure is evidence about teardown. The helper's own verified cleanup
                 // still runs after exit and decides whether renewal can continue.
                 if !disconnect { networkFailure = .hookFailed; stopTransport(.setupFailed) }
             }

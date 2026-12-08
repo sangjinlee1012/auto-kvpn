@@ -207,12 +207,12 @@ struct RenderViews {
             FileHandle.standardError.write(Data("Usage: RenderViews <output folder>\n".utf8))
             exit(64)
         }
-        // Scroll bars as with "Show scroll bars: Always", for this process only: the owner's settings are not changed.
+        // Scroll bars as with "Show scroll bars: Always", for this process only: the developer's settings are not changed.
         UserDefaults.standard.setVolatileDomain(["AppleShowScrollBars": "Always"], forName: UserDefaults.argumentDomain)
         _ = NSApplication.shared
         let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        // Preferences of their own, so the owner's settings are neither read nor written.
+        // Preferences of their own, so the developer's settings are neither read nor written.
         let suite = "AutoKVPN.RenderViews"
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)

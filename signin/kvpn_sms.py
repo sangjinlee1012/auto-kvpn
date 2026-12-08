@@ -12,7 +12,7 @@ apart from another is refused rather than guessed. Message text is never
 printed or saved.
 
 macOS protects chat.db: the Auto KVPN app needs Full Disk
-Access in System Settings > Privacy & Security.
+Access in System Settings → Privacy & Security.
 
 Run as `kvpn_sms.py --check`, it prints whether codes can be read now and when
 the newest KVPN text arrived, as JSON {"ready", "reason", "last_text_at"}, for the
