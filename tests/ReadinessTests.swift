@@ -24,6 +24,18 @@ struct ReadinessTests {
         Readiness(machine: machine, settings: settings, checks: checks, appVersion: appVersion, now: now)
     }
 
+    /// Setup lists every item once: four at its first level, and Messages access and SMS code delivery as the parts
+    /// of Automatic SMS, the one setting they serve.
+    /// Checks RDY-1.
+    @Test func setupListsEveryItemOnceWithTheSMSChecksUnderAutomaticSMS() {
+        let listed = Readiness.Item.listed
+        #expect(listed.map(\.title) == ["System helper", "KAIST password", "Notifications", "Automatic SMS"])
+        #expect(Readiness.Item.automaticSMS.parts.map(\.title) == ["Messages access", "SMS code delivery"])
+        let all = listed + listed.flatMap(\.parts)
+        #expect(all.count == Readiness.Item.allCases.count && Set(all) == Set(Readiness.Item.allCases))
+        #expect(listed.flatMap(\.parts).allSatisfy { $0.parts.isEmpty })
+    }
+
     /// Each item's name says what is checked, and while it is checked its sentence says what it is and why the app
     /// needs it, so no item needs a help button.
     /// Checks RDY-1.

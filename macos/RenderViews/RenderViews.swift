@@ -294,6 +294,19 @@ struct RenderViews {
             try render(SettingsView(model: setup, preferences: preferences, activityStore: store, maxHeight: room),
                        named: "settings-\(tab)", in: folder)
         }
+        // Setup with Automatic SMS off: the switch's two checks are not shown.
+        var typed = AccountSettings(username: "student")
+        typed.desired = false
+        typed.automaticSMS = false
+        let typedSetup = SetupModel(controller: Controller(settings: typed, password: { _ in "" }, observesSystem: false,
+                                                           helperRequest: { _, _ in }, checkPath: { _ in }, probeKAIST: { _, _, _ in },
+                                                           compareRouteDelays: { _, _, _, _, _ in }),
+                                    checks: SetupChecks(password: { _ in .readable }, messages: { $0(.read(lastText: nil)) },
+                                                        notifications: { $0(.enabled) }), appVersion: applicationVersion)
+        typedSetup.refresh()
+        typedSetup.tab = "setup"
+        try render(SettingsView(model: typedSetup, preferences: preferences, activityStore: store, maxHeight: room),
+                   named: "settings-setup-typed", in: folder)
         // Account after Change Account or Password…: the form under its own heading, with Cancel and Save.
         try render(AccountView(model: setup, editing: true).padding(.horizontal, SettingsLayout.pageMargin)
                        .padding(.vertical, SettingsLayout.pageVerticalMargin).frame(width: SettingsLayout.width),

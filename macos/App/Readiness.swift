@@ -55,6 +55,13 @@ struct Readiness: Equatable {
         case notifications
         case automaticSMS
 
+        /// The items Setup lists at its first level, in order. Each item is listed once, here or as a part.
+        static let listed: [Item] = [.helper, .password, .notifications, .automaticSMS]
+
+        /// The items this one needs, which Setup shows under it while it is on. Automatic SMS is the one setting, and
+        /// Messages access and SMS code delivery are what it needs, so they are not settings of their own.
+        var parts: [Item] { self == .automaticSMS ? [.messagesAccess, .codeDelivery] : [] }
+
         /// The item's name in Setup. A name says what is checked, in the words of the status sentences, such as
         /// "KVPN text" for the SMS that carries KAIST's sign-in code.
         var title: String {

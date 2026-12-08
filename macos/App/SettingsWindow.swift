@@ -143,8 +143,9 @@ struct PresencePicker: View {
     }
 }
 
-/// The one readiness list (RDY-1): every item with its state and its fix, then Connect. The list's rows and the
-/// footer share one trailing edge.
+/// The one readiness list (RDY-1): every item with its state and its fix, then Connect. An item's parts sit
+/// indented under it and show only while it is on, as Messages access and SMS code delivery under Automatic SMS.
+/// The list's rows and the footer share one trailing edge.
 struct SetupView: View {
     @ObservedObject var model: SetupModel
 
@@ -157,8 +158,13 @@ struct SetupView: View {
                         .textRole(.note).foregroundStyle(.secondary)
                 }
                 Text(readiness.summary).textRole(.sectionHeading).accessibilityAddTraits(.isHeader)
-                ForEach(Readiness.Item.allCases, id: \.self) { item in
+                ForEach(Readiness.Item.listed, id: \.self) { item in
                     row(item, readiness)
+                    if readiness.state(item) != .offByChoice {
+                        ForEach(item.parts, id: \.self) { part in
+                            row(part, readiness).padding(.leading, SetupView.partIndent)
+                        }
+                    }
                 }
             }
             Divider()
@@ -180,6 +186,10 @@ struct SetupView: View {
             }
         }
     }
+
+    /// A part's indent under its item, in points: the state symbol's width and the row's spacing, so a part's
+    /// symbol starts under its item's name.
+    static let partIndent: CGFloat = 26
 
     private func row(_ item: Readiness.Item, _ readiness: Readiness) -> some View {
         let state = readiness.state(item)
@@ -323,9 +333,12 @@ struct AccountView: View {
                                   || changesAccountDuringSMS)
                 }
             }
-            // The result of Save or Allow Keychain Access has its room at the page's end before it appears (STA-18).
-            PageEndFeedback(feedback: model.feedback[.account], capacity: AccountView.resultLines, role: .note)
-                .foregroundStyle(.secondary)
+            // Where a step is still open, its result, which may be a long Keychain error, has its room at the page's
+            // end before it appears (STA-18). The saved account shows it in its own sentence.
+            if stage != .saved || editing {
+                PageEndFeedback(feedback: model.feedback[.account], capacity: AccountView.resultLines, role: .note)
+                    .foregroundStyle(.secondary)
+            }
         }
         .onAppear {
             guard !loaded else { return }
@@ -338,8 +351,11 @@ struct AccountView: View {
     @ViewBuilder private var saved: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Your KAIST account is saved").textRole(.sectionHeading)
-            Text("Auto KVPN signs in with it. Nothing needs to be typed here.")
-                .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            // The result of Save or Allow Keychain Access stands in this sentence for its lifetime, so no room waits
+            // empty at the page's end (STA-18).
+            FeedbackSentence(feedback: model.feedback[.account], resting: "Auto KVPN signs in with it. Nothing needs to be typed here.",
+                             role: .sentence)
+                .foregroundStyle(.secondary)
         }
         Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 12) {
             GridRow {

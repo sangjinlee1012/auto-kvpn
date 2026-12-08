@@ -10,10 +10,10 @@ The first time Auto KVPN runs, and after each installation, it opens **Settings 
 | --- | --- |
 | **System helper** | The helper is installed, answers, and is the app's version. |
 | **KAIST password** | Your account is saved and the password reads from Keychain without a prompt. |
-| **Messages access** | Auto KVPN has Full Disk Access. |
-| **SMS code delivery** | The KVPN text, KAIST's SMS with each sign-in code, reaches Messages on this Mac: "Last one arrived 9 h ago" is normal between renewals. Red when a requested text missed the sign-in's deadline, because it was not forwarded or KAIST did not send it, until a later one arrives, or when Messages here has no texts. |
 | **Notifications** | macOS allows Auto KVPN's alerts. |
-| **Automatic SMS** | The switch is on. |
+| **Automatic SMS** | The switch is on. Its two checks below show only while it is on. |
+| ↳ **Messages access** | Auto KVPN has Full Disk Access. |
+| ↳ **SMS code delivery** | The KVPN text, KAIST's SMS with each sign-in code, reaches Messages on this Mac: "Last one arrived 9 h ago" is normal between renewals. Red when a requested text missed the sign-in's deadline, because it was not forwarded or KAIST did not send it, until a later one arrives, or when Messages here has no texts. |
 
 1. Under **KAIST password**, choose **Open Account Settings…**. Enter your KAIST ID, KAIST password and realm, then choose **Save**. The password stays in your login Keychain. Account then shows what is saved, with no field to fill in. To use another KAIST ID or realm, or a changed password, choose **Change Account or Password…** there. Credentials of the older `kvpn` terminal tool are not imported.
 2. Back in **Setup**, choose **Connect**. The status opens, in the panel at the menu bar shield or in the status window, and shows sign-in progress and any required action. If **System helper** has a problem, follow its repair or installation instructions first.
