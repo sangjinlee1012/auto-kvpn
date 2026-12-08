@@ -22,8 +22,8 @@ enum StatusCommand: Equatable {
     case quit
 }
 
-/// How a host frames the status view: the panel has a fixed width under the menu bar shield and the height of its
-/// content, and the window can be made wider, which widens the history bar (STA-17).
+/// How a host frames the status view: both take the height of their content up to the screen's room (STA-17). The
+/// panel has a fixed width under the menu bar shield, and the window can be made wider, which widens the history bar.
 enum StatusLayout: Equatable {
     case panel
     case window
@@ -32,25 +32,25 @@ enum StatusLayout: Equatable {
     static let width: CGFloat = 420
     /// The status window's width when it first opens, in points.
     static let windowWidth: CGFloat = 460
-    /// The window's shortest height, in points: the state, the history bar and the footer.
-    static let windowMinHeight: CGFloat = 400
     /// The margin between the panel's or the window's edge and the status, in points, on the leading and trailing
     /// sides. A scroller sits inside it.
     static let margin: CGFloat = 20
     /// The room the panel leaves on the screen, in points: its arrow below the menu bar shield and a gap above the
     /// screen's bottom edge.
     static let panelScreenInset: CGFloat = 70
-    /// The panel's tallest height on any screen is at least this, in points, so a very short screen still shows the
-    /// state and the footer.
-    static let panelShortestMaxHeight: CGFloat = 300
+    /// The panel's or the window's tallest height is at least this, in points, so a very short screen, or a window
+    /// placed near the screen's bottom, still shows the state and the footer.
+    static let shortestMaxHeight: CGFloat = 300
 }
 
 /// What the status view shows, shared by the panel and the window.
 final class StatusModel: ObservableObject {
     @Published var snapshot: StatusSnapshot
     /// The panel's tallest height, from the screen it opens on. Below it the panel takes its content's height.
-    /// The window's height is the person's.
     @Published var maxHeight = ScreenRoom.smallestVisibleHeight - StatusLayout.panelScreenInset
+    /// The window's tallest content height: from its top edge to the bottom of the screen's visible part. Below it
+    /// the window takes its content's height.
+    @Published var windowMaxHeight = ScreenRoom.smallestVisibleHeight
     @Published var period = HistoryPeriod.hour
     @Published var opening = 0
     @Published var showsRecentProblems = false
@@ -68,46 +68,65 @@ struct StatusView: View {
     @ObservedObject var preferences: DisplayPreferences
     let layout: StatusLayout
     let perform: (StatusCommand, StatusSnapshot) -> Void
+    /// The height the scroll area asks of its host, from its scroll position to its content's end, and the footer's
+    /// height with its divider, in points, as last laid out, or nil before the first layout. The panel and the window
+    /// take their sum, up to the screen's room.
+    @State private var scrollHeight: CGFloat?
+    @State private var footerHeight: CGFloat?
 
     var body: some View {
         let shown = model.snapshot
         let content = VStack(spacing: 0) {
             // Each opening of the panel starts at the top. The window keeps its place when the panel opens.
-            ScrollArea(margin: StatusLayout.margin, topRequest: layout == .panel ? model.opening : 0) {
+            // The height is kept only up to the screen's room, so scrolling a host that fills it changes nothing here.
+            ScrollArea(margin: StatusLayout.margin, topRequest: layout == .panel ? model.opening : 0,
+                       hostHeight: { scrollHeight = min($0, maxHeight - (footerHeight ?? 0)) }) {
                 StatusCard(snapshot: shown, period: $model.period, showsRecentProblems: $model.showsRecentProblems,
                            openSections: $model.openSections, selectedTime: $model.selectedTime, perform: { perform($0, shown) })
             }
-            Divider()
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("Updated \(ReadingFormat.time(shown.capturedAt, relativeTo: shown.capturedAt, seconds: true))")
-                    Spacer()
-                    Text("Statistics refresh every \(preferences.refreshInterval.rawValue) s")
-                }.textRole(.liveNote).foregroundStyle(.secondary)
-                HStack(spacing: 16) {
-                    Button("Settings…") { perform(.settings, shown) }.keyboardShortcut(",").action(.borderless)
-                    Button("Help") { perform(.help, shown) }.action(.borderless)
-                    Spacer()
-                    // ⌘Q belongs to the main menu's Quit, which asks first (STA-12).
-                    Menu {
-                        Button("About Auto KVPN") { perform(.about, shown) }
-                        Divider()
-                        Button("Quit and Disconnect") { perform(.quit, shown) }
-                    } label: { Image(systemName: "ellipsis") }
-                    .action(.borderless).fixedSize().accessibilityLabel("More actions")
-                }
-            }.padding(16)
+            VStack(spacing: 0) {
+                Divider()
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("Updated \(ReadingFormat.time(shown.capturedAt, relativeTo: shown.capturedAt, seconds: true))")
+                        Spacer()
+                        Text("Statistics refresh every \(preferences.refreshInterval.rawValue) s")
+                    }.textRole(.liveNote).foregroundStyle(.secondary)
+                    HStack(spacing: 16) {
+                        Button("Settings…") { perform(.settings, shown) }.keyboardShortcut(",").action(.borderless)
+                        Button("Help") { perform(.help, shown) }.action(.borderless)
+                        Spacer()
+                        // ⌘Q belongs to the main menu's Quit, which asks first (STA-12).
+                        Menu {
+                            Button("About Auto KVPN") { perform(.about, shown) }
+                            Divider()
+                            Button("Quit and Disconnect") { perform(.quit, shown) }
+                        } label: { Image(systemName: "ellipsis") }
+                        .action(.borderless).fixedSize().accessibilityLabel("More actions")
+                    }
+                }.padding(16)
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footerHeight = $0 }
         }
         .transaction { $0.animation = nil }
+        // The height of the content from the scroll position to its end, up to what the screen leaves. Before the
+        // first layout it is left to the host.
+        let fitted = scrollHeight.flatMap { area in footerHeight.map { min(area + $0, maxHeight) } }
         switch layout {
         case .panel:
-            // The content's height up to what the screen leaves. The panel's hosting controller reports this size
-            // as its preferred size, which the popover takes.
-            content.frame(width: StatusLayout.width).frame(maxHeight: model.maxHeight)
+            // The panel's hosting controller reports this size as its preferred size, which the popover takes, with its
+            // top edge under the menu bar.
+            content.frame(width: StatusLayout.width).frame(height: fitted).frame(maxHeight: maxHeight)
         case .window:
-            content.frame(minWidth: StatusLayout.width, maxWidth: .infinity, minHeight: StatusLayout.windowMinHeight,
-                          maxHeight: .infinity)
+            // The person's width. The window's hosting view makes the height the window's least and greatest, so the
+            // window takes it with its top edge in place and cannot be made taller or shorter by hand.
+            content.frame(minWidth: StatusLayout.width, maxWidth: .infinity).frame(height: fitted)
         }
+    }
+
+    /// The host's tallest height, in points, from the screen it shows on.
+    private var maxHeight: CGFloat {
+        layout == .panel ? model.maxHeight : model.windowMaxHeight
     }
 }
 
@@ -122,6 +141,8 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
     private let staleAction: () -> Void
     private let confirmRenewal: (NSAlert) -> Bool
     private let closed: () -> Void
+    /// The visible part of the screen a window shows on, in screen coordinates.
+    private let visibleFrame: (NSWindow) -> NSRect
     private let preferences: DisplayPreferences
     let model: StatusModel
     private var timer: Timer?
@@ -143,7 +164,11 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
              NSApp.activate(ignoringOtherApps: true)
              return alert.runModal() == .alertSecondButtonReturn
          },
-         prepare: @escaping () -> Void = {}, closed: @escaping () -> Void = {}) {
+         prepare: @escaping () -> Void = {}, closed: @escaping () -> Void = {},
+         visibleFrame: @escaping (NSWindow) -> NSRect = { window in
+             window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
+                 ?? NSRect(x: 0, y: 0, width: StatusLayout.windowWidth, height: ScreenRoom.smallestVisibleHeight)
+         }) {
         self.preferences = preferences
         self.readSnapshot = readSnapshot
         self.prepare = prepare
@@ -151,6 +176,7 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
         self.staleAction = staleAction
         self.confirmRenewal = confirmRenewal
         self.closed = closed
+        self.visibleFrame = visibleFrame
         model = StatusModel(readSnapshot())
         super.init()
         popover.behavior = .transient
@@ -178,7 +204,7 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
 
     /// The panel's tallest height on a screen whose visible height is `visibleHeight`, in points.
     static func panelMaxHeight(visibleHeight: CGFloat) -> CGFloat {
-        max(StatusLayout.panelShortestMaxHeight, visibleHeight - StatusLayout.panelScreenInset)
+        max(StatusLayout.shortestMaxHeight, visibleHeight - StatusLayout.panelScreenInset)
     }
 
     // MARK: The panel
@@ -216,9 +242,10 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
 
     // MARK: The window
 
-    /// The status window, created once. It opens tall enough for its content with the sections closed, up to the
-    /// screen's visible height (STA-17), can be resized and made wider, stays open behind other apps, and keeps the
-    /// place and size the person gave it between launches.
+    /// The status window, created once. It takes its content's height at the width the person gives it, with its top
+    /// edge in place, so opening or closing a section never moves the heading just clicked, up to the room between its
+    /// top edge and the screen's bottom, past which its content scrolls (STA-17). It can be made wider, not taller,
+    /// stays open behind other apps, and keeps its place and width between launches.
     func makeWindow() -> NSWindow {
         if let window { return window }
         let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
@@ -226,16 +253,34 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
                                                              height: ScreenRoom.visibleHeight), styleMask: style).height
         let size = NSSize(width: StatusLayout.windowWidth, height: min(room, windowContentHeight()))
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: style, backing: .buffered, defer: true)
-        window.contentView = NSHostingView(rootView: view(.window))
+        let host = NSHostingView(rootView: view(.window))
+        // The view's least and greatest size become the window's: its height is the content's, its width the person's.
+        // Without the view's own ideal size, which would hold the width at the text's.
+        host.sizingOptions = [.minSize, .maxSize]
+        window.contentView = host
         window.isReleasedWhenClosed = false
         window.hidesOnDeactivate = false
         window.title = model.snapshot.shield.label
         window.delegate = self
         window.center()
-        // Restores the saved frame, if any, so the person's size wins, and saves each change.
+        // Restores the saved frame, if any, so the person's place and width win, and saves each change. The saved
+        // height gives way to the content's, with the top edge where it was saved.
         window.setFrameAutosaveName(Self.windowFrameName)
         self.window = window
+        updateWindowRoom()
         return window
+    }
+
+    /// The window's room: from its top edge to the bottom of its screen's visible part, less the title bar.
+    func updateWindowRoom() {
+        guard let window else { return }
+        let visible = visibleFrame(window)
+        let content = window.contentRect(forFrameRect: window.frame)
+        let titleBar = window.frame.height - content.height
+        // The content's top edge, kept below the screen's top, which macOS keeps a window's title bar under.
+        let top = min(content.maxY, visible.maxY - titleBar)
+        let room = max(StatusLayout.shortestMaxHeight, top - visible.minY)
+        if model.windowMaxHeight != room { model.windowMaxHeight = room }
     }
 
     func showWindow() {
@@ -263,6 +308,8 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) { setShown(panel: panelShown, window: false) }
+    func windowDidMove(_ notification: Notification) { updateWindowRoom() }
+    func windowDidChangeScreen(_ notification: Notification) { updateWindowRoom() }
     func windowDidMiniaturize(_ notification: Notification) { setShown(panel: panelShown, window: false) }
     func windowDidDeminiaturize(_ notification: Notification) { setShown(panel: panelShown, window: true) }
 
