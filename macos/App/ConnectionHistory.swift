@@ -15,8 +15,8 @@ struct ConnectionCountsRow: View {
 
     private func count(_ title: String, _ value: Int) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(value.formatted()).font(.title3.monospacedDigit())
-            Text(title).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(value.formatted()).textRole(.figure)
+            Text(title).textRole(.note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
@@ -88,7 +88,7 @@ struct ConnectionTimeline: View {
                     ZStack(alignment: .leading) {
                         Color.clear
                         ForEach(Array(ticks.enumerated()), id: \.offset) { _, tick in
-                            Image(systemName: tick.symbol).font(.system(size: 9)).foregroundStyle(.secondary)
+                            Image(systemName: tick.symbol).textRole(.chartLabel).foregroundStyle(.secondary)
                                 .frame(width: HistoryTick.spacing)
                                 .offset(x: tick.x - HistoryTick.spacing / 2)
                         }
@@ -142,11 +142,11 @@ struct ConnectionTimeline: View {
                 Text(ReadingFormat.time(at.addingTimeInterval(-period.seconds), relativeTo: at))
                 Spacer()
                 Text(ReadingFormat.time(at, relativeTo: at))
-            }.font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+            }.textRole(.chartLabel).foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(selectionLines.enumerated()), id: \.offset) { index, line in
-                        Text(line).font(.caption.monospacedDigit())
+                        Text(line).textRole(.liveNote)
                             .foregroundStyle(selectedTime == nil && hoveredTick == nil ? .secondary : .primary)
                             .lineLimit(index == 0 ? 1 : 2)
                             .minimumScaleFactor(0.85)
@@ -199,7 +199,7 @@ struct ConnectionTimeline: View {
     private func legend(_ state: ObservedState) -> some View {
         HStack(spacing: 4) {
             Circle().fill(state.color).frame(width: 6, height: 6)
-            Text(state.title).font(.caption2)
+            Text(state.title).textRole(.chartLabel)
         }
     }
 }

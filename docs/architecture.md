@@ -137,6 +137,8 @@ Every color the app draws is a role of `Palette` in [`Palette.swift`](../macos/A
 
 Every button's size and style is a role in [`Controls.swift`](../macos/App/Controls.swift): `action` for a place's main actions and the links in a heading or a footer at the regular size, and `inlineAction` for a side action in a row of text at the small size. Each role also resets the font, so a button's title never takes the font of the text around it. Views set no control size, button style or button font of their own, which `scripts/check-controls.py` enforces.
 
+Every text's font is a role of `TextRole` in [`Typography.swift`](../macos/App/Typography.swift), such as `sectionHeading`, `sentence` or `note`, each built on a system text style with its weight and digit style fixed, and views give it with `.textRole(_:)`, which `scripts/check-text.py` enforces.
+
 A copy opened from Finder or Spotlight hands over to the login item, so the started app cannot tell that launch from a login by itself. The copy leaves an empty directory, `open-requested`, in the app's support folder, and the started app removes it as it reads it (`OpenRequest`). After the first check round, the window opens for that launch, and for any other launch only when the display shows Action required or `Readiness` has a problem.
 
 ## Sign-in

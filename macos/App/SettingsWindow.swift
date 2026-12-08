@@ -48,7 +48,7 @@ struct GeneralView: View {
                 }.labelsHidden().frame(width: 180)
             }
             Text("For the windows, the status panel and alerts. System follows macOS. The menu bar shield follows the menu bar.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             HStack {
                 Text("Status Icon")
@@ -58,7 +58,7 @@ struct GeneralView: View {
                 }.labelsHidden().frame(width: 180)
             }
             Text("Color uses green when connected and amber when action is required, in the menu bar and on the Dock icon. Monochrome follows the macOS menu bar appearance.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             HStack {
                 Text("Statistics refresh")
@@ -68,9 +68,9 @@ struct GeneralView: View {
                 }.labelsHidden().frame(width: 180)
             }
             Text("While the status panel or window is open. Connection status and actions update immediately.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Text("Network checks still run about once per minute. A faster display refresh does not send extra probes or sign-in requests.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
@@ -91,7 +91,7 @@ struct PresencePicker: View {
             }
             if explained {
                 Text("Menu Bar shows a shield that opens the status panel. Dock and Window shows a Dock icon and a status window instead. Both shows all of them.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -110,9 +110,9 @@ struct SetupView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if model.installationComplete {
                         Label("Installation complete", systemImage: "checkmark.circle")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .textRole(.note).foregroundStyle(.secondary)
                     }
-                    Text(readiness.summary).font(.headline).accessibilityAddTraits(.isHeader)
+                    Text(readiness.summary).textRole(.sectionHeading).accessibilityAddTraits(.isHeader)
                     ForEach(Readiness.Item.allCases, id: \.self) { item in
                         row(item, readiness)
                     }
@@ -120,7 +120,7 @@ struct SetupView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             Divider()
-            PresencePicker(preferences: preferences, explained: false).font(.callout)
+            PresencePicker(preferences: preferences, explained: false).textRole(.sentence)
             HStack {
                 Button("Check Again") {
                     model.controller.refresh()
@@ -149,18 +149,18 @@ struct SetupView: View {
                 // An item's fix and its own control are inline actions of the row, as in the status view's
                 // readiness line (STA-15), and at the row's trailing edge.
                 HStack(alignment: .firstTextBaseline) {
-                    Text(item.title).fontWeight(.medium)
+                    Text(item.title).textRole(.itemTitle)
                     Spacer(minLength: 8)
                     if let fix = readiness.fix(item) { Button(fix.title) { model.perform(fix) }.inlineAction() }
                     actions(item)
                 }
                 Text(readiness.detail(item))
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .textRole(.note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if item == .notifications, let feedback = model.testNotification?.message {
-                    Text(feedback).font(.caption).fixedSize(horizontal: false, vertical: true)
+                    Text(feedback).textRole(.note).fixedSize(horizontal: false, vertical: true)
                 }
             }
-        }.font(.callout)
+        }.textRole(.sentence)
     }
 
     @ViewBuilder private func actions(_ item: Readiness.Item) -> some View {
@@ -221,9 +221,9 @@ struct AccountView: View {
         VStack(alignment: .leading, spacing: 16) {
             if !model.controller.settings.username.isEmpty && !model.readiness.isReady(.password) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Use the saved password").font(.headline)
+                    Text("Use the saved password").textRole(.sectionHeading)
                     Text("If macOS asks, choose Always Allow. Your Mac password stays with macOS.")
-                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Button("Allow Keychain Access…") {
                         do {
                             try model.allowKeychainAccess()
@@ -237,7 +237,7 @@ struct AccountView: View {
                 Text(model.readiness.isReady(.password)
                      ? "Your account is saved. You do not need to re-enter the password to connect."
                      : "Enter your KAIST ID and password. After saving, choose Connect in Setup.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 12) {
                 GridRow {
@@ -259,9 +259,9 @@ struct AccountView: View {
             Text(model.readiness.isReady(.password)
                  ? "Saving a password for this account keeps a working tunnel connected. Changing the KAIST ID or realm starts a new connection."
                  : "Use your KAIST password here. Auto KVPN stores it in your login Keychain.")
-                .font(.caption).foregroundStyle(.secondary)
+                .textRole(.note).foregroundStyle(.secondary)
             if changesAccountDuringSMS {
-                Text(Display.accountChangeRefused).font(.caption).fixedSize(horizontal: false, vertical: true)
+                Text(Display.accountChangeRefused).textRole(.note).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Spacer()
@@ -269,7 +269,7 @@ struct AccountView: View {
                     .disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty
                               || changesAccountDuringSMS)
             }
-            Text(result).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(result).textRole(.note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .onAppear {

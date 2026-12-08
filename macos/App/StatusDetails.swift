@@ -11,16 +11,16 @@ struct PerformanceDetails: View {
             RouteComparisonReading(snapshot: snapshot, period: period, compare: compare)
             Divider()
             HStack {
-                Text("Routine checks").font(.subheadline.weight(.semibold))
+                Text("Routine checks").textRole(.subheading)
                 Spacer()
-                Text(period.rawValue).font(.caption).foregroundStyle(.secondary)
+                Text(period.rawValue).textRole(.note).foregroundStyle(.secondary)
             }
             ProbeReading(title: "KAIST DNS", route: "Through KVPN",
                          summary: ProbeSummary(snapshot.statistics.kaist, at: snapshot.capturedAt, period: period))
             ProbeReading(title: "Connectivity check", route: "Apple service outside KVPN",
                          summary: ProbeSummary(snapshot.statistics.internet, at: snapshot.capturedAt, period: period))
             Text("Low <100 ms · Moderate 100–199 ms · High ≥200 ms")
-                .font(.caption).foregroundStyle(.secondary)
+                .textRole(.note).foregroundStyle(.secondary)
         }
     }
 }
@@ -36,7 +36,7 @@ private struct RouteComparisonReading: View {
         let differences = samples.compactMap(\.extraMilliseconds)
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Route comparison").font(.subheadline.weight(.semibold))
+                Text("Route comparison").textRole(.subheading)
                 Spacer()
                 Button(snapshot.display.comparing ? "Comparing…" : "Compare Routes", action: compare)
                     .inlineAction().disabled(!snapshot.display.actions.contains(.compareRoutes))
@@ -52,26 +52,26 @@ private struct RouteComparisonReading: View {
                 }
                 let time = ReadingFormat.time(latest.time, relativeTo: snapshot.capturedAt, seconds: true)
                 Text("\(differences.count)/\(samples.count) matched pairs · DNS \(latest.destination) · \(time)")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .textRole(.note).foregroundStyle(.secondary)
             } else {
-                Text("No comparisons in \(period.rawValue).").font(.callout).foregroundStyle(.secondary)
+                Text("No comparisons in \(period.rawValue).").textRole(.sentence).foregroundStyle(.secondary)
             }
-            if let message = snapshot.display.comparisonNote { Text(message).font(.callout) }
+            if let message = snapshot.display.comparisonNote { Text(message).textRole(.sentence) }
             Text(snapshot.display.connection == .connected
                  ? "Compares DNS response delay to the same server on both routes."
                  : "Connect to compare the routes.")
-                .font(.caption).foregroundStyle(.secondary)
+                .textRole(.note).foregroundStyle(.secondary)
         }
     }
 
     @ViewBuilder private func routeResult(_ result: RouteComparison) -> some View {
         if let value = result.extraMilliseconds {
             Text(value == 0 ? "Same measured delay" : "\(difference(value)) through KVPN")
-                .font(.title3.weight(.medium).monospacedDigit())
+                .textRole(.figure)
         } else {
             Text(result.viaVPN == nil ? "VPN check failed. Comparison unavailable."
                  : "Direct check failed. Comparison unavailable.")
-                .font(.callout)
+                .textRole(.sentence)
         }
     }
 
@@ -82,8 +82,8 @@ private struct RouteComparisonReading: View {
 
     private func figure(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.callout.monospacedDigit())
+            Text(label).textRole(.note).foregroundStyle(.secondary)
+            Text(value).textRole(.value)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -97,16 +97,16 @@ private struct ProbeReading: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline) {
-                Text(title).fontWeight(.medium)
+                Text(title).textRole(.itemTitle)
                 Spacer()
                 if let delay = summary.latest?.milliseconds {
-                    Text("\(ReadingFormat.delay(delay)) · \(summary.interpretation)").monospacedDigit()
+                    Text("\(ReadingFormat.delay(delay)) · \(summary.interpretation)").textRole(.value)
                 } else {
                     Text(summary.interpretation)
                 }
-            }.font(.callout)
-            Text(route).font(.caption).foregroundStyle(.secondary)
-            Text(history).font(.caption).foregroundStyle(.secondary)
+            }.textRole(.sentence)
+            Text(route).textRole(.note).foregroundStyle(.secondary)
+            Text(history).textRole(.note).foregroundStyle(.secondary)
         }
     }
 
@@ -129,7 +129,7 @@ struct ConnectionDetails: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 6) {
-                Text("Connection").font(.subheadline.weight(.semibold)).gridCellColumns(2)
+                Text("Connection").textRole(.subheading).gridCellColumns(2)
                 row("Network", snapshot.network ?? "Not checked")
                 row("VPN address", snapshot.address ?? "Unavailable")
                 if let start = snapshot.statistics.connectedSince {
@@ -140,22 +140,22 @@ struct ConnectionDetails: View {
                 if let traffic = snapshot.traffic {
                     row("VPN traffic", "\(ReadingFormat.bytes(traffic.received)) received · \(ReadingFormat.bytes(traffic.sent)) sent")
                 }
-                Text("Today").font(.subheadline.weight(.semibold)).gridCellColumns(2).padding(.top, 6)
+                Text("Today").textRole(.subheading).gridCellColumns(2).padding(.top, 6)
                 row("Recovered interruptions", String(snapshot.statistics.interruptionsToday))
                 row("Longest observed gap", ReadingFormat.duration(snapshot.statistics.longestGapToday))
             }
-            .font(.callout)
+            .textRole(.sentence)
             Text(snapshot.traffic != nil
                  ? "Traffic totals reset with the tunnel. Observed gaps exclude sleep."
                  : "Observed gaps exclude sleep.")
-                .font(.caption).foregroundStyle(.secondary)
+                .textRole(.note).foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func row(_ label: String, _ value: String) -> some View {
         GridRow(alignment: .firstTextBaseline) {
             Text(label).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Text(value).monospacedDigit().textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            Text(value).textRole(.value).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         }
     }
 

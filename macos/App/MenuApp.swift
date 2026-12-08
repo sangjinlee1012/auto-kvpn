@@ -533,7 +533,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             string: "Keeps a KAIST KVPN connection and renews it until you disconnect.\n"
                 + "Not the official KAIST client. MIT License. Uses OpenConnect.\n"
                 + "github.com/sangjinlee1012/auto-kvpn",
-            attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+            attributes: [.font: TextRole.Drawing.credits,
                          .foregroundColor: Palette.Drawing.secondaryText])
         NSApp.activate(ignoringOtherApps: true)
         NSApp.orderFrontStandardAboutPanel(options: [

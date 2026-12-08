@@ -51,7 +51,7 @@ struct ActivityView: View {
         let load = Load(scope: scope, revision: store.revision, reload: reload, visible: model.tab == "activity" && !showDiagnostics)
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Connection Activity").font(.headline)
+                Text("Connection Activity").textRole(.sectionHeading)
                 Spacer()
                 Button(showDiagnostics ? "Back to Activity" : "Recent Diagnostic Messages") {
                     showDiagnostics.toggle()
@@ -77,7 +77,7 @@ struct ActivityView: View {
             filters
             if store.writeFailed || clearFailed {
                 Text(clearFailed ? "Saved activity could not be cleared." : "Some activity could not be saved during this app run.")
-                    .font(.caption)
+                    .textRole(.note)
                     .foregroundStyle(Palette.attention)
             }
             if let result, result.scope == scope {
@@ -85,7 +85,7 @@ struct ActivityView: View {
                     history(page)
                 } else {
                     Text("Saved activity couldn’t be opened. Check available disk space and try again.")
-                        .font(.callout)
+                        .textRole(.sentence)
                     Button("Try Again") { reload += 1 }.action()
                     Spacer(minLength: 0)
                 }
@@ -94,7 +94,7 @@ struct ActivityView: View {
                 Spacer(minLength: 0)
             }
             Text("On this Mac · Up to \(ActivityDatabase.retentionDays) days or \(ActivityDatabase.limit.formatted()) entries")
-                .font(.caption)
+                .textRole(.note)
                 .foregroundStyle(.secondary)
         }
     }
@@ -120,7 +120,7 @@ struct ActivityView: View {
             ConnectionCountsRow(counts: page.connectionCounts)
             if page.entries.isEmpty {
                 Text("No matching activity in this period.")
-                    .font(.callout)
+                    .textRole(.sentence)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
             } else {
@@ -150,7 +150,7 @@ struct ActivityView: View {
                         Text("\(first)–\(last) of \(total)")
                             .accessibilityLabel("Showing events \(first) through \(last) of \(total)")
                     }
-                }.font(.caption).foregroundStyle(.secondary)
+                }.textRole(.note).foregroundStyle(.secondary)
             }
         }
         .frame(maxHeight: .infinity, alignment: .topLeading)
@@ -164,18 +164,18 @@ struct ActivityView: View {
         return VStack(alignment: .leading, spacing: 3) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(event.title).fontWeight(.medium)
+                    Text(event.title).textRole(.itemTitle)
                     Spacer(minLength: 8)
                     Text(ReadingFormat.time(timestamp, relativeTo: now, seconds: true, includeDate: true))
-                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        .textRole(.liveNote).foregroundStyle(.secondary)
                 }
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+                Text(detail).textRole(.note).foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .combine)
             if let evidence = event.renewalEvidence {
                 DisclosureGroup("Renewal Details") {
                     renewalDetails(evidence, relativeTo: now)
-                }.font(.caption)
+                }.textRole(.note)
             }
             if let reply = event.codeRequest {
                 DisclosureGroup("KAIST's Reply to the Code Request") {
@@ -184,10 +184,10 @@ struct ActivityView: View {
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                         .padding(.vertical, 4)
-                }.font(.caption)
+                }.textRole(.note)
             }
         }
-        .font(.callout)
+        .textRole(.sentence)
         .padding(.vertical, 6)
         .overlay(alignment: .bottom) { Divider() }
     }
@@ -225,10 +225,10 @@ struct ActivityView: View {
     private var diagnostics: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Newest messages from this run · up to 200 entries or 16 KiB. Long messages are shortened. Review before sharing.")
-                .font(.caption).foregroundStyle(.secondary)
+                .textRole(.note).foregroundStyle(.secondary)
             ScrollView {
                 Text(model.activity.isEmpty ? "Nothing yet." : model.activity.joined(separator: "\n"))
-                    .font(.system(.caption, design: .monospaced))
+                    .textRole(.code)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)

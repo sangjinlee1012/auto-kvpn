@@ -70,7 +70,7 @@ struct StatusView: View {
                     Text("Updated \(ReadingFormat.time(shown.capturedAt, relativeTo: shown.capturedAt, seconds: true))")
                     Spacer()
                     Text("Statistics every \(preferences.refreshInterval.rawValue) s")
-                }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }.textRole(.liveNote).foregroundStyle(.secondary)
                 HStack(spacing: 16) {
                     Button("Settings…") { perform(.settings, shown) }.keyboardShortcut(",").action(.borderless)
                     Button("Help") { perform(.help, shown) }.action(.borderless)

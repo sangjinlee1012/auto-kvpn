@@ -170,13 +170,13 @@ struct StatusCard: View {
     private var connectionSection: some View {
         VStack(alignment: .leading, spacing: 7) {
             Label(snapshot.shield.title, systemImage: snapshot.shield.symbol)
-                .font(.title3.weight(.semibold)).foregroundStyle(snapshot.shield.tint)
+                .textRole(.stateTitle).foregroundStyle(snapshot.shield.tint)
             if snapshot.installationComplete {
-                Text("Installation complete").font(.caption).foregroundStyle(.secondary)
+                Text("Installation complete").textRole(.note).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 5) {
                 if snapshot.shield.needsSetup, let blocker = snapshot.readiness?.connectBlocker {
-                    Text(blocker.detail).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Text(blocker.detail).textRole(.sentence).fixedSize(horizontal: false, vertical: true)
                 } else if display.connection == .connected {
                     // A Keychain warning on the working tunnel is the password item's problem, in the readiness
                     // line below (D2).
@@ -185,25 +185,25 @@ struct StatusCard: View {
                     }
                     Text(snapshot.routes == .full ? "All IPv4 traffic through KVPN"
                          : snapshot.routes == .split ? "KAIST traffic only" : "Routing information unavailable")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .textRole(.note).foregroundStyle(.secondary)
                 } else {
                     Text(snapshot.installationComplete && display.connection == .off ? "Choose Connect when you’re ready." : display.sentence)
-                        .font(.callout).fixedSize(horizontal: false, vertical: true)
+                        .textRole(.sentence).fixedSize(horizontal: false, vertical: true)
                     if snapshot.installationComplete && display.connection == .connecting {
                         Text("Any confirmation you need to complete appears here.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .textRole(.note).foregroundStyle(.secondary)
                     }
                     if let retry = display.retryAt {
                         Text(retry > snapshot.capturedAt
                              ? "Automatic retry in \(ReadingFormat.duration(retry.timeIntervalSince(snapshot.capturedAt)))"
                              : "Automatic retry is due. Checking the connection…")
-                            .font(.callout.monospacedDigit()).fontWeight(.medium)
+                            .textRole(.emphasis)
                     }
                     if let deadline = display.deadline {
                         // Update just this deadline while it is visible, independently of statistics.
                         TimelineView(.periodic(from: snapshot.capturedAt, by: 1)) { clock in
                             Text(deadline.countdown(at: clock.date))
-                                .font(.callout.monospacedDigit()).fontWeight(.medium)
+                                .textRole(.emphasis)
                         }
                     }
                     if !display.links.isEmpty { PathChain(links: display.links) }
@@ -219,7 +219,7 @@ struct StatusCard: View {
         Text(expiry > snapshot.capturedAt
              ? "Renews at \(time(expiry)) · \(ReadingFormat.duration(expiry.timeIntervalSince(snapshot.capturedAt))) left"
              : "Session expiry reached. Auto KVPN signs in again when KAIST closes it.")
-            .font(.callout)
+            .textRole(.sentence)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -240,7 +240,7 @@ struct StatusCard: View {
     /// Its button is an inline action, as every side action of a row (STA-15).
     private func readinessLine(_ readiness: Readiness) -> some View {
         HStack {
-            Text(readiness.summary).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(readiness.summary).textRole(.note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             switch readiness.lineAction {
             case .fix(let item, let fix)?:
@@ -258,7 +258,7 @@ struct StatusCard: View {
     private var historySection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                Text("History").font(.headline)
+                Text("History").textRole(.sectionHeading)
                 Spacer()
                 Button {
                     showsRecentProblems.toggle()
@@ -291,10 +291,10 @@ struct StatusCard: View {
             )).padding(.top, 4)
             if let recovery = recoveries.last {
                 Text("Last recovery: \(ReadingFormat.duration(recovery.seconds)) · \(recovery.neededAttention ? "required action" : "automatic") at \(time(recovery.completedAt))")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .textRole(.note).foregroundStyle(.secondary)
             }
             Text("Monitoring since \(time(snapshot.statistics.monitoringSince)) · gaps have no data")
-                .font(.caption).foregroundStyle(.secondary)
+                .textRole(.note).foregroundStyle(.secondary)
         }
     }
 
@@ -309,13 +309,13 @@ struct StatusCard: View {
                 if entries.isEmpty { Text("No recent problems recorded.").foregroundStyle(.secondary) }
                 ForEach(entries) { entry in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.title).fontWeight(.medium)
+                        Text(entry.title).textRole(.itemTitle)
                         Text("\(time(entry.startedAt)) · \(entry.result)").foregroundStyle(.secondary)
                     }
                 }
             }
         }
-        .font(.caption)
+        .textRole(.note)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
         .background(Palette.panelFill, in: RoundedRectangle(cornerRadius: 6))
@@ -448,9 +448,9 @@ private struct StatusDisclosure<Content: View>: View {
             Button { expanded.toggle() } label: {
                 HStack(spacing: 8) {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                        .font(.caption.weight(.semibold)).frame(width: 10)
+                        .textRole(.disclosureSymbol).frame(width: 10)
                         .accessibilityHidden(true)
-                    Text(title).font(.headline)
+                    Text(title).textRole(.sectionHeading)
                     Spacer()
                 }.contentShape(Rectangle())
             }
@@ -469,6 +469,6 @@ struct PathChain: View {
     var body: some View {
         let shown = PathLink.allCases.prefix { links[$0] == true } + PathLink.allCases.filter { links[$0] == false }.prefix(1)
         Text(shown.map { (links[$0] == true ? "✓ " : "✕ ") + $0.title }.joined(separator: " › "))
-            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .textRole(.note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }
