@@ -67,28 +67,34 @@ struct ConnectionTimeline: View {
     let period: HistoryPeriod
     @State private var selectedTime: Date?
     @State private var dragWindowEnd: Date?
-    /// The tick under the pointer, from its position. Shown instead of the selection while hovering.
+    /// The pointer's position over the bar, in points. The tick under it draws highlighted, and its events show
+    /// instead of the selection while hovering.
     @State private var hoverX: Double?
     @State private var width: Double = 0
 
-    /// `selectedTime` starts the bar with a time selected, as after a click. The app starts without one.
-    init(statistics: Statistics, at: Date, period: HistoryPeriod, selectedTime: Date? = nil) {
+    /// `selectedTime` starts the bar with a time selected, as after a click, and `pointerX` with the pointer that
+    /// many points from the bar's left edge, as while hovering. The app starts with neither.
+    init(statistics: Statistics, at: Date, period: HistoryPeriod, selectedTime: Date? = nil, pointerX: Double? = nil) {
         self.statistics = statistics
         self.at = at
         self.period = period
         _selectedTime = State(initialValue: selectedTime)
+        _hoverX = State(initialValue: pointerX)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             GeometryReader { geometry in
                 let ticks = HistoryTick.ticks(statistics.marks, endingAt: at, period: period, width: geometry.size.width)
+                let hovered = hoverX.flatMap { HistoryTick.tick(at: $0, in: ticks) }
                 VStack(spacing: 2) {
-                    // The marks' symbols above the bar, so each kind reads without color (STA-6).
+                    // The marks' symbols above the bar, so each kind reads without color (STA-6). The tick under
+                    // the pointer draws at full contrast.
                     ZStack(alignment: .leading) {
                         Color.clear
                         ForEach(Array(ticks.enumerated()), id: \.offset) { _, tick in
-                            Image(systemName: tick.symbol).textRole(.chartLabel).foregroundStyle(.secondary)
+                            Image(systemName: tick.symbol).textRole(.chartLabel)
+                                .foregroundStyle(tick == hovered ? AnyShapeStyle(Palette.highlightedTick) : AnyShapeStyle(.secondary))
                                 .frame(width: HistoryTick.spacing)
                                 .offset(x: tick.x - HistoryTick.spacing / 2)
                         }
@@ -101,7 +107,8 @@ struct ConnectionTimeline: View {
                                 .offset(x: geometry.size.width * interval.start.timeIntervalSince(at.addingTimeInterval(-period.seconds)) / period.seconds)
                         }
                         ForEach(Array(ticks.enumerated()), id: \.offset) { _, tick in
-                            Rectangle().fill(Palette.historyTick).frame(width: 1).offset(x: tick.x)
+                            Rectangle().fill(tick == hovered ? Palette.highlightedTick : Palette.historyTick)
+                                .frame(width: 1).offset(x: tick.x)
                         }
                         if let selectedTime, selectedTime >= at.addingTimeInterval(-period.seconds), selectedTime <= at {
                             Rectangle().fill(Palette.selection).frame(width: 2)
@@ -111,6 +118,18 @@ struct ConnectionTimeline: View {
                     .frame(height: 24)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(Palette.outline))
+                }
+                // One hover target per tick, over its symbol and its line, whose system tooltip lists the tick's
+                // events as the selection line does. It has no gesture, so a click or drag on it reaches the bar's.
+                .overlay(alignment: .leading) {
+                    ZStack(alignment: .leading) {
+                        Color.clear
+                        ForEach(Array(ticks.enumerated()), id: \.offset) { _, tick in
+                            Color.clear.frame(width: HistoryTick.spacing).contentShape(Rectangle())
+                                .help(HistoryTimelineText.tooltip(for: tick, relativeTo: at))
+                                .offset(x: tick.x - HistoryTick.spacing / 2)
+                        }
+                    }
                 }
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { value in
@@ -159,11 +178,17 @@ struct ConnectionTimeline: View {
                 }
             }
             .frame(minHeight: 18)
-            HStack(spacing: 12) {
-                legend(.connected)
-                legend(.recovering)
-                legend(.needsAttention)
-                legend(.inactive)
+            // The color legend, then the symbol key, always shown, so the panel's height does not depend on the ticks.
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 12) {
+                    legend(.connected)
+                    legend(.recovering)
+                    legend(.needsAttention)
+                    legend(.inactive)
+                }
+                HStack(spacing: 12) {
+                    ForEach(HistoryMark.Sign.allCases, id: \.self) { key($0) }
+                }
             }.padding(.top, 2)
         }
         .onChange(of: period) { _ in clearSelection() }
@@ -202,6 +227,14 @@ struct ConnectionTimeline: View {
             Text(state.title).textRole(.chartLabel)
         }
     }
+
+    /// One entry of the symbol key: a sign's symbol as the bar draws it, and its meaning as text.
+    private func key(_ sign: HistoryMark.Sign) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: sign.symbol).foregroundStyle(.secondary).accessibilityHidden(true)
+            Text(sign.title)
+        }.textRole(.chartLabel)
+    }
 }
 
 /// What a tick shows when clicked or under the pointer: each event with its time, newest first.
@@ -214,5 +247,10 @@ enum HistoryTimelineText {
         var lines = newest.prefix(shownEvents).map { "\(ReadingFormat.time($0.time, relativeTo: now, seconds: true)) · \($0.title)" }
         if newest.count > shownEvents { lines.append("and \(newest.count - shownEvents) more") }
         return lines
+    }
+
+    /// The tooltip of a tick under the pointer: the same lines as the selection line, one per line.
+    static func tooltip(for tick: HistoryTick, relativeTo now: Date) -> String {
+        lines(for: tick, relativeTo: now).joined(separator: "\n")
     }
 }

@@ -195,9 +195,17 @@ struct RenderViews {
                    size: NSSize(width: 720, height: 640), named: "window-connected-history-720", in: folder)
 
         // The history bar with a selected time, as after a click on the recovery, with Clear Selection beside it.
+        // Each history picture is taller than the bar, which is drawn from its top, so the background fills it.
         let selected = ConnectionTimeline(statistics: history(), at: now, period: .hour, selectedTime: now.addingTimeInterval(-30.5 * 60))
-            .padding(20)
-        try render(selected, size: NSSize(width: StatusLayout.width, height: 160), named: "history-selection", in: folder)
+            .padding(20).frame(maxHeight: .infinity, alignment: .top)
+        try render(selected, size: NSSize(width: StatusLayout.width, height: 180), named: "history-selection", in: folder)
+
+        // The history bar with the pointer on the renewal's tick, 10 minutes before the end of the 20-point inset
+        // bar: the tick highlighted and its events in the selection line. The tooltip is drawn by macOS, not here.
+        let barWidth = Double(StatusLayout.width) - 40
+        let hovered = ConnectionTimeline(statistics: history(), at: now, period: .hour, pointerX: barWidth * 50 / 60)
+            .padding(20).frame(maxHeight: .infinity, alignment: .top)
+        try render(hovered, size: NSSize(width: StatusLayout.width, height: 180), named: "history-hover", in: folder)
 
         // Setup with mixed states: the helper still checking, Messages access a problem, KAIST texts not known
         // while Messages cannot be read, and the rest ready. The controller observes nothing and is never run.

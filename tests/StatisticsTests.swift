@@ -197,13 +197,21 @@ struct StatisticsTests {
         // A click within half the spacing finds the tick, and a click between ticks finds none.
         #expect(HistoryTick.tick(at: 93, in: narrow)?.marks == Array(marks[0...1]))
         #expect(HistoryTick.tick(at: 130, in: narrow) == nil)
-        // Every kind has its own symbol, so a tick keeps its meaning without color.
-        let kinds: [HistoryMark.Kind] = [.action(.retryNow), .signInStarted(renewal: false),
-                                         .renewal(.scheduled, completedAfter: 58, neededAction: false), .problem(.kaistSilent)]
-        #expect(Set(kinds.map { HistoryMark(time: time, kind: $0).symbol }).count == kinds.count)
     }
 
-    /// A clicked tick lists its events, newest first with their times, and counts the rest.
+    /// Each kind of mark has its own sign, whose symbol the bar draws and whose title the symbol key shows, so the
+    /// key names every symbol a tick can carry and the ticks keep their meaning without color.
+    /// Checks STA-6.
+    @Test func theSymbolKeyNamesEveryKindOfMark() {
+        let kinds: [HistoryMark.Kind] = [.action(.retryNow), .signInStarted(renewal: false),
+                                         .renewal(.scheduled, completedAfter: 58, neededAction: false), .problem(.kaistSilent)]
+        let signs = kinds.map { HistoryMark(time: time, kind: $0).sign }
+        #expect(signs == HistoryMark.Sign.allCases)
+        #expect(Set(HistoryMark.Sign.allCases.map(\.symbol)).count == HistoryMark.Sign.allCases.count)
+        #expect(HistoryMark.Sign.allCases.map(\.title) == ["You acted", "Sign-in", "Renewal", "Problem"])
+    }
+
+    /// A clicked tick lists its events, newest first with their times, and counts the rest. Its tooltip says the same.
     /// Checks STA-6.
     @Test func aClickedTickShowsWhatHappenedAndWhen() {
         let renewal = HistoryMark(time: time, kind: .renewal(.scheduled, completedAfter: 58, neededAction: false))
@@ -217,6 +225,8 @@ struct StatisticsTests {
         let tick = HistoryTick(x: 0, marks: marks.sorted { $0.time < $1.time })
         let lines = HistoryTimelineText.lines(for: tick, relativeTo: time)
         #expect(lines.count == HistoryTimelineText.shownEvents + 1)
+        // The tooltip of the tick under the pointer says the same as the selection line, one event per line.
+        #expect(HistoryTimelineText.tooltip(for: tick, relativeTo: time) == lines.joined(separator: "\n"))
         #expect(lines[0] == ReadingFormat.time(time.addingTimeInterval(4), relativeTo: time, seconds: true) + " · You chose Retry Now")
         #expect(lines.last == "and 3 more")
     }

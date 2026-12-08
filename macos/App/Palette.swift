@@ -33,6 +33,8 @@ enum Palette {
     static let outline = Color(nsColor: Drawing.outline)
     /// An event tick on the history bar.
     static let historyTick = Color(nsColor: Drawing.historyTick)
+    /// The event tick under the pointer, its line on the track and its symbol above it, at full contrast.
+    static let highlightedTick = Color(nsColor: Drawing.highlightedTick)
     /// The selected time on the history bar.
     static let selection = Color(nsColor: .labelColor)
     /// Behind selectable text, such as the diagnostic messages.
@@ -50,6 +52,7 @@ enum Palette {
         static let panelFill = adaptive(light: 0x000000, lightAlpha: 0.04, dark: 0xFFFFFF, darkAlpha: 0.05)
         static let outline = adaptive(light: 0x808084, dark: 0x8E8E93)
         static let historyTick = adaptive(light: 0x000000, lightAlpha: 0.6, dark: 0xFFFFFF, darkAlpha: 0.6)
+        static let highlightedTick = NSColor.labelColor
         /// Secondary text drawn by AppKit, such as the About panel's credits.
         static let secondaryText = NSColor.secondaryLabelColor
 

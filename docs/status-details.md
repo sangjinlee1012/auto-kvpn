@@ -13,7 +13,7 @@ Choose **15 min**, **1 h**, **6 h** or **24 h**. The timeline, counts and perfor
 | Awaiting action | The connection needed you, such as for account details or a code. |
 | Off/asleep | No connection was requested, or macOS had reported sleep. |
 | Blank span | No observation is available. It is not counted as healthy time. |
-| Marks above the bar | A hand for your action, a key for a sign-in start, arrows for a renewal's outcome, a triangle for a problem, a number for several close together. Click or point at one to see them, such as "Renewal at expiry · completed in 58 s". |
+| Marks above the bar | A hand for your action, a key for a sign-in start, arrows for a renewal's outcome, a triangle for a problem, a number for several close together. The key under the color legend names each symbol. Click or point at one to see them under the bar, such as "Renewal at expiry · completed in 58 s". The mark under the pointer is highlighted, and resting on it shows the same in a tooltip. |
 | Recovered automatically | A lost connection returned without any action or manual retry. |
 | Recovered after action | The connection returned after the app needed action, or after a manual retry or code. |
 | Completed renewals | A renewal after KAIST ended the session, or a requested renewal, finished and the new tunnel answered. |

@@ -77,13 +77,15 @@ struct PaletteTests {
         }
     }
 
-    /// The history bar's segments, ticks and selection are drawn on its track, and its outline on the window.
+    /// The history bar's segments, ticks and selection are drawn on its track, and its outline and the highlighted
+    /// tick's symbol on the window.
     /// Checks STA-14.
     @Test func historyMarksReachTheMarkContrastInBothAppearances() {
         let onTrack: [(String, NSColor)] = [
             ("connected", Palette.Drawing.connected), ("attention", Palette.Drawing.attention),
             ("failure", Palette.Drawing.failure), ("inactive", Palette.Drawing.inactive),
-            ("history tick", Palette.Drawing.historyTick), ("selection", .labelColor),
+            ("history tick", Palette.Drawing.historyTick), ("highlighted tick", Palette.Drawing.highlightedTick),
+            ("selection", .labelColor),
         ]
         for name in Self.appearances {
             for (role, color) in onTrack {
@@ -92,6 +94,8 @@ struct PaletteTests {
             }
             let outline = Self.contrast(Palette.Drawing.outline, on: .windowBackgroundColor, in: name)
             #expect(outline >= Self.mark, "outline in \(name.rawValue): \(outline)")
+            let symbol = Self.contrast(Palette.Drawing.highlightedTick, on: .windowBackgroundColor, in: name)
+            #expect(symbol >= Self.mark, "highlighted tick's symbol in \(name.rawValue): \(symbol)")
         }
     }
 

@@ -32,15 +32,41 @@ struct HistoryMark: Equatable {
         }
     }
 
-    /// The symbol drawn above the tick. Each kind has its own, so the ticks keep their meaning without color.
-    var symbol: String {
-        switch kind {
-        case .action: return "hand.tap"
-        case .signInStarted: return "key"
-        case .renewal: return "arrow.triangle.2.circlepath"
-        case .problem: return "exclamationmark.triangle"
+    /// What a mark's symbol stands for: one sign for each kind, so the history's symbol key lists every kind.
+    enum Sign: CaseIterable {
+        case action, signIn, renewal, problem
+
+        /// The symbol drawn above the tick. Each sign has its own, so the ticks keep their meaning without color.
+        var symbol: String {
+            switch self {
+            case .action: return "hand.tap"
+            case .signIn: return "key"
+            case .renewal: return "arrow.triangle.2.circlepath"
+            case .problem: return "exclamationmark.triangle"
+            }
+        }
+
+        /// The symbol's meaning in the history's symbol key.
+        var title: String {
+            switch self {
+            case .action: return "You acted"
+            case .signIn: return "Sign-in"
+            case .renewal: return "Renewal"
+            case .problem: return "Problem"
+            }
         }
     }
+
+    var sign: Sign {
+        switch kind {
+        case .action: return .action
+        case .signInStarted: return .signIn
+        case .renewal: return .renewal
+        case .problem: return .problem
+        }
+    }
+
+    var symbol: String { sign.symbol }
 
     /// The marks of one transition from `before` to `after` by `event`.
     static func marks(for event: Event, from before: Machine, to after: Machine, at now: Date) -> [HistoryMark] {
