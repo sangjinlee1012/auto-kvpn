@@ -6,7 +6,7 @@ import Testing
 struct PathTests {
     /// Checks STA-9.
     @Test func routeComparisonUsesTheSameEndpointAndKeepsARestrictedPathUnavailable() {
-        let pair = Probe.compareRoutes(server: "192.0.2.53", tunnel: "utun7", physical: "lo0") { server, interface, timeout in
+        let pair = Probe.compareRoutes(server: "192.0.2.53", tunnel: "utun7", physical: "lo0", timeout: 3) { server, interface, timeout in
             #expect(server == "192.0.2.53")
             #expect(timeout == 3)
             if interface == "utun7" { return .success(25) }
@@ -15,7 +15,7 @@ struct PathTests {
         }
         #expect(pair.viaVPN == .success(25))
         #expect(pair.direct == .failure(.noAnswer(seconds: 3)))
-        let invalid = Probe.compareRoutes(server: "192.0.2.53", tunnel: "en0", physical: "lo0") { _, _, _ in
+        let invalid = Probe.compareRoutes(server: "192.0.2.53", tunnel: "en0", physical: "lo0", timeout: 3) { _, _, _ in
             Issue.record("An invalid route must not be measured")
             return .success(1)
         }

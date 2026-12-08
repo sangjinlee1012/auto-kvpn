@@ -57,7 +57,7 @@ final class ControllerFixture {
     var pathReplies: [(PathReport) -> Void] = []
     var deferredProbes = false
     var probeReplies: [(DNSCheck) -> Void] = []
-    var comparisons: [(server: String, tunnel: String, physical: String)] = []
+    var comparisons: [(server: String, tunnel: String, physical: String, seconds: TimeInterval)] = []
     var comparisonReplies: [(ProbeOutcome, ProbeOutcome) -> Void] = []
     var activityChanges: [ActivityChange] = []
     var initial = AccountSettings(username: "synthetic", realm: "KAIST Members")
@@ -99,8 +99,8 @@ final class ControllerFixture {
             if self.deferredProbes { self.probeReplies.append(completion) }
             else { completion(.answer(self.kaistAnswers.isEmpty ? 10 : self.kaistAnswers.removeFirst())) }
         },
-        compareRouteDelays: { server, tunnel, physical, completion in
-            self.comparisons.append((server, tunnel, physical))
+        compareRouteDelays: { server, tunnel, physical, seconds, completion in
+            self.comparisons.append((server, tunnel, physical, seconds))
             self.comparisonReplies.append(completion)
         }, recordActivity: { self.activityChanges.append($0) })
 
@@ -487,6 +487,7 @@ struct ControllerTests {
         #expect(fixture.comparisons.first?.server == "192.0.2.53")
         #expect(fixture.comparisons.first?.tunnel == "utun7")
         #expect(fixture.comparisons.first?.physical == "en0")
+        #expect(fixture.comparisons.first?.seconds == KAISTQuestion.budget)
         #expect(fixture.authentication.starts == 1)
         fixture.comparisonReplies.removeFirst()(.answer(20), .answer(35))
         #expect(!fixture.controller.display.comparing)

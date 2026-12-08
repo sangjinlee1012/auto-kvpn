@@ -146,20 +146,20 @@ extension Machine {
     private mutating func probeRound() -> [Effect] {
         let probeID: WorkID<ProbeWork> = ids.next()
         let sampleID: WorkID<PathCheckWork> = ids.next()
-        let network: TunnelNetwork
+        let question: KAISTQuestion
         switch phase {
         case .verifying(var verifying):
             verifying.probe.start(probeID, sample: sampleID)
-            network = verifying.network
+            question = KAISTQuestion(network: verifying.network, answeredBy: verifying.probe.answeredBy)
             phase = .verifying(verifying)
         case .connected(var up):
             up.probe.start(probeID, sample: sampleID)
-            network = up.network
+            question = KAISTQuestion(network: up.network, answeredBy: up.probe.answeredBy)
             phase = .connected(up)
         default:
             return []
         }
-        return [.probeKAIST(probeID, network), .checkPath(sampleID)]
+        return [.probeKAIST(probeID, question), .checkPath(sampleID)]
     }
 
     mutating func verifying(_ verifying: Verifying, _ event: Event, at now: Date) -> [Effect] {
@@ -167,8 +167,8 @@ extension Machine {
         case .kaistProbed(let id, let check) where id == verifying.probe.inFlight:
             var probe = verifying.probe
             let effects: [Effect] = [.measure(.kaist(milliseconds: check.milliseconds))]
-            guard check.milliseconds != nil else { return effects + missed(&probe, at: now) }
-            probe.answered(at: now)
+            guard let server = check.answeredBy else { return effects + missed(&probe, at: now) }
+            probe.answered(by: server, at: now)
             phase = .connected(Connected(tunnel: verifying.tunnel, network: verifying.network, since: now, probe: probe))
             request.backoff.networkChanged()
             return effects + completeRenewal(at: now)
@@ -182,8 +182,8 @@ extension Machine {
         case .kaistProbed(let id, let check) where id == up.probe.inFlight:
             var probe = up.probe
             let effects: [Effect] = [.measure(.kaist(milliseconds: check.milliseconds))]
-            guard check.milliseconds != nil else { return effects + missed(&probe, at: now) }
-            probe.answered(at: now)
+            guard let server = check.answeredBy else { return effects + missed(&probe, at: now) }
+            probe.answered(by: server, at: now)
             var up = up
             up.probe = probe
             phase = .connected(up)
@@ -277,7 +277,8 @@ extension KAISTProbe {
         nextAt = nil
     }
 
-    mutating func answered(at now: Date) {
+    mutating func answered(by server: String, at now: Date) {
+        answeredBy = server
         inFlight = nil
         missedOnce = false
         nextAt = now.addingTimeInterval(Self.interval)

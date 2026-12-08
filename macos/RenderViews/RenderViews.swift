@@ -271,7 +271,7 @@ struct RenderViews {
         settings.desired = false
         let controller = Controller(settings: settings, password: { _ in "" }, observesSystem: false,
                                     helperRequest: { _, _ in }, checkPath: { _ in }, probeKAIST: { _, _, _ in },
-                                    compareRouteDelays: { _, _, _, _ in })
+                                    compareRouteDelays: { _, _, _, _, _ in })
         let checks = SetupChecks(password: { _ in true }, messages: { $0(.unreadable(.permission)) },
                                  notifications: { $0(.enabled) })
         let setup = SetupModel(controller: controller, checks: checks, appVersion: applicationVersion)

@@ -387,6 +387,10 @@ struct KAISTProbe: Equatable {
 
     /// One unanswered check changes nothing visible. The second in a row leaves the phase.
     var missedOnce = false
+
+    /// The DNS server that answered the last check. The next check and a route comparison ask it first
+    /// (`KAISTQuestion`).
+    var answeredBy: String?
 }
 
 struct Waiting: Equatable {

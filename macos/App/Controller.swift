@@ -32,7 +32,7 @@ final class Controller {
     private let checkPath: (@escaping (PathReport) -> Void) -> Void
     private let invalidatePathCheck: () -> Void
     private let probeKAIST: ([String], String, @escaping (DNSCheck) -> Void) -> Void
-    private let compareRouteDelays: (String, String, String, @escaping (ProbeOutcome, ProbeOutcome) -> Void) -> Void
+    private let compareRouteDelays: (String, String, String, TimeInterval, @escaping (ProbeOutcome, ProbeOutcome) -> Void) -> Void
     /// The path failures last written to the diagnostic messages, so a retry that fails the same way adds none.
     private var notedPathFailures: [String] = []
     private let observesSystem: Bool
@@ -52,7 +52,7 @@ final class Controller {
          helperRequest: ((HelperRequest, @escaping (HelperReply) -> Void) -> Void)? = nil,
          checkPath: ((@escaping (PathReport) -> Void) -> Void)? = nil,
          probeKAIST: (([String], String, @escaping (DNSCheck) -> Void) -> Void)? = nil,
-         compareRouteDelays: ((String, String, String, @escaping (ProbeOutcome, ProbeOutcome) -> Void) -> Void)? = nil,
+         compareRouteDelays: ((String, String, String, TimeInterval, @escaping (ProbeOutcome, ProbeOutcome) -> Void) -> Void)? = nil,
          recordActivity: ((ActivityChange) -> Void)? = nil) {
         self.settings = settings
         self.authentication = authentication
@@ -72,13 +72,13 @@ final class Controller {
         self.checkPath = checkPath ?? { checker.check(completion: $0) }
         self.probeKAIST = probeKAIST ?? { servers, interface, completion in
             DispatchQueue.global().async {
-                let check = Probe.dnsCheck(servers: servers, interface: interface, timeout: 5)
+                let check = Probe.dnsCheck(servers: servers, interface: interface, timeout: KAISTQuestion.budget)
                 DispatchQueue.main.async { completion(check) }
             }
         }
-        self.compareRouteDelays = compareRouteDelays ?? { server, tunnel, physical, completion in
+        self.compareRouteDelays = compareRouteDelays ?? { server, tunnel, physical, seconds, completion in
             DispatchQueue.global().async {
-                let result = Probe.compareRoutes(server: server, tunnel: tunnel, physical: physical)
+                let result = Probe.compareRoutes(server: server, tunnel: tunnel, physical: physical, timeout: seconds)
                 DispatchQueue.main.async { completion(result.viaVPN, result.direct) }
             }
         }
@@ -197,16 +197,16 @@ final class Controller {
             }
         case .cancelPathChecks:
             invalidatePathCheck()
-        case .probeKAIST(let id, let network):
-            probeKAIST(network.dns, network.interface) { [weak self] check in
+        case .probeKAIST(let id, let question):
+            probeKAIST(question.servers, question.interface) { [weak self] check in
                 guard let self else { return }
                 // A server that gave no answer is noted even when the next one answered, so a silent resolver
                 // shows in the diagnostic messages before the check fails as a whole.
-                for failure in check.failures { note("KAIST check through \(network.interface): \(failure)") }
+                for failure in check.failures { note("KAIST check through \(question.interface): \(failure)") }
                 send(.kaistProbed(id, check))
             }
-        case .compareRoutes(let id, let destination, let tunnel, let physical):
-            compareRouteDelays(destination, tunnel, physical) { [weak self] vpn, direct in
+        case .compareRoutes(let id, let destination, let tunnel, let physical, let seconds):
+            compareRouteDelays(destination, tunnel, physical, seconds) { [weak self] vpn, direct in
                 guard let self else { return }
                 let failures = RouteComparison(time: now(), destination: destination, viaVPN: vpn, direct: direct).failures
                 for failure in failures { note("Route comparison: \(failure)") }

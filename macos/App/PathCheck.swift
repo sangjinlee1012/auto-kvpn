@@ -312,6 +312,35 @@ enum SocketStep: String, Equatable {
     case wait = "wait for a reply"
 }
 
+/// The one way Auto KVPN asks KAIST's DNS through the tunnel. The routine check (REC-4) and the tunnel side of a
+/// route comparison (STA-9) both ask from it, so they cannot differ in which server they ask or how long they wait.
+struct KAISTQuestion: Equatable {
+    /// Seconds for one routine check over all its servers. Each server gets an even share of what is left, and
+    /// each share sends three copies of the question, so one lost datagram does not fail a server. Five seconds
+    /// ends a check well before the ten-second recheck (`KAISTProbe.recheck`).
+    static let budget: TimeInterval = 5
+
+    let interface: String
+    /// The servers in the order asked: the one that answered the last check first, then the rest as the tunnel
+    /// offered them. A server that went silent while another answers is then not asked first again.
+    let servers: [String]
+
+    init(network: TunnelNetwork, answeredBy: String?) {
+        interface = network.interface
+        if let answeredBy, network.dns.contains(answeredBy) {
+            servers = [answeredBy] + network.dns.filter { $0 != answeredBy }
+        } else {
+            servers = network.dns
+        }
+    }
+
+    /// What a comparison asks on both routes: the first server, for the share of the budget the routine check
+    /// gives it. A comparison needs one server on both routes, so it cannot move on to the next server.
+    var first: (server: String, seconds: TimeInterval)? {
+        servers.first.map { ($0, Self.budget / Double(servers.count)) }
+    }
+}
+
 /// One question to KAIST's DNS through the tunnel: the servers asked in turn, until one answers.
 struct DNSCheck: Equatable {
     struct Attempt: Equatable {
@@ -451,7 +480,7 @@ enum Probe {
 
     /// Compare the same DNS request and endpoint on two interfaces. This measures route difference,
     /// not isolated encryption cost. Failure on either path leaves the comparison unavailable.
-    static func compareRoutes(server: String, tunnel: String, physical: String, timeout: TimeInterval = 3,
+    static func compareRoutes(server: String, tunnel: String, physical: String, timeout: TimeInterval,
                               measure: @escaping @Sendable (String, String, TimeInterval) -> ProbeOutcome = { dnsRoundTrip(server: $0, interface: $1, timeout: $2) })
         -> (viaVPN: ProbeOutcome, direct: ProbeOutcome) {
         // A comparison needs both routes, so neither is measured when one cannot be.

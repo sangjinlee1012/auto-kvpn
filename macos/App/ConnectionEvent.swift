@@ -140,10 +140,12 @@ enum Effect: Equatable {
     /// Drops queued path checks of earlier work (`PathChecker.invalidate`).
     case cancelPathChecks
 
-    case probeKAIST(WorkID<ProbeWork>, TunnelNetwork)
+    case probeKAIST(WorkID<ProbeWork>, KAISTQuestion)
 
-    /// The same DNS request to `destination` through the tunnel and directly over `physicalInterface`.
-    case compareRoutes(WorkID<ComparisonWork>, destination: String, tunnel: String, physicalInterface: String)
+    /// The same DNS request to `destination` through the tunnel and directly over `physicalInterface`, each
+    /// within `seconds`.
+    case compareRoutes(WorkID<ComparisonWork>, destination: String, tunnel: String, physicalInterface: String,
+                       seconds: TimeInterval)
 
     /// A sample or outcome that the transition accepted, for live statistics.
     case measure(Measurement)

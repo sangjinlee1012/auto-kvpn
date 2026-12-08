@@ -594,6 +594,40 @@ struct ConnectionMachineTests {
         #expect(bench.phase?.problem == .kaistSilent)
     }
 
+    /// The routine check and a route comparison ask KAIST one way (`KAISTQuestion`): a server that gave no
+    /// answer while the next one answered is no longer asked first, and the comparison asks the server that
+    /// answered, for the time the routine check gives its first server.
+    /// Checks REC-4 and STA-9.
+    @Test func theComparisonAsksTheServerTheRoutineCheckFoundAnswering() throws {
+        var bench = MachineBench()
+        var status = HelperStatus.connected(startedAt: bench.now, expiresAt: bench.now.addingTimeInterval(36_000))
+        status.tunnel?.dns = ["192.0.2.53", "192.0.2.54"]
+        let first = bench.answerPoll(status) + bench.send(.passwordRead(.read))
+        #expect(first.contains { effect in
+            if case .probeKAIST(_, let question) = effect { return question.servers == ["192.0.2.53", "192.0.2.54"] }
+            return false
+        })
+        guard case .verifying(let verifying)? = bench.phase, let probe = verifying.probe.inFlight,
+              let sample = verifying.probe.sample else { Issue.record("not verifying"); return }
+        bench.send(.pathReported(sample, MachineBench.goodPath))
+        bench.send(.kaistProbed(probe, DNSCheck(attempts: [
+            .init(server: "192.0.2.53", outcome: .failure(.noAnswer(seconds: 2.5))),
+            .init(server: "192.0.2.54", outcome: .success(25)),
+        ])))
+        guard case .connected? = bench.phase else { Issue.record("not connected"); return }
+        let comparison = bench.send(.compareRoutes)
+        #expect(comparison.contains { effect in
+            guard case .compareRoutes(_, let destination, let tunnel, let physical, let seconds) = effect else { return false }
+            return destination == "192.0.2.54" && tunnel == "utun7" && physical == "en0" && seconds == 2.5
+        })
+        bench.now = try #require(bench.phase?.deadline)
+        let round = bench.send(.clock)
+        #expect(round.contains { effect in
+            if case .probeKAIST(_, let question) = effect { return question.servers == ["192.0.2.54", "192.0.2.53"] }
+            return false
+        })
+    }
+
     /// A result carries the identity of its work. Results of work the state no longer holds change nothing.
     @Test(arguments: ["worker", "workerEnded", "path", "probe", "stop", "consent"])
     func resultsOfFinishedWorkChangeNothing(_ kind: String) throws {

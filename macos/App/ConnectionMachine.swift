@@ -61,15 +61,18 @@ extension Machine {
 
     private mutating func startComparison() -> [Effect] {
         guard comparison == nil else { return [] }
+        // The tunnel side asks what the routine check asks first: the server that last answered, for the same time.
         guard case .requested(let request) = connection, case .connected(let up) = request.phase,
-              let destination = up.network.dns.first, let physical = environment.lastPath?.network?.interface else {
+              let first = KAISTQuestion(network: up.network, answeredBy: up.probe.answeredBy).first,
+              let physical = environment.lastPath?.network?.interface else {
             comparisonNotice = .notConnected
             return []
         }
         let id: WorkID<ComparisonWork> = ids.next()
-        comparison = Comparison(id: id, tunnel: up.tunnel, connectedSince: up.since, destination: destination)
+        comparison = Comparison(id: id, tunnel: up.tunnel, connectedSince: up.since, destination: first.server)
         comparisonNotice = nil
-        return [.compareRoutes(id, destination: destination, tunnel: up.network.interface, physicalInterface: physical)]
+        return [.compareRoutes(id, destination: first.server, tunnel: up.network.interface, physicalInterface: physical,
+                               seconds: first.seconds)]
     }
 
     /// A comparison counts only for the tunnel it measured.
