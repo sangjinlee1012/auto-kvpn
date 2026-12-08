@@ -14,7 +14,7 @@ struct SetupTests {
         -> SetupModel {
         fixture.controller.refresh()
         return SetupModel(controller: fixture.controller, checks: checks, appVersion: "test", storePassword: storePassword,
-                          authorizePassword: authorizePassword, sendTestAlert: sendTestAlert)
+                          authorizePassword: authorizePassword, sendTestAlert: sendTestAlert, handOff: .none)
     }
 
     /// Whether the Account tab of `model` draws a password field.
@@ -86,7 +86,7 @@ struct SetupTests {
         // The window counts as back from the second request on, as when macOS refuses the first.
         var later: [() -> Void] = []
         let handOff = HandOff(keyWindow: { settings }, bringBack: { broughtBack.append($0) },
-                              isBack: { _ in broughtBack.count >= 2 }, after: { _, work in later.append(work) })
+                              isBack: { _ in broughtBack.count >= 2 }, after: { _, work in later.append(work) }, log: nil)
         let fixture = ControllerFixture()
         var refuse = false
         var duringDialog: [Int] = []
@@ -276,7 +276,7 @@ struct SetupTests {
         var readings: [(AlertAvailability) -> Void] = []
         var sent = false
         let checks = SetupChecks(password: { _ in .unreadable(.denied(errSecInteractionNotAllowed)) }, messages: { $0(.failed) }, notifications: { readings.append($0) })
-        let model = SetupModel(controller: Controller(settings: AccountSettings(), observesSystem: false), checks: checks,
+        let model = SetupModel(controller: ControllerFixture(settings: AccountSettings()).controller, checks: checks,
                                sendTestAlert: { _, _ in sent = true })
         model.refresh()
         try #require(readings.last)(.enabled)
@@ -304,9 +304,9 @@ struct SetupTests {
     /// Checks RDY-3.
     @Test func theFirstRunAndEachInstallationOpenSetup() {
         let checks = SetupChecks(password: { _ in .readable }, messages: { $0(.failed) }, notifications: { $0(.enabled) })
-        let firstRun = SetupModel(controller: Controller(settings: AccountSettings(), observesSystem: false), checks: checks)
+        let firstRun = SetupModel(controller: ControllerFixture(settings: AccountSettings()).controller, checks: checks)
         #expect(firstRun.opensAtLaunch)
-        let saved = SetupModel(controller: Controller(settings: AccountSettings(username: "example"), observesSystem: false),
+        let saved = SetupModel(controller: ControllerFixture(settings: AccountSettings(username: "example")).controller,
                                checks: checks)
         #expect(!saved.opensAtLaunch)
         saved.installationComplete = true

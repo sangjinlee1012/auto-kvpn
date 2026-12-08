@@ -55,7 +55,7 @@ struct LayoutTests {
         _ = NSApplication.shared
         var settings = AccountSettings(username: "synthetic")
         settings.desired = false
-        let controller = Controller(settings: settings, observesSystem: false)
+        let controller = ControllerFixture(settings: settings).controller
         // The tallest Setup: a problem with its fix, an item still checking, the test notification's button and
         // the installation note.
         let checks = SetupChecks(password: { _ in .readable }, messages: { $0(.unreadable(.permission)) },
@@ -443,7 +443,7 @@ struct LayoutTests {
 
         var settings = AccountSettings(username: "synthetic")
         settings.desired = false
-        let controller = Controller(settings: settings, observesSystem: false)
+        let controller = ControllerFixture(settings: settings).controller
         let checks = SetupChecks(password: { _ in .readable }, messages: { $0(.read(lastText: nil)) }, notifications: { $0(.enabled) })
         let model = SetupModel(controller: controller, checks: checks, appVersion: applicationVersion,
                                sendTestAlert: { _, completion in completion(false) })

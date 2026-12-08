@@ -38,6 +38,9 @@ struct HandOff {
     var after: (TimeInterval, @escaping () -> Void) -> Void = { delay, work in
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
+    /// Where each attempt to bring the window back is written: the system log, under the app's subsystem and the
+    /// category "handoff". Nil writes nothing, as in tests.
+    var log: Logger? = HandOff.systemLog
 
     /// The app's hand-off.
     static let app = HandOff()
@@ -47,7 +50,7 @@ struct HandOff {
     /// another app on purpose, and the app does not pull them back.
     static let retryDelays: [TimeInterval] = [0.15, 0.5, 1.5]
 
-    private static let log = Logger(subsystem: "local.auto-kvpn.app", category: "handoff")
+    static let systemLog = Logger(subsystem: "local.auto-kvpn.app", category: "handoff")
 
     /// Runs `work`, which may show a dialog of macOS and returns when it ends, then brings back the window that was
     /// key, also when `work` throws. A window closed meanwhile, such as a panel that closed, stays closed.
@@ -67,13 +70,13 @@ struct HandOff {
     /// Asks for `window` back now, and again at each of `retryDelays` while it is open and not back.
     private func restore(_ window: NSWindow) {
         guard window.isVisible else { return }
-        Self.log.notice("dialog ended, back: \(isBack(window), privacy: .public)")
+        log?.notice("dialog ended, back: \(isBack(window), privacy: .public)")
         bringBack(window)
         for delay in Self.retryDelays {
             after(delay) {
                 guard window.isVisible else { return }
                 let back = isBack(window)
-                Self.log.notice("after \(delay, privacy: .public) s, back: \(back, privacy: .public)")
+                log?.notice("after \(delay, privacy: .public) s, back: \(back, privacy: .public)")
                 if !back { bringBack(window) }
             }
         }

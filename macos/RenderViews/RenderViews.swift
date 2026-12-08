@@ -167,6 +167,21 @@ func statusView(_ snapshot: StatusSnapshot, layout: StatusLayout, preferences: D
     return StatusView(model: model, preferences: preferences, layout: layout) { _, _ in }
 }
 
+/// A controller that is never run, starting from `settings`. Every boundary it could reach is a stand-in that does
+/// nothing: the helper, the path check, the KAIST probe, the route comparison, the Keychain, the preferences file and
+/// the traffic counters.
+func standInController(_ settings: AccountSettings) -> Controller {
+    Controller(settings: settings, save: { _ in }, password: { _ in "" }, observesSystem: false,
+               helperRequest: { _, _ in }, checkPath: { _ in }, probeKAIST: { _, _, _ in },
+               compareRouteDelays: { _, _, _, _, _ in }, traffic: { _ in nil })
+}
+
+/// Setup and Account over `controller` with `checks`, whose Save and Allow Keychain Access never reach the Keychain.
+func standInSetup(_ controller: Controller, checks: SetupChecks) -> SetupModel {
+    SetupModel(controller: controller, checks: checks, appVersion: applicationVersion, storePassword: { _, _ in },
+               authorizePassword: { _ in "" })
+}
+
 /// A saved Activity record of twenty entries over the last week, in a database at `path`, so the Activity tab
 /// shows a list longer than its height.
 func activityRecord(at path: String) throws -> ActivityStore {
@@ -290,12 +305,10 @@ struct RenderViews {
         // while Messages cannot be read, and the rest ready. The controller observes nothing and is never run.
         var settings = AccountSettings(username: "student")
         settings.desired = false
-        let controller = Controller(settings: settings, password: { _ in "" }, observesSystem: false,
-                                    helperRequest: { _, _ in }, checkPath: { _ in }, probeKAIST: { _, _, _ in },
-                                    compareRouteDelays: { _, _, _, _, _ in })
+        let controller = standInController(settings)
         let checks = SetupChecks(password: { _ in .readable }, messages: { $0(.unreadable(.permission)) },
                                  notifications: { $0(.enabled) })
-        let setup = SetupModel(controller: controller, checks: checks, appVersion: applicationVersion)
+        let setup = standInSetup(controller, checks: checks)
         setup.refresh()
         // Each tab at the size the window takes for it on the smallest screen: the tab's own height, and Activity's
         // stated height, whose twenty entries scroll.
@@ -310,11 +323,9 @@ struct RenderViews {
         var typed = AccountSettings(username: "student")
         typed.desired = false
         typed.automaticSMS = false
-        let typedSetup = SetupModel(controller: Controller(settings: typed, password: { _ in "" }, observesSystem: false,
-                                                           helperRequest: { _, _ in }, checkPath: { _ in }, probeKAIST: { _, _, _ in },
-                                                           compareRouteDelays: { _, _, _, _, _ in }),
-                                    checks: SetupChecks(password: { _ in .readable }, messages: { $0(.read(lastText: nil)) },
-                                                        notifications: { $0(.enabled) }), appVersion: applicationVersion)
+        let typedSetup = standInSetup(standInController(typed),
+                                      checks: SetupChecks(password: { _ in .readable }, messages: { $0(.read(lastText: nil)) },
+                                                          notifications: { $0(.enabled) }))
         typedSetup.refresh()
         typedSetup.tab = "setup"
         try render(SettingsView(model: typedSetup, preferences: preferences, activityStore: store, maxHeight: room),
@@ -325,9 +336,9 @@ struct RenderViews {
                    named: "settings-account-change", in: folder)
         // Account when the saved password needs permission, as after a reinstall: Allow Keychain Access leads, and the
         // button to change the account follows.
-        let locked = SetupModel(controller: controller, checks: SetupChecks(
+        let locked = standInSetup(controller, checks: SetupChecks(
             password: { _ in .unreadable(.denied(errSecInteractionNotAllowed)) }, messages: { $0(.unreadable(.permission)) },
-            notifications: { $0(.enabled) }), appVersion: applicationVersion)
+            notifications: { $0(.enabled) }))
         locked.refresh()
         locked.tab = "account"
         try render(SettingsView(model: locked, preferences: preferences, activityStore: store, maxHeight: room),
