@@ -1,8 +1,11 @@
 #!/bin/bash
 # Release check: fails unless the checkout is exactly a release, so that a published build's version, tag and
 # changelog name one and the same source. A release is HEAD exactly on a tag vX.Y.Z, the top released heading of
-# CHANGELOG.md naming X.Y.Z, an empty Unreleased section, and a clean working tree. Run it before building a
-# release. scripts/test.sh does not run it, because an ordinary commit is not a release.
+# CHANGELOG.md being exactly "## X.Y.Z — YYYY-MM-DD" for that version, an empty Unreleased section, and a clean
+# working tree. Each failure is named on its own line.
+#
+# Usage: ./scripts/check-release.sh on the tagged commit, before building a release. scripts/test.sh does not run
+# it, because an ordinary commit is not a release.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -20,10 +23,16 @@ else
     version=${BASH_REMATCH[1]}
 fi
 
-# The top "## X.Y.Z — date" heading, skipping "## Unreleased".
-released=$(awk '/^## [0-9]+\.[0-9]+\.[0-9]+( |$)/ { print $2; exit }' CHANGELOG.md)
+# The top heading that starts with a version, skipping "## Unreleased". Its whole line is checked apart from its
+# version, so a heading in another form is named as such rather than skipped for an older one.
+heading=$(awk '/^## [0-9]+\.[0-9]+\.[0-9]+( |$)/ { print; exit }' CHANGELOG.md)
+released=$(awk '{ print $2 }' <<<"$heading")
 if [[ -n $version && $released != "$version" ]]; then
     fail "the top released heading of CHANGELOG.md is ${released:-missing}, not $version."
+fi
+form='^## [0-9]+\.[0-9]+\.[0-9]+ — [0-9]{4}-[0-9]{2}-[0-9]{2}$'
+if [[ -n $heading && ! $heading =~ $form ]]; then
+    fail "the top released heading of CHANGELOG.md is \"$heading\", not of the form \"## X.Y.Z — YYYY-MM-DD\"."
 fi
 
 # Any line other than blank ones between "## Unreleased" and the next heading is an unreleased change.
