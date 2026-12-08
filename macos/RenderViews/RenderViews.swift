@@ -265,6 +265,15 @@ struct RenderViews {
             .padding(20).frame(maxHeight: .infinity, alignment: .top)
         try render(hovered, size: NSSize(width: StatusLayout.width, height: 180), named: "history-hover", in: folder)
 
+        // The pointer on the merged mark of Connect and its sign-in, 55 minutes before the end, while the recovery is
+        // selected: the lines show what a click on the mark would select, the state and both events.
+        let hoveredOverSelection = ConnectionTimeline(statistics: history(), at: now, period: .hour,
+                                                      selectedTime: .constant(now.addingTimeInterval(-30.5 * 60)),
+                                                      pointerX: barWidth * 5 / 60)
+            .padding(20).frame(maxHeight: .infinity, alignment: .top)
+        try render(hoveredOverSelection, size: NSSize(width: StatusLayout.width, height: 180), named: "history-hover-merged",
+                   in: folder)
+
         // Setup with mixed states: the helper still checking, Messages access a problem, SMS code delivery not known
         // while Messages cannot be read, and the rest ready. The controller observes nothing and is never run.
         var settings = AccountSettings(username: "student")

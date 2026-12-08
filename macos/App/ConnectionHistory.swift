@@ -66,13 +66,13 @@ struct ConnectionTimeline: View {
     let at: Date
     let period: HistoryPeriod
     /// The period's summary, such as the last recovery, shown under the hint while nothing is pointed at or
-    /// selected. At most `HistoryTimelineText.mostLines - 1` lines.
+    /// selected. At most `HistoryInspection.mostLines - 1` lines.
     let summary: [String]
     /// The selected time, held by the status model, so the panel and the window show one selection.
     @Binding var selectedTime: Date?
     @State private var dragWindowEnd: Date?
-    /// The pointer's position over the bar, in points. The tick under it draws highlighted, and its events show
-    /// instead of the selection while hovering.
+    /// The pointer's position over the bar, in points. The tick under it draws highlighted, and the lines under
+    /// the bar preview what a click there would select, instead of the selection, while the pointer is there.
     @State private var hoverX: Double?
     @State private var width: Double = 0
 
@@ -128,13 +128,9 @@ struct ConnectionTimeline: View {
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { value in
                     if dragWindowEnd == nil { dragWindowEnd = at }
-                    // A click on a tick selects the tick's time, so its events show.
-                    if let tick = HistoryTick.tick(at: value.location.x, in: ticks), let newest = tick.marks.last {
-                        selectedTime = newest.time
-                        return
-                    }
-                    selectedTime = HistoryPoint.time(at: value.location.x / max(1, geometry.size.width),
-                                                     endingAt: dragWindowEnd ?? at, period: period)
+                    // The same point the pointer previews there (`HistoryInspection.time`).
+                    selectedTime = HistoryInspection.time(atX: value.location.x, width: geometry.size.width, ticks: ticks,
+                                                          endingAt: dragWindowEnd ?? at, period: period)
                 }.onEnded { _ in dragWindowEnd = nil })
                 .onContinuousHover { phase in
                     if case .active(let location) = phase { hoverX = location.x } else { hoverX = nil }
@@ -160,8 +156,8 @@ struct ConnectionTimeline: View {
             // a merged tick's events, and Clear Selection keeps its place, shown only with a selection. So pointing
             // at a tick, selecting and clearing never move a view or resize the panel.
             HStack(alignment: .top, spacing: 8) {
-                ReservedLines(lines: selectionLines, capacity: HistoryTimelineText.mostLines, role: .liveNote)
-                    .foregroundStyle(selectedTime == nil && hoveredTick == nil ? .secondary : .primary)
+                ReservedLines(lines: selectionLines, capacity: HistoryInspection.mostLines, role: .liveNote)
+                    .foregroundStyle(selectedTime == nil && hoverX == nil ? .secondary : .primary)
                 Button("Clear Selection", action: clearSelection)
                     .inlineAction(.borderless)
                     .fixedSize()
@@ -192,22 +188,11 @@ struct ConnectionTimeline: View {
         dragWindowEnd = nil
     }
 
-    private var ticks: [HistoryTick] { HistoryTick.ticks(statistics.marks, endingAt: at, period: period, width: width) }
-
-    private var hoveredTick: HistoryTick? { hoverX.flatMap { HistoryTick.tick(at: $0, in: ticks) } }
-
-    /// The selection line: the time and state at the selection, then the events of a tick under the pointer or
-    /// at the selected time.
+    /// The lines under the bar: what the point under the pointer would show if clicked, else the selection, else
+    /// the hint and the summary.
     private var selectionLines: [String] {
-        if let hoveredTick { return HistoryTimelineText.lines(for: hoveredTick, relativeTo: at) }
-        guard let selectedTime else { return ["Click the bar or point at a mark to see what happened."] + summary }
-        let point = HistoryPoint(time: selectedTime, statistics: statistics, at: at, period: period)
-        let state = selectedTime < at.addingTimeInterval(-period.seconds) ? "Outside displayed period" : point.state?.title ?? "No observation"
-        var lines = ["\(ReadingFormat.time(point.time, relativeTo: at, seconds: true)) · \(state)"]
-        if let tick = HistoryTick.tick(at: x(of: selectedTime, width: width), in: ticks) {
-            lines += HistoryTimelineText.lines(for: tick, relativeTo: at)
-        }
-        return lines
+        HistoryInspection.lines(pointerX: hoverX, selectedTime: selectedTime, statistics: statistics, at: at, period: period,
+                                width: width, summary: summary)
     }
 
     private func legend(_ state: ObservedState) -> some View {
@@ -226,14 +211,44 @@ struct ConnectionTimeline: View {
     }
 }
 
-/// What a tick shows when clicked or under the pointer: each event with its time, newest first.
-enum HistoryTimelineText {
+/// What a point of the history shows, the one answer for the pointer and the selection (STA-5, STA-6). A point
+/// is a time on the bar: a click selects it, and the pointer previews exactly what a click there would select.
+/// It shows the observed state at that time, then the events of a tick there, newest first.
+enum HistoryInspection {
     /// At most this many events are listed, so the panel keeps its size. The rest are counted.
     static let shownEvents = 2
-    /// The most lines the selection area shows: a selected time, a merged tick's shown events and the count of
-    /// the rest. The area always keeps room for this many.
+    /// The most lines the area under the bar shows: the state, a merged tick's shown events and the count of the
+    /// rest. The area always keeps room for this many (STA-18).
     static let mostLines = 1 + shownEvents + 1
+    /// What the lines say while nothing is pointed at or selected.
+    static let hint = "Click the bar or point at it to see the state and what happened."
 
+    /// The time a click at `x` points at, and so the time the pointer there previews: the newest event of a tick
+    /// within reach, otherwise the time under `x`. `x` and `width` are in points along the bar.
+    static func time(atX x: Double, width: Double, ticks: [HistoryTick], endingAt end: Date, period: HistoryPeriod) -> Date {
+        if let tick = HistoryTick.tick(at: x, in: ticks), let newest = tick.marks.last { return newest.time }
+        return HistoryPoint.time(at: x / max(1, width), endingAt: end, period: period)
+    }
+
+    /// The lines under the bar: the point under the pointer, at `pointerX` points, while there is one, else the
+    /// selected time, else the hint and `summary`. The bar is `width` points wide and ends at `end`.
+    static func lines(pointerX: Double?, selectedTime: Date?, statistics: Statistics, at end: Date, period: HistoryPeriod,
+                      width: Double, summary: [String]) -> [String] {
+        let ticks = HistoryTick.ticks(statistics.marks, endingAt: end, period: period, width: width)
+        let pointed = pointerX.map { time(atX: $0, width: width, ticks: ticks, endingAt: end, period: period) }
+        guard let time = pointed ?? selectedTime else { return [hint] + summary }
+        let start = end.addingTimeInterval(-period.seconds)
+        let state = time < start ? "Outside the displayed period"
+            : HistoryPoint(time: time, statistics: statistics, at: end, period: period).state?.title ?? "Not observed"
+        // "State at", so the state reads as how the connection was, not as an event like the lines below it.
+        var lines = ["State at \(ReadingFormat.time(time, relativeTo: end, seconds: true)): \(state)"]
+        if let tick = HistoryTick.tick(at: width * time.timeIntervalSince(start) / period.seconds, in: ticks) {
+            lines += self.lines(for: tick, relativeTo: end)
+        }
+        return lines
+    }
+
+    /// A tick's events, each with its time, newest first, at most `shownEvents` and a count of the rest.
     static func lines(for tick: HistoryTick, relativeTo now: Date) -> [String] {
         let newest = tick.marks.reversed()
         var lines = newest.prefix(shownEvents).map { "\(ReadingFormat.time($0.time, relativeTo: now, seconds: true)) · \($0.title)" }

@@ -223,10 +223,44 @@ struct StatisticsTests {
         #expect(HistoryMark(time: time, kind: .problem(.serverUnreachable)).title == "Problem · KVPN server did not answer")
         let marks = (0..<5).map { HistoryMark(time: time.addingTimeInterval(Double($0)), kind: .action(.retryNow)) } + [renewal]
         let tick = HistoryTick(x: 0, marks: marks.sorted { $0.time < $1.time })
-        let lines = HistoryTimelineText.lines(for: tick, relativeTo: time)
-        #expect(lines.count == HistoryTimelineText.shownEvents + 1)
+        let lines = HistoryInspection.lines(for: tick, relativeTo: time)
+        #expect(lines.count == HistoryInspection.shownEvents + 1)
         #expect(lines[0] == ReadingFormat.time(time.addingTimeInterval(4), relativeTo: time, seconds: true) + " · You chose Retry Now")
         #expect(lines.last == "and 4 more")
+    }
+
+    /// Pointing at a place on the bar shows exactly what clicking there selects: the state at that time, then the
+    /// events of a tick there. Leaving the bar shows the selection again, and a selection elsewhere does not change
+    /// what the pointer shows.
+    /// Checks STA-5 and STA-6.
+    @Test func pointingPreviewsWhatAClickSelects() {
+        let end = time.addingTimeInterval(3600)
+        var stats = Statistics(startedAt: time)
+        for minute in stride(from: 0.0, through: 60, by: 0.5) {
+            stats.update(connected: minute < 20 || minute >= 25, requested: true, awake: true, at: time.addingTimeInterval(minute * 60))
+        }
+        let lone = time.addingTimeInterval(15 * 60)
+        let merged = (0..<3).map { time.addingTimeInterval(45 * 60 + Double($0)) }
+        stats.recordMarks([HistoryMark(time: lone, kind: .action(.connect))]
+            + merged.map { HistoryMark(time: $0, kind: .action(.retryNow)) }, at: end)
+        let width = 360.0
+        let clock = { (date: Date) in ReadingFormat.time(date, relativeTo: end, seconds: true) }
+        func lines(pointer: Double?, selected: Date?) -> [String] {
+            HistoryInspection.lines(pointerX: pointer, selectedTime: selected, statistics: stats, at: end, period: .hour,
+                                    width: width, summary: ["Recorded since 02:46"])
+        }
+        let ticks = HistoryTick.ticks(stats.marks, endingAt: end, period: .hour, width: width)
+        // 15, 22.5 and 45 minutes into the hour: a lone mark, a recovering stretch without one, and a merged mark.
+        for x in [90.0, 135, 270] {
+            let clicked = HistoryInspection.time(atX: x, width: width, ticks: ticks, endingAt: end, period: .hour)
+            #expect(lines(pointer: x, selected: nil) == lines(pointer: nil, selected: clicked))
+            #expect(lines(pointer: x, selected: lone) == lines(pointer: nil, selected: clicked))
+        }
+        #expect(lines(pointer: 270, selected: nil) == ["State at \(clock(merged[2])): Connected",
+            "\(clock(merged[2])) · You chose Retry Now", "\(clock(merged[1])) · You chose Retry Now", "and 1 more"])
+        #expect(lines(pointer: 135, selected: nil) == ["State at \(clock(time.addingTimeInterval(22.5 * 60))): Recovering"])
+        #expect(lines(pointer: nil, selected: lone) == ["State at \(clock(lone)): Connected", "\(clock(lone)) · You chose Connect"])
+        #expect(lines(pointer: nil, selected: nil) == [HistoryInspection.hint, "Recorded since 02:46"])
     }
 
     /// Marks are kept within the history's day and its entry limit, oldest dropped first.

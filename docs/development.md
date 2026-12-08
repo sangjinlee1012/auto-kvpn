@@ -80,7 +80,8 @@ Each picture has the size the app gives the view: its content's own size, within
 | `window-connected-history-720-*.png` | The same status in the window at 720 points and its content's height, with the wider history bar |
 | `performance-comparison-failed-*.png` | **Performance** after a comparison whose tunnel side gave no answer, with the reason named |
 | `history-selection-*.png` | The history bar with a selected time on a recovery, its events, and **Clear Selection** |
-| `history-hover-*.png` | The history bar with the pointer on the renewal's tick: the tick highlighted and its events in the selection line |
+| `history-hover-*.png` | The history bar with the pointer on the renewal's tick: the tick highlighted, the state there and its events under the bar |
+| `history-hover-merged-*.png` | The pointer on a merged mark while the recovery is selected: the lines preview the mark, not the selection |
 | `settings-setup-*.png`, `settings-general-*.png`, `settings-account-*.png`, `settings-activity-*.png` | Each tab at the height the window takes for it: Setup with mixed readiness states and its inline item actions, General with **Show Auto KVPN in** and **Appearance**, Account with a saved account, and Activity at its stated height with twenty saved entries, whose list scrolls with its scroller beside the entries |
 | `menu-bar-shields-*.png` | The menu bar shield of every state, in color and monochrome, as a light or a dark menu bar draws it |
 | `dock-*.png` | The Dock icon's state badge in color and monochrome, which looks the same in both appearances |

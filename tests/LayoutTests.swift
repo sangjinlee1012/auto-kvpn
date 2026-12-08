@@ -51,7 +51,7 @@ struct LayoutTests {
     /// window shows the whole tab: its page does not scroll and the tab view, its tab bar included, lies inside the
     /// window's content.
     /// Checks STA-17.
-    @Test func eachSettingsTabFitsItsWindow() throws {
+    @Test func eachSettingsTabFitsItsWindow() async throws {
         _ = NSApplication.shared
         var settings = AccountSettings(username: "synthetic")
         settings.desired = false
@@ -71,8 +71,9 @@ struct LayoutTests {
         var heights: [String: CGFloat] = [:]
         for tab in ["general", "setup", "account"] {
             model.tab = tab
-            // SwiftUI applies the change on the run loop, and the window then takes the tab's size.
-            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            // SwiftUI applies the change on the run loop, and the window then takes the tab's size. A suspension lets
+            // the run loop turn without holding the main queue from other suites.
+            try await Task.sleep(nanoseconds: 100_000_000)
             window.updateConstraintsIfNeeded()
             window.layoutIfNeeded()
             let tabs = try #require(tabView(in: content))
@@ -132,31 +133,38 @@ struct LayoutTests {
         window.close()
     }
 
-    /// The history's height, and so the panel's, is the same with nothing under the pointer, with the pointer on a
-    /// tick of one event, and with a merged tick selected, which shows the most lines, in every period. Nothing
-    /// else in the panel changes with the pointer or the selection, so the history's own height decides the
-    /// panel's.
+    /// The history's height, and so the panel's, is the same with nothing under the pointer, with the pointer on
+    /// ticks of 1, 3 and 10 merged events, with each of them selected, with the pointer on one while another is
+    /// selected, and with a time selected, in every period. Nothing else in the panel changes with the pointer or
+    /// the selection, so the history's own height decides the panel's.
     /// Checks STA-18.
-    @Test func hoverAndSelectionNeverChangeTheHistorysHeight() throws {
+    @Test func hoverAndSelectionNeverChangeTheHistorysHeight() async throws {
         _ = NSApplication.shared
         let width = Double(StatusLayout.width - 2 * StatusLayout.margin)
         var heights: [String: CGFloat] = [:]
         for period in HistoryPeriod.allCases {
-            // One lone event halfway along the bar, and five events within four seconds near its end, which merge.
-            let lone = now.addingTimeInterval(-period.seconds / 2)
-            let merged = (0..<5).map { now.addingTimeInterval(-60 + Double($0)) }
+            // Ticks of 1, 3 and 10 events, at a quarter, a half and three quarters of the bar. Each tick's events
+            // lie within a second of each other, so they merge at every period's width.
+            let places = [(1, 0.25), (3, 0.5), (10, 0.75)]
+            let groups = places.map { count, fraction in
+                (0..<count).map { now.addingTimeInterval((fraction - 1) * period.seconds + Double($0) * period.seconds / 1e5) }
+            }
             var statistics = Statistics(startedAt: now.addingTimeInterval(-period.seconds))
-            statistics.recordMarks([HistoryMark(time: lone, kind: .action(.connect))]
-                + merged.map { HistoryMark(time: $0, kind: .action(.retryNow)) }, at: now)
-            let cases: [(String, ConnectionTimeline)] = [
-                ("no pointer", ConnectionTimeline(statistics: statistics, at: now, period: period, selectedTime: .constant(nil))),
-                ("pointer on one event", ConnectionTimeline(statistics: statistics, at: now, period: period, selectedTime: .constant(nil), pointerX: width / 2)),
-                ("merged tick selected", ConnectionTimeline(statistics: statistics, at: now, period: period, selectedTime: .constant(merged.last))),
-                ("time selected", ConnectionTimeline(statistics: statistics, at: now, period: period,
-                                                     selectedTime: .constant(now.addingTimeInterval(-period.seconds / 4)))),
+            statistics.recordMarks(groups.flatMap { $0.map { HistoryMark(time: $0, kind: .action(.retryNow)) } }, at: now)
+            func timeline(pointer: Double? = nil, selected: Date? = nil) -> ConnectionTimeline {
+                ConnectionTimeline(statistics: statistics, at: now, period: period, selectedTime: .constant(selected), pointerX: pointer)
+            }
+            var cases: [(String, ConnectionTimeline)] = [
+                ("no pointer", timeline()),
+                ("time selected", timeline(selected: now.addingTimeInterval(-period.seconds / 8))),
             ]
+            for ((count, fraction), group) in zip(places, groups) {
+                cases.append(("pointer on \(count)", timeline(pointer: width * fraction)))
+                cases.append(("\(count) selected", timeline(selected: group.last)))
+                cases.append(("pointer on \(count) over a selection", timeline(pointer: width * fraction, selected: groups[0].last)))
+            }
             for (name, timeline) in cases {
-                heights["\(period.rawValue), \(name)"] = fittedHeight(timeline, width: width)
+                heights["\(period.rawValue), \(name)"] = await fittedHeight(timeline, width: width)
             }
         }
         #expect(Set(heights.values).count == 1, "History heights: \(heights)")
@@ -164,12 +172,14 @@ struct LayoutTests {
 
     /// The height `view` takes at `width`, as a window or the panel sized by its content takes it, once it has
     /// appeared in a window, which places the history's ticks.
-    private func fittedHeight<Content: View>(_ view: Content, width: CGFloat) -> CGFloat {
+    private func fittedHeight<Content: View>(_ view: Content, width: CGFloat) async -> CGFloat {
         let host = NSHostingView(rootView: view.frame(width: width))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 800), styleMask: [.borderless],
                               backing: .buffered, defer: false)
         window.contentView = host
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        // A suspension, not a nested run loop, so the main queue also serves other suites' work meanwhile: a test
+        // that holds the main actor for seconds would starve their main-queue deliveries.
+        try? await Task.sleep(nanoseconds: 50_000_000)
         host.layoutSubtreeIfNeeded()
         return host.fittingSize.height
     }
@@ -178,7 +188,7 @@ struct LayoutTests {
     /// recovery, a selected time, a test notification's feedback and Account's result, never changes the size of
     /// the panel or a Settings tab.
     /// Checks STA-18.
-    @Test func transientStatesKeepEachSurfacesSize() throws {
+    @Test func transientStatesKeepEachSurfacesSize() async throws {
         _ = NSApplication.shared
         let preferences = preferences("AutoKVPN.LayoutTests.Transient")
         let connected = try #require(states().first { $0.0 == "connected with history" }).1
@@ -203,7 +213,7 @@ struct LayoutTests {
             let model = StatusModel(snapshot)
             model.maxHeight = .infinity
             model.selectedTime = selected
-            panel[name] = fittedHeight(StatusView(model: model, preferences: preferences, layout: .panel) { _, _ in },
+            panel[name] = await fittedHeight(StatusView(model: model, preferences: preferences, layout: .panel) { _, _ in },
                                        width: StatusLayout.width)
         }
         #expect(Set(panel.values).count == 1, "Panel heights: \(panel)")
@@ -216,18 +226,18 @@ struct LayoutTests {
                                sendTestAlert: { _, completion in completion(false) })
         model.refresh()
         var setup: [String: CGFloat] = [:]
-        setup["no test"] = fittedHeight(SetupView(model: model), width: SettingsLayout.width)
+        setup["no test"] = await fittedHeight(SetupView(model: model), width: SettingsLayout.width)
         model.sendTestNotification()
         #expect(model.testNotification == .failed)
-        setup["test failed"] = fittedHeight(SetupView(model: model), width: SettingsLayout.width)
+        setup["test failed"] = await fittedHeight(SetupView(model: model), width: SettingsLayout.width)
         #expect(Set(setup.values).count == 1, "Setup heights: \(setup)")
 
         let longError = "Keychain access was denied. Choose Allow Keychain Access again and choose Always Allow in the "
             + "dialog that macOS shows, or enter the password again."
         let account = [
-            "no result": fittedHeight(AccountView(model: model), width: SettingsLayout.width),
-            "saved": fittedHeight(AccountView(model: model, result: "Saved."), width: SettingsLayout.width),
-            "long error": fittedHeight(AccountView(model: model, result: longError), width: SettingsLayout.width),
+            "no result": await fittedHeight(AccountView(model: model), width: SettingsLayout.width),
+            "saved": await fittedHeight(AccountView(model: model, result: "Saved."), width: SettingsLayout.width),
+            "long error": await fittedHeight(AccountView(model: model, result: longError), width: SettingsLayout.width),
         ]
         #expect(Set(account.values).count == 1, "Account heights: \(account)")
     }

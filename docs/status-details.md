@@ -4,7 +4,7 @@ The lower part of the status view shows how the connection has been: **History**
 
 ## Connection history
 
-Choose **15 min**, **1 h**, **6 h** or **24 h**. The timeline, counts and performance summaries use that period, ending at the latest display update. Click or drag on the history bar to see the exact time and observed state. A selected time stays fixed while the axis advances until **Clear Selection** or another period, and the panel and the status window show the same selection. While nothing is selected or pointed at, the lines under the bar show the last recovery and since when the history has been recorded. The area under the bar keeps one size, so pointing, selecting and clearing never move the rest of the panel. A mark with more than two events lists the newest two and counts the rest, such as "and 3 more". VoiceOver can adjust the bar.
+Choose **15 min**, **1 h**, **6 h** or **24 h**. The timeline, counts and performance summaries use that period, ending at the latest display update. Click or drag on the history bar to select a time. The first line under the bar is the observed state then, such as "State at 22:31:03: Connected", and the lines after it list the events of a mark there. Pointing at the bar shows exactly what a click there would select, and moving the pointer away shows the selection again. A selected time stays fixed while the axis advances until **Clear Selection** or another period, and the panel and the status window show the same selection. While nothing is selected or pointed at, the lines under the bar show the last recovery and since when the history has been recorded. The area under the bar keeps one size, so pointing, selecting and clearing never move the rest of the panel. A mark with more than two events lists the newest two and counts the rest, such as "and 3 more". VoiceOver can adjust the bar.
 
 | Reading | Meaning |
 | --- | --- |
@@ -13,7 +13,7 @@ Choose **15 min**, **1 h**, **6 h** or **24 h**. The timeline, counts and perfor
 | Awaiting your action | The connection needed you, such as for account details or a code. |
 | Off or asleep | No connection was requested, or macOS had reported sleep. |
 | Blank span | No observation is available. It is not counted as healthy time. |
-| Marks above the bar | A hand for your action, a key for a sign-in start, arrows for a renewal's outcome, a triangle for a problem, a number for several close together. The key under the color legend names each symbol. Click or point at one to see them under the bar, such as "Renewal at expiry · completed in 58 s". The mark under the pointer is highlighted. |
+| Marks above the bar | A hand for your action, a key for a sign-in start, arrows for a renewal's outcome, a triangle for a problem, a number for several close together. The key under the color legend names each symbol. Click or point at one to see the state then and its events under the bar, such as "Renewal at expiry · completed in 58 s". The mark under the pointer is highlighted. |
 | Recovered automatically | A lost connection returned without any action or manual retry. |
 | Recovered after your action | The connection returned after the app needed action, or after a manual retry or code. |
 | Completed renewals | A renewal after KAIST ended the session, or a requested renewal, finished and the new tunnel answered. |
