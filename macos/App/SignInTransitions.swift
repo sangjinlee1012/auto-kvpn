@@ -252,7 +252,7 @@ extension Machine {
         }
     }
 
-    /// The failure when a code wait reaches the attempt's end, which the person sees and which the KAIST-texts
+    /// The failure when a code wait reaches the attempt's end, which the person sees and which the SMS code delivery
     /// readiness item reads (SGN-9, RDY-2). Only a wait while Messages was read shows that the text did not come.
     private mutating func codeTimeout(_ entry: CodeEntry, at now: Date) -> SignInFailure {
         switch entry {

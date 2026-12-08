@@ -10,17 +10,17 @@ Choose **15 min**, **1 h**, **6 h** or **24 h**. The timeline, counts and perfor
 | --- | --- |
 | Connected | A configured tunnel whose latest KAIST check succeeded. |
 | Recovering | A requested connection was connecting or retrying, including the first attempt. |
-| Awaiting action | The connection needed you, such as for account details or a code. |
-| Off/asleep | No connection was requested, or macOS had reported sleep. |
+| Awaiting your action | The connection needed you, such as for account details or a code. |
+| Off or asleep | No connection was requested, or macOS had reported sleep. |
 | Blank span | No observation is available. It is not counted as healthy time. |
 | Marks above the bar | A hand for your action, a key for a sign-in start, arrows for a renewal's outcome, a triangle for a problem, a number for several close together. The key under the color legend names each symbol. Click or point at one to see them under the bar, such as "Renewal at expiry · completed in 58 s". The mark under the pointer is highlighted. |
 | Recovered automatically | A lost connection returned without any action or manual retry. |
-| Recovered after action | The connection returned after the app needed action, or after a manual retry or code. |
+| Recovered after your action | The connection returned after the app needed action, or after a manual retry or code. |
 | Completed renewals | A renewal after KAIST ended the session, or a requested renewal, finished and the new tunnel answered. |
 | Last recovery | The latest completed recovery's duration, excluding known sleep, and whether it was automatic or after your action. "No recovery in the last 1 h" when there was none in the period. |
 | Recorded since | When this app run started recording history. Blank time before or between observations has no record. |
 
-All three counts use the time the connection returned or the renewal completed. A renewal without a problem counts only under **Completed renewals**. A renewal that needed action counts once under **Recovered after action** and once under **Completed renewals**. Disconnect followed by Connect starts a new request. Times show their date when they fall on another day, and their year when they fall in another year.
+All three counts use the time the connection returned or the renewal completed. A renewal without a problem counts only under **Completed renewals**. A renewal that needed action counts once under **Recovered after your action** and once under **Completed renewals**. Disconnect followed by Connect starts a new request. Times show their date when they fall on another day, and their year when they fall in another year.
 
 After an upgrade or an app restart, Keychain access may need permission while the existing tunnel still works. The panel asks for it at once, and the tunnel keeps running and being checked. The warning is not counted as a problem. If it is still open when KAIST ends the session, the renewal records that it needed action.
 

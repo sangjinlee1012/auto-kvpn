@@ -40,18 +40,32 @@ struct Readiness: Equatable {
         case helper
         case password
         case messagesAccess
-        case kaistTexts
+        case codeDelivery
         case notifications
         case automaticSMS
 
+        /// The item's name in Setup. A name says what is checked, in the words of the status sentences, such as
+        /// "KVPN text" for the SMS that carries KAIST's sign-in code.
         var title: String {
             switch self {
             case .helper: return "System helper"
             case .password: return "KAIST password"
             case .messagesAccess: return "Messages access"
-            case .kaistTexts: return "KAIST texts"
+            case .codeDelivery: return "SMS code delivery"
             case .notifications: return "Notifications"
             case .automaticSMS: return "Automatic SMS"
+            }
+        }
+
+        /// What the item is and why Auto KVPN needs it, in one sentence, shown while it is checked.
+        var purpose: String {
+            switch self {
+            case .helper: return "The system helper starts the tunnel and sets its routes."
+            case .password: return "Each sign-in reads your KAIST password from the Keychain."
+            case .messagesAccess: return "Full Disk Access lets Auto KVPN read the KVPN text with the code in Messages."
+            case .codeDelivery: return "The KVPN text with each sign-in code must reach Messages on this Mac."
+            case .notifications: return "An alert tells you when Auto KVPN needs you."
+            case .automaticSMS: return "Each sign-in reads its code from Messages, so nobody has to type it."
             }
         }
     }
@@ -68,7 +82,7 @@ struct Readiness: Equatable {
     enum State: Equatable {
         case checking
         case ready(String)
-        /// Cannot be known while another item has a problem, such as KAIST texts while Messages cannot be read.
+        /// Cannot be known while another item has a problem, such as SMS code delivery while Messages cannot be read.
         /// Not counted, because that other item already is.
         case unknown(String)
         case problem(Shortfall)
@@ -136,7 +150,7 @@ struct Readiness: Equatable {
     /// The sentence Setup shows under an item's title.
     func detail(_ item: Item) -> String {
         switch state(item) {
-        case .checking: return "Checking."
+        case .checking: return "Checking. " + item.purpose
         case .ready(let detail), .unknown(let detail): return detail
         case .problem(let shortfall): return shortfall.detail
         case .offByChoice:
@@ -156,11 +170,11 @@ struct Readiness: Equatable {
         if settings.automaticSMS {
             states[.automaticSMS] = .ready("On. Each sign-in reads the code from Messages on this Mac.")
             states[.messagesAccess] = Self.messagesAccess(checks.messages)
-            states[.kaistTexts] = Self.kaistTexts(checks.messages, requested: machine.requestedText, now: now)
+            states[.codeDelivery] = Self.codeDelivery(checks.messages, requested: machine.requestedText, now: now)
         } else {
             states[.automaticSMS] = .offByChoice
             states[.messagesAccess] = .offByChoice
-            states[.kaistTexts] = .offByChoice
+            states[.codeDelivery] = .offByChoice
         }
         self.states = states
     }
@@ -191,7 +205,7 @@ struct Readiness: Equatable {
         guard !settings.username.isEmpty else {
             return .problem(Shortfall(label: "KAIST account not saved", detail: "Save your KAIST ID and password.", fix: .account))
         }
-        let ready = State.ready("\(settings.username), \(settings.realm). Keychain access works without a prompt.")
+        let ready = State.ready("\(settings.username), \(settings.realm). Saved in your Keychain, and each sign-in reads it without asking.")
         if case .requested(let request) = machine.connection {
             switch request.credential {
             case .held: return ready
@@ -214,7 +228,7 @@ struct Readiness: Equatable {
         switch check {
         case nil: return .checking
         case .read?, .unreadable(.noMessages)?, .unreadable(.noSender)?:
-            return .ready("Full Disk Access is on, so Auto KVPN can read the KAIST text.")
+            return .ready("Full Disk Access is on, so Auto KVPN can read the KVPN text with the code in Messages.")
         case .unreadable(.permission)?:
             return .problem(Shortfall(label: "Full Disk Access off",
                 detail: "macOS does not let Auto KVPN read Messages. Turn on Auto KVPN in Full Disk Access.", fix: .fullDiskAccess))
@@ -230,7 +244,7 @@ struct Readiness: Equatable {
     /// RDY-2: an old last text is normal between renewals. The item fails when a requested text did not arrive
     /// while Messages was read, which forwarding or KAIST may cause, and while Messages holds no texts at all,
     /// which only Text Message Forwarding fixes.
-    private static func kaistTexts(_ check: MessagesCheck?, requested: RequestedText?, now: Date) -> State {
+    private static func codeDelivery(_ check: MessagesCheck?, requested: RequestedText?, now: Date) -> State {
         var lastText: Date?
         if case .read(let checked)? = check { lastText = checked }
         if case .arrived(let arrived)? = requested { lastText = max(lastText ?? arrived, arrived) }
@@ -243,20 +257,25 @@ struct Readiness: Equatable {
         }
         switch check {
         case nil:
-            return lastText.map { .ready("Last KVPN text received \(ReadingFormat.age(now.timeIntervalSince($0))) ago.") } ?? .checking
+            return lastText.map { .ready(delivered($0, now: now)) } ?? .checking
         case .unreadable(.noMessages)?:
             return .problem(Shortfall(label: "No texts on this Mac",
                 detail: "Messages on this Mac has no texts. On your iPhone, turn on Settings > Apps > Messages > Text "
                     + "Message Forwarding for this Mac.", fix: .messages))
         case .unreadable(.permission)?, .unreadable(.database)?, .failed?:
-            return .unknown("Not known while Messages cannot be read.")
+            return .unknown("Whether KVPN texts reach this Mac is not known while Messages cannot be read.")
         case .read?, .unreadable(.noSender)?:
             guard let lastText else {
-                return .ready("No KVPN text from one sender in the last 30 days. Type the next code by hand, and later codes "
+                return .ready("No KVPN text on this Mac in the last 30 days. Type the next code by hand, and later codes "
                     + "are read automatically.")
             }
-            return .ready("Last KVPN text received \(ReadingFormat.age(now.timeIntervalSince(lastText))) ago.")
+            return .ready(delivered(lastText, now: now))
         }
+    }
+
+    /// RDY-2: the ready sentence, by the newest KVPN text's age.
+    private static func delivered(_ lastText: Date, now: Date) -> String {
+        "KVPN texts reach Messages on this Mac. Last one arrived \(ReadingFormat.age(now.timeIntervalSince(lastText))) ago."
     }
 
     private static func notifications(_ availability: AlertAvailability) -> State {

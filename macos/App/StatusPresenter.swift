@@ -82,7 +82,7 @@ struct StatusView: View {
                 HStack {
                     Text("Updated \(ReadingFormat.time(shown.capturedAt, relativeTo: shown.capturedAt, seconds: true))")
                     Spacer()
-                    Text("Statistics every \(preferences.refreshInterval.rawValue) s")
+                    Text("Statistics refresh every \(preferences.refreshInterval.rawValue) s")
                 }.textRole(.liveNote).foregroundStyle(.secondary)
                 HStack(spacing: 16) {
                     Button("Settings…") { perform(.settings, shown) }.keyboardShortcut(",").action(.borderless)

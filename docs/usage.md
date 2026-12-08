@@ -11,7 +11,7 @@ The first time Auto KVPN runs, and after each installation, it opens **Settings 
 | **System helper** | The helper is installed, answers, and is the app's version. |
 | **KAIST password** | Your account is saved and the password reads from Keychain without a prompt. |
 | **Messages access** | Auto KVPN has Full Disk Access. |
-| **KAIST texts** | KVPN texts reach this Mac: "Last KVPN text received 9 h ago" is normal between renewals. Red when a requested text missed the sign-in's deadline, because it was not forwarded or KAIST did not send it, until a later one arrives, or when Messages here has no texts. |
+| **SMS code delivery** | The KVPN text, KAIST's SMS with each sign-in code, reaches Messages on this Mac: "Last one arrived 9 h ago" is normal between renewals. Red when a requested text missed the sign-in's deadline, because it was not forwarded or KAIST did not send it, until a later one arrives, or when Messages here has no texts. |
 | **Notifications** | macOS allows Auto KVPN's alerts. |
 | **Automatic SMS** | The switch is on. |
 
@@ -80,7 +80,7 @@ Click the shield to open the live status panel, or open the status window. Conne
 
 The connection's buttons sit in one row below the status text, in the same place in every state. The action for a problem comes first on the left, then **Enter Verification Code…**, **Retry Now**, **Renew Session…** or **Connect** when offered. **Disconnect** is always at the right of that row. Buttons that do not fit continue on a second line. Click the **Performance** or **Connection Details** heading to expand it. **Help**, **Settings** and the **More actions** menu stay at the bottom.
 
-When connected, the lines below the status show when the session renews, the time remaining and what traffic uses KVPN, and the row below them offers **Renew Session…** and **Disconnect**. The panel's last line is Setup's summary with the one problem's fix button, such as **1 problem: Notifications off · Allow Notifications**, or **Open Setup** for several. A Keychain warning on a working tunnel appears there as the **KAIST password** problem. Choose **Renew Session…** to start a fresh session early. The confirmation explains the interruption before you choose **Cancel** or **Renew Session**. **Activity…** beside History opens saved connection activity. **More actions → About Auto KVPN** names the installed version and source commit.
+When connected, the lines below the status show when the session renews, the time remaining and what traffic uses KVPN, and the row below them offers **Renew Session…** and **Disconnect**. The panel's last line is Setup's summary with the one problem's fix button, such as **Setup · 1 problem: Notifications off** with **Allow Notifications**, or **Open Setup** for several. A Keychain warning on a working tunnel appears there as the **KAIST password** problem. Choose **Renew Session…** to start a fresh session early. The confirmation explains the interruption before you choose **Cancel** or **Renew Session**. **Activity…** beside History opens saved connection activity. **More actions → About Auto KVPN** names the installed version and source commit.
 
 The history bar, Recent Problems, Activity and Performance are explained in [History, Activity and performance](status-details.md).
 

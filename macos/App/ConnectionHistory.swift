@@ -8,7 +8,7 @@ struct ConnectionCountsRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             count("Recovered automatically", counts.automaticRecoveries)
-            count("Recovered after action", counts.recoveriesAfterAction)
+            count("Recovered after your action", counts.recoveriesAfterAction)
             count("Completed renewals", counts.completedRenewals)
         }
     }
@@ -46,8 +46,8 @@ extension ObservedState {
         switch self {
         case .connected: return "Connected"
         case .recovering: return "Recovering"
-        case .needsAttention: return "Awaiting action"
-        case .inactive: return "Off/asleep"
+        case .needsAttention: return "Awaiting your action"
+        case .inactive: return "Off or asleep"
         }
     }
 

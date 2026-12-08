@@ -24,6 +24,20 @@ struct ReadinessTests {
         Readiness(machine: machine, settings: settings, checks: checks, appVersion: appVersion, now: now)
     }
 
+    /// Each item's name says what is checked, and while it is checked its sentence says what it is and why the app
+    /// needs it, so no item needs a help button.
+    /// Checks RDY-1.
+    @Test func everyItemSaysWhatItIsInEveryState() {
+        #expect(Readiness.Item.allCases.map(\.title) == ["System helper", "KAIST password", "Messages access",
+                                                         "SMS code delivery", "Notifications", "Automatic SMS"])
+        let checking = Readiness(states: [:])
+        for item in Readiness.Item.allCases {
+            #expect(checking.detail(item) == "Checking. " + item.purpose)
+        }
+        #expect(Set(Readiness.Item.allCases.map(\.purpose)).count == Readiness.Item.allCases.count)
+        #expect(checking.detail(.codeDelivery) == "Checking. The KVPN text with each sign-in code must reach Messages on this Mac.")
+    }
+
     /// Checks RDY-1.
     @Test func everyItemHasAStateAndEveryProblemCountsWithItsFix() {
         var unanswered = Self.machine(helper: nil)
@@ -37,8 +51,8 @@ struct ReadinessTests {
         #expect(worst.fix(.password) == .account)
         #expect(worst.fix(.messagesAccess) == .fullDiskAccess)
         #expect(worst.fix(.notifications) == .notificationSettings)
-        // KAIST texts cannot be known while Messages cannot be read. Messages access already counts.
-        guard case .unknown = worst.state(.kaistTexts) else { Issue.record("KAIST texts claimed a state"); return }
+        // SMS code delivery cannot be known while Messages cannot be read. Messages access already counts.
+        guard case .unknown = worst.state(.codeDelivery) else { Issue.record("SMS code delivery claimed a state"); return }
         #expect(worst.summary == "4 problems")
         #expect(!worst.readyToConnect)
 
@@ -55,7 +69,7 @@ struct ReadinessTests {
         // Messages is not read with Automatic SMS off, so the round has no Messages check.
         let readiness = Self.readiness(settings: settings, checks: ReadinessChecks(passwordSaved: true, messages: nil,
                                                                                    notifications: .enabled))
-        for item in [Readiness.Item.automaticSMS, .messagesAccess, .kaistTexts] {
+        for item in [Readiness.Item.automaticSMS, .messagesAccess, .codeDelivery] {
             #expect(readiness.state(item) == .offByChoice)
         }
         #expect(readiness.summary == "Ready")
@@ -108,13 +122,13 @@ struct ReadinessTests {
             let readiness = Self.readiness(checks: ReadinessChecks(passwordSaved: true, messages: check, notifications: .enabled))
             #expect(readiness.fix(.messagesAccess) == access)
             #expect(readiness.isReady(.messagesAccess) == accessReady)
-            switch readiness.state(.kaistTexts) {
+            switch readiness.state(.codeDelivery) {
             case .unknown: #expect(texts == "unknown")
             case .problem(let shortfall):
                 #expect(texts == "problem")
                 #expect(shortfall.fix == .messages)
             case .ready: #expect(texts == "ready")
-            default: Issue.record("unexpected KAIST-texts state for \(check)")
+            default: Issue.record("unexpected SMS code delivery state for \(check)")
             }
             // Connect needs only the helper and the password.
             #expect(readiness.readyToConnect)
@@ -124,19 +138,19 @@ struct ReadinessTests {
     /// Checks RDY-2, SGN-9 and SGN-12.
     @Test func anOldTextIsReadyAndOnlyAMissingRequestedTextFails() {
         // Nine hours between renewals is normal.
-        #expect(Self.readiness().state(.kaistTexts) == .ready("Last KVPN text received 9 h ago."))
+        #expect(Self.readiness().state(.codeDelivery) == .ready("KVPN texts reach Messages on this Mac. Last one arrived 9 h ago."))
         let threeDays = ReadinessChecks(passwordSaved: true, messages: .read(lastText: Self.now.addingTimeInterval(-3 * 86_400)),
                                         notifications: .enabled)
-        #expect(Self.readiness(checks: threeDays).state(.kaistTexts) == .ready("Last KVPN text received 3 days ago."))
+        #expect(Self.readiness(checks: threeDays).state(.codeDelivery) == .ready("KVPN texts reach Messages on this Mac. Last one arrived 3 days ago."))
 
         // A requested text that did not come while Messages was read turns the item red.
         var missed = Self.machine()
         missed.requestedText = .missing(since: Self.now.addingTimeInterval(-60))
         let failed = Self.readiness(missed)
-        #expect(failed.fix(.kaistTexts) == .messages)
+        #expect(failed.fix(.codeDelivery) == .messages)
         #expect(failed.summary == "1 problem: Requested KVPN text not received")
         // The text may be on the iPhone and not forwarded, or KAIST may not have sent it (SGN-12).
-        #expect(failed.detail(.kaistTexts) == "The last requested KVPN text did not reach this Mac before the sign-in's "
+        #expect(failed.detail(.codeDelivery) == "The last requested KVPN text did not reach this Mac before the sign-in's "
             + "deadline. If it is on your iPhone, check Settings > Apps > Messages > Text Message Forwarding for this Mac. "
             + "If the KVPN text is not on your iPhone either, KAIST did not send it.")
         // Messages access itself works.
@@ -145,11 +159,11 @@ struct ReadinessTests {
         // A later text, read by the next check or by the next sign-in, shows forwarding works again.
         let later = ReadinessChecks(passwordSaved: true, messages: .read(lastText: Self.now.addingTimeInterval(-10)),
                                     notifications: .enabled)
-        #expect(Self.readiness(missed, checks: later).isReady(.kaistTexts))
+        #expect(Self.readiness(missed, checks: later).isReady(.codeDelivery))
         missed.requestedText = .arrived(Self.now.addingTimeInterval(-30))
         #expect(Self.readiness(missed, checks: ReadinessChecks(passwordSaved: true, messages: .read(lastText: nil),
-                                                               notifications: .enabled)).state(.kaistTexts)
-                == .ready("Last KVPN text received 30 s ago."))
+                                                               notifications: .enabled)).state(.codeDelivery)
+                == .ready("KVPN texts reach Messages on this Mac. Last one arrived 30 s ago."))
     }
 
     /// D2: a Keychain warning on a working tunnel shows Connected, and the password item carries the problem.

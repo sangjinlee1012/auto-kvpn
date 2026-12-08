@@ -219,7 +219,7 @@ struct StatisticsTests {
         #expect(HistoryMark(time: time, kind: .renewal(.requested, completedAfter: nil, neededAction: true)).title
                 == "Requested renewal · ended without a new tunnel")
         #expect(HistoryMark(time: time, kind: .renewal(.scheduled, completedAfter: 75, neededAction: true)).title
-                == "Renewal at expiry · completed in 1 min after action")
+                == "Renewal at expiry · completed in 1 min after your action")
         #expect(HistoryMark(time: time, kind: .problem(.serverUnreachable)).title == "Problem · KVPN server did not answer")
         let marks = (0..<5).map { HistoryMark(time: time.addingTimeInterval(Double($0)), kind: .action(.retryNow)) } + [renewal]
         let tick = HistoryTick(x: 0, marks: marks.sorted { $0.time < $1.time })

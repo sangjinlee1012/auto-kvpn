@@ -254,7 +254,7 @@ struct LayoutTests {
     private func readiness(_ problem: (Readiness.Item, Readiness.State)? = nil) -> Readiness {
         var states: [Readiness.Item: Readiness.State] = [
             .helper: .ready("Installed and running."), .password: .ready("synthetic, KAIST Members."),
-            .messagesAccess: .ready("Full Disk Access is on."), .kaistTexts: .ready("Last KVPN text received 9 h ago."),
+            .messagesAccess: .ready("Full Disk Access is on."), .codeDelivery: .ready("Last KVPN text received 9 h ago."),
             .notifications: .ready("Alerts on."), .automaticSMS: .ready("On."),
         ]
         if let problem { states[problem.0] = problem.1 }

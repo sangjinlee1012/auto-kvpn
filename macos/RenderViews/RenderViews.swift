@@ -62,7 +62,7 @@ let connected = Phase.connected(Connected(tunnel: TransportID(startedAt: times.s
 func readiness(_ problem: (Readiness.Item, Readiness.State)? = nil) -> Readiness {
     var states: [Readiness.Item: Readiness.State] = [
         .helper: .ready("Installed and running."), .password: .ready("student, KAIST Members."),
-        .messagesAccess: .ready("Full Disk Access is on."), .kaistTexts: .ready("Last KVPN text received 9 h ago."),
+        .messagesAccess: .ready("Full Disk Access is on."), .codeDelivery: .ready("Last KVPN text received 9 h ago."),
         .notifications: .ready("Alerts on."), .automaticSMS: .ready("On."),
     ]
     if let problem { states[problem.0] = problem.1 }
@@ -250,7 +250,7 @@ struct RenderViews {
             .padding(20).frame(maxHeight: .infinity, alignment: .top)
         try render(hovered, size: NSSize(width: StatusLayout.width, height: 180), named: "history-hover", in: folder)
 
-        // Setup with mixed states: the helper still checking, Messages access a problem, KAIST texts not known
+        // Setup with mixed states: the helper still checking, Messages access a problem, SMS code delivery not known
         // while Messages cannot be read, and the rest ready. The controller observes nothing and is never run.
         var settings = AccountSettings(username: "student")
         settings.desired = false

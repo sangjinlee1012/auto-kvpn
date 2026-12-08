@@ -250,11 +250,12 @@ struct StatusCard: View {
         .accessibilityLabel("Connection actions")
     }
 
-    /// RDY-4: one line, "Ready" or the problems, with the one problem's fix or Open Setup. Never a second list.
+    /// RDY-4: one line, "Setup · Ready" or the problems, with the one problem's fix or Open Setup. Never a second
+    /// list. It names Setup, so "Ready" alone is not read as the connection's state.
     /// Its button is an inline action, as every side action of a row (STA-15).
     private func readinessLine(_ readiness: Readiness) -> some View {
         HStack {
-            Text(readiness.summary).textRole(.note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text("Setup · \(readiness.summary)").textRole(.note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             switch readiness.lineAction {
             case .fix(let item, let fix)?:

@@ -49,13 +49,13 @@ enum ActivityOutcome: String {
         case .waiting: return "Still waiting"
         case .connected: return "Connected"
         case .automaticRecovery: return "Recovered automatically"
-        case .recoveryAfterAction: return "Recovered after action"
+        case .recoveryAfterAction: return "Recovered after your action"
         case .ended: return "Connection request ended"
         case .unknown: return "Outcome unknown"
-        case .unknownAfterAction: return "Outcome unknown · Action was needed"
+        case .unknownAfterAction: return "Outcome unknown · Your action was needed"
         case .renewed: return "Connected after renewal"
-        case .renewalNeedsAction: return "Renewal needed action"
-        case .renewedAfterAction: return "Connected after action"
+        case .renewalNeedsAction: return "Renewal needs your action"
+        case .renewedAfterAction: return "Connected after your action"
         }
     }
 }

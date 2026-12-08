@@ -27,7 +27,7 @@ struct HistoryMark: Equatable {
         case .renewal(let trigger, let seconds, let neededAction):
             let name = trigger == .scheduled ? "Renewal at expiry" : "Requested renewal"
             guard let seconds else { return name + " · ended without a new tunnel" }
-            return name + " · completed in \(ReadingFormat.duration(seconds))" + (neededAction ? " after action" : "")
+            return name + " · completed in \(ReadingFormat.duration(seconds))" + (neededAction ? " after your action" : "")
         case .problem(let problem): return "Problem · " + problem.activityCause.title
         }
     }

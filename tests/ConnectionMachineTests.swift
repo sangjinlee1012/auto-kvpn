@@ -237,7 +237,7 @@ struct ConnectionMachineTests {
 
     /// SGN-9: the one code deadline passes, whether Messages or the person was to supply the code. The sign-in
     /// pauses with Retry Now. While Messages was read, the pause says no KVPN text reached this Mac, and the
-    /// machine keeps that for the KAIST-texts readiness item (RDY-2). With Automatic SMS off no text was
+    /// machine keeps that for the SMS code delivery readiness item (RDY-2). With Automatic SMS off no text was
     /// expected, so the pause says only that no code was entered.
     /// Checks SGN-9, SGN-12 and RDY-2.
     @Test(arguments: [true, false])
