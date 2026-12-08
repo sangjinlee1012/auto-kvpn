@@ -25,7 +25,6 @@ If Command Line Tools are already installed, macOS says so. Then clone this repo
 ```sh
 git clone https://github.com/sangjinlee1012/auto-kvpn.git
 cd auto-kvpn
-./scripts/test.sh
 ./scripts/install.sh
 ```
 
@@ -33,7 +32,7 @@ Build from a clone, not from a downloaded archive, because the version comes fro
 
 Run the installer as your normal Mac user, without putting `sudo` before it. It builds the checked-out source, checks the packaged runtime, then asks `sudo` to install the helper. Terminal shows no characters while you type the administrator password. The app never receives that password.
 
-Each of the four installer stages shows the current operation and the percentage of operations completed in that stage. Each operation counts once, regardless of its duration. A terminal shows elapsed time during long build operations. Redirected output and dumb terminals get plain milestone lines. `NO_COLOR` disables color. A failed build names the operation and shows recent diagnostics. Each run replaces `build/install.log`.
+The installer shows four stages with their progress. A failed build names the operation and keeps its output in `build/install.log`.
 
 On the first build, macOS may separately ask whether `codesign` may use **Auto KVPN Local Signing**. Enter your login password in that macOS dialog and choose **Always Allow** if you want unattended future builds. The installer creates this local signing identity in the login Keychain. It needs no Apple Developer Program membership. Preserve this identity for subsequent builds on this Mac. The app is not notarized for general distribution.
 
@@ -53,7 +52,6 @@ Read the [changelog](../CHANGELOG.md) first. In your existing clone, check for l
 git status --short
 git switch main
 git pull --ff-only
-./scripts/test.sh
 ./scripts/install.sh
 ```
 
