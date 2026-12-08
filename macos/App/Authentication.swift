@@ -268,13 +268,20 @@ struct WorkerEnd {
         var frames: [String] = []
         var warnings: [String] = []
         var dropped = 0
+        // An exception's name is read only as the line that ends a traceback, after its frames. Between a frame and
+        // that line Python prints only the frame's source line, which is code. So a line elsewhere that merely looks
+        // like an exception's name, such as a printed value, is never kept.
+        var inTraceback = false
         for line in lines.map(String.init) {
             if let match = line.firstMatch(of: frame) {
                 frames.append(place(file: String(match.1), line: String(match.2)) + " in " + name(String(match.3)))
+                inTraceback = true
             } else if let match = line.firstMatch(of: warning) {
                 warnings.append(String(match.3) + " at " + place(file: String(match.1), line: String(match.2)))
-            } else if let match = line.wholeMatch(of: exception) ?? line.prefixMatch(of: exceptionWithMessage) {
+            } else if inTraceback, !line.hasPrefix(" "),
+                      let match = line.wholeMatch(of: exception) ?? line.prefixMatch(of: exceptionWithMessage) {
                 exceptions.append(String(match.1))
+                inTraceback = false
             } else {
                 dropped += 1
             }

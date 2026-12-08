@@ -135,8 +135,14 @@ struct AuthenticationTests {
     /// Only the last `errorTailLimit` bytes of error output are read, starting at a whole line.
     @Test func theErrorSummaryKeepsOnlyNamesFixedByTheSource() {
         let cut = Data(String(repeating: "x", count: WorkerEnd.errorTailLimit - 30).utf8)
-            + Data("ValueError: fixture-secret\nKeyError: 'fixture-secret'\n".utf8)
-        #expect(WorkerEnd.errorSummary(cut) == "KeyError")
+            + Data("ValueError: fixture-secret\n  File \"/Users/someone/a.py\", line 3, in read\n    value = table[key]\nKeyError: 'fixture-secret'\n".utf8)
+        #expect(WorkerEnd.errorSummary(cut) == "KeyError; innermost frames a.py:3 in read; other lines not kept: 1")
+        // A line that only looks like an exception's name, such as a printed value, is not the end of a traceback
+        // and is not kept, alone or after a finished traceback.
+        let printed = Data("fixtureSecretError\nValueError: fixture-secret\n".utf8)
+        #expect(WorkerEnd.errorSummary(printed) == "other lines not kept: 2")
+        let after = Data("  File \"a.py\", line 3, in read\nKeyError: 'k'\nfixtureSecretError\n".utf8)
+        #expect(WorkerEnd.errorSummary(after) == "KeyError; innermost frames a.py:3 in read; other lines not kept: 1")
         let warning = Data("/Users/someone/kvpn_sms.py:9: DeprecationWarning: fixture-secret\nfixture-secret\n".utf8)
         #expect(WorkerEnd.errorSummary(warning) == "warnings DeprecationWarning at kvpn_sms.py:9; other lines not kept: 1")
         #expect(WorkerEnd.errorSummary(Data()) == nil)
