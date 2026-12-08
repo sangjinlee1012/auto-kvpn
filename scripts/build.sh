@@ -1,5 +1,8 @@
 #!/bin/bash
-# Build a local macOS app and root helper. No administrator privileges are used.
+# Build the signed menu app, the command and the root helper payload in build/, then check the packaged runtime.
+# No administrator privileges are used.
+#
+# Usage: ./scripts/build.sh. install.sh and test.sh source it for its functions.
 
 # Color is only an aid to text. Logs, redirected streams, NO_COLOR and dumb terminals remain plain.
 terminal_line() {

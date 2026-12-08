@@ -2,6 +2,8 @@
 # Remove the installed app, its system helper and the user's login item, as administrator.
 # Used by ./scripts/uninstall.sh and by Settings > Remove Auto KVPN in the app, which runs the copy inside
 # the protected helper directory. The KAIST account settings and the Keychain password stay.
+#
+# Usage: sudo uninstall-system.sh USER_UID
 set -euo pipefail
 if [[ $EUID != 0 || $# != 1 || ! $1 =~ ^[0-9]+$ || $1 -lt 501 ]]; then
     echo 'Usage: uninstall-system.sh USER_UID (as administrator)' >&2

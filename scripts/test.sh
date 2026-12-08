@@ -1,5 +1,9 @@
 #!/bin/bash
-# Offline tests. This command never connects or changes network settings.
+# The offline check of a change: the docs and Swift source checks, the Python and Swift tests, a type check of the
+# app with its entry point, a syntax check of every script, and the help build. It never connects, reads real
+# credentials or changes network settings, and it stops at the first failure.
+#
+# Usage: ./scripts/test.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build

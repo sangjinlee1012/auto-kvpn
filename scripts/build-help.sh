@@ -1,5 +1,8 @@
 #!/bin/bash
-# Render the same Markdown guides GitHub displays into self-contained offline HTML.
+# Render the user guides GitHub displays, usage, status-details and installation, into self-contained offline
+# HTML, with links between them kept working offline (help-links.lua).
+#
+# Usage: ./scripts/build-help.sh [destination], by default build/help. build.sh writes them into the app.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 destination=${1:-build/help}

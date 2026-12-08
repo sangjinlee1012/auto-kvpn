@@ -1,6 +1,9 @@
 #!/bin/bash
-# Privileged installation only. The running helper never loads or executes this script.
-# The transaction can be sourced by offline tests, which substitute only service lifecycle operations.
+# The privileged part of installation: stage the payload, hand the session over, replace the app, the helper and
+# its launchd job as one transaction, and roll back on failure. The running helper never loads or executes this
+# script. The transaction can be sourced by offline tests, which substitute only service lifecycle operations.
+#
+# Usage: sudo install-system.sh BUILD_DIRECTORY USER_UID, run only by install.sh.
 set -euo pipefail
 
 helper_loaded() { /bin/launchctl print system/local.auto-kvpn.helper >/dev/null 2>&1; }

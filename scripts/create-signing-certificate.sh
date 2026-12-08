@@ -3,6 +3,8 @@
 # macOS remembers Full Disk Access and Keychain trust by signing identity. With an ad-hoc
 # signature every rebuild would look like a new app and lose both. This identity stays the same.
 # Runs as the normal user. Restricted temporary key files are deleted after import into the login Keychain.
+#
+# Usage: ./scripts/create-signing-certificate.sh, once per Mac. It does nothing when the identity exists.
 set -euo pipefail
 name="Auto KVPN Local Signing"
 keychain="$HOME/Library/Keychains/login.keychain-db"

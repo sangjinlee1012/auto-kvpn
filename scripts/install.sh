@@ -1,5 +1,8 @@
 #!/bin/bash
-# Build, install and start Auto KVPN. Functions may be sourced for isolated output checks.
+# Build, install and start Auto KVPN as the normal user, with one administrator step (install-system.sh). Its
+# functions may be sourced for isolated output checks (tests/test_install.py).
+#
+# Usage: ./scripts/install.sh, without sudo.
 source "$(dirname "${BASH_SOURCE[0]}")/build.sh"
 
 # Preserve command output in the log and make the failing stage and its diagnostic visible.
