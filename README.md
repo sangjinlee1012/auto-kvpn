@@ -1,6 +1,6 @@
 # auto-kvpn
 
-Auto KVPN keeps a Mac on the KAIST VPN (KVPN). Choose **Connect** once, and it signs in, renews the session and restores the connection after sleep and network moves until you choose **Disconnect**. It can read the SMS verification code from Messages, so a renewal at night needs no one.
+Auto KVPN keeps a Mac on the KAIST VPN (KVPN). Choose **Connect** once, and it signs in, renews the session and restores the connection after sleep and network moves until you choose **Disconnect**. It can read the SMS code that your iPhone forwards to Messages on this Mac, so a renewal at night can finish without you.
 
 It is for KAIST members who reach KAIST hosts from a Mac, such as over SSH, and do not want to reconnect and type codes by hand. It lives in the menu bar, in the Dock with a status window, or both, and offers an `auto-kvpn` command for scripts and agents.
 
@@ -9,8 +9,8 @@ Auto KVPN is an independent project. It is not affiliated with or endorsed by KA
 ## What it needs
 
 - A Mac. Auto KVPN is developed and used on macOS 27 with Apple silicon. Other macOS versions and Intel Macs are untested.
-- A KAIST VPN account.
-- For automatic SMS codes: an iPhone with **Text Message Forwarding** to this Mac, and Full Disk Access for Auto KVPN. Without them you type each code.
+- A KAIST VPN account. Check that unattended use fits KAIST's rules for your VPN account.
+- For automatic SMS codes: an iPhone with **Text Message Forwarding** to this Mac, and Full Disk Access for Auto KVPN. Without them you type each code. [What these grant](docs/usage.md#first-connection).
 - Apple's Command Line Tools and Homebrew, because the app is built and signed on your Mac. No paid Apple Developer membership is needed. There is no prebuilt download.
 
 ## Install
