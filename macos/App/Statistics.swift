@@ -33,16 +33,25 @@ enum HistoryPeriod: String, CaseIterable, Identifiable {
     }
 }
 
-/// Matched requests to one DNS endpoint on two routes. Missing replies cannot establish overhead.
+/// Matched requests to one DNS endpoint on two routes. Missing replies cannot establish overhead, and each
+/// route keeps why it gave none.
 struct RouteComparison: Equatable {
     let time: Date
     let destination: String
-    let viaVPN: Double?
-    let direct: Double?
+    let viaVPN: ProbeOutcome
+    let direct: ProbeOutcome
 
     var extraMilliseconds: Double? {
-        guard let viaVPN, let direct else { return nil }
+        guard let viaVPN = viaVPN.milliseconds, let direct = direct.milliseconds else { return nil }
         return viaVPN - direct
+    }
+
+    /// Why the comparison is unavailable, one sentence per route that failed, such as "No answer from
+    /// 143.248.1.177 through the tunnel within 5 s.". Empty when both routes answered.
+    var failures: [String] {
+        [(viaVPN, "through the tunnel"), (direct, "directly")].compactMap { outcome, route in
+            outcome.failure?.sentence(asking: destination, route: route)
+        }
     }
 }
 

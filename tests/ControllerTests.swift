@@ -56,9 +56,9 @@ final class ControllerFixture {
     var deferredPaths = false
     var pathReplies: [(PathReport) -> Void] = []
     var deferredProbes = false
-    var probeReplies: [(Double?) -> Void] = []
+    var probeReplies: [(DNSCheck) -> Void] = []
     var comparisons: [(server: String, tunnel: String, physical: String)] = []
-    var comparisonReplies: [(Double?, Double?) -> Void] = []
+    var comparisonReplies: [(ProbeOutcome, ProbeOutcome) -> Void] = []
     var activityChanges: [ActivityChange] = []
     var initial = AccountSettings(username: "synthetic", realm: "KAIST Members")
     lazy var controller = Controller(settings: initial,
@@ -97,7 +97,7 @@ final class ControllerFixture {
         },
         probeKAIST: { _, _, completion in
             if self.deferredProbes { self.probeReplies.append(completion) }
-            else { completion(self.kaistAnswers.isEmpty ? 10 : self.kaistAnswers.removeFirst()) }
+            else { completion(.answer(self.kaistAnswers.isEmpty ? 10 : self.kaistAnswers.removeFirst())) }
         },
         compareRouteDelays: { server, tunnel, physical, completion in
             self.comparisons.append((server, tunnel, physical))
@@ -209,7 +209,7 @@ struct ControllerTests {
         fixture.advance(2)
         #expect(fixture.controller.statistics.requestedRenewals == 0)
         #expect(fixture.controller.display.renewableSession == nil)
-        try #require(fixture.probeReplies.first)(12)
+        try #require(fixture.probeReplies.first)(.answer(12))
         #expect(fixture.controller.display.connection == .connected)
         #expect(fixture.controller.display.renewableSession != consent)
         fixture.controller.renewSession(consent)
@@ -488,12 +488,15 @@ struct ControllerTests {
         #expect(fixture.comparisons.first?.tunnel == "utun7")
         #expect(fixture.comparisons.first?.physical == "en0")
         #expect(fixture.authentication.starts == 1)
-        fixture.comparisonReplies.removeFirst()(20, 35)
+        fixture.comparisonReplies.removeFirst()(.answer(20), .answer(35))
         #expect(!fixture.controller.display.comparing)
         #expect(fixture.controller.statistics.comparisons.last?.extraMilliseconds == -15)
         fixture.controller.compareRoutes {}
-        fixture.comparisonReplies.removeFirst()(20, nil)
+        fixture.comparisonReplies.removeFirst()(.answer(20), .answer(nil))
         #expect(fixture.controller.statistics.comparisons.last?.extraMilliseconds == nil)
+        // The route without an answer keeps its reason, for the panel and the diagnostic messages (PRG-3).
+        #expect(fixture.controller.statistics.comparisons.last?.failures == ["No answer from 192.0.2.53 directly within 5 s."])
+        #expect(fixture.controller.activity.last?.hasSuffix("Route comparison: No answer from 192.0.2.53 directly within 5 s.") == true)
     }
 
     @Test func comparisonFromAnOldNetworkIsDiscardedBeforeAnotherCanStart() {
@@ -505,7 +508,7 @@ struct ControllerTests {
         fixture.controller.networkChanged(false)
         fixture.controller.compareRoutes {}
         #expect(fixture.comparisons.count == 1)
-        fixture.comparisonReplies.removeFirst()(30, 10)
+        fixture.comparisonReplies.removeFirst()(.answer(30), .answer(10))
         #expect(!fixture.controller.display.comparing)
         #expect(fixture.controller.statistics.comparisons.isEmpty)
     }
@@ -522,7 +525,7 @@ struct ControllerTests {
         fixture.helper.transport = .connected(fixture.helper.transport.id!)
         fixture.advance(2)
         #expect(fixture.controller.display.connection == .connected)
-        fixture.comparisonReplies.removeFirst()(30, 10)
+        fixture.comparisonReplies.removeFirst()(.answer(30), .answer(10))
         #expect(fixture.controller.statistics.comparisons.isEmpty)
         #expect(fixture.controller.display.comparisonNote != nil)
     }
@@ -568,7 +571,7 @@ struct ControllerTests {
         fixture.deliverSession()
         fixture.advance(2)
         #expect(fixture.controller.statistics.scheduledRenewals == 0)
-        fixture.probeReplies.removeFirst()(12)
+        fixture.probeReplies.removeFirst()(.answer(12))
         #expect(fixture.controller.statistics.scheduledRenewals == 1)
         #expect(fixture.controller.statistics.automaticRecoveries == 0)
         #expect(fixture.controller.statistics.interruptionsToday == 0)
@@ -655,7 +658,7 @@ struct ControllerTests {
     /// Checks REC-3.
     @Test func unreachableServerNeverRequestsACodeAndRetriesWithBoundedDelay() {
         let fixture = ControllerFixture()
-        fixture.server = .unreachable
+        fixture.server = .unreachable(.noAnswer(seconds: 5))
         fixture.controller.connect()
         #expect(fixture.controller.display.connection == .waiting)
         #expect(fixture.controller.display.problem?.link == .server)
@@ -749,7 +752,7 @@ struct ControllerTests {
     @Test func captivePortalAsksThePersonToSignInToTheNetwork() {
         let fixture = ControllerFixture()
         fixture.internet = .captivePortal
-        fixture.server = .unreachable
+        fixture.server = .unreachable(.noAnswer(seconds: 5))
         fixture.controller.connect()
         #expect(fixture.controller.display.connection == .actionRequired)
         #expect(fixture.controller.display.problem?.fix == .signInPage)
@@ -1097,7 +1100,7 @@ struct ControllerTests {
         #expect(fixture.controller.display.connection == .connecting)
         fixture.controller.networkChanged(false)
         fixture.advance(10)
-        fixture.probeReplies[0](12)
+        fixture.probeReplies[0](.answer(12))
         #expect(fixture.controller.display.connection == .waiting)
         #expect(fixture.controller.display.problem?.link == .network)
         #expect(fixture.controller.display.links[.kaist] != true)

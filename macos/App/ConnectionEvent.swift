@@ -39,8 +39,8 @@ enum Event: Equatable {
     case worker(WorkID<SignInWork>, WorkerMessage)
     case workerEnded(WorkID<SignInWork>)
     case pathReported(WorkID<PathCheckWork>, PathReport)
-    case kaistProbed(WorkID<ProbeWork>, milliseconds: Double?)
-    case routesCompared(WorkID<ComparisonWork>, viaVPN: Double?, direct: Double?)
+    case kaistProbed(WorkID<ProbeWork>, DNSCheck)
+    case routesCompared(WorkID<ComparisonWork>, viaVPN: ProbeOutcome, direct: ProbeOutcome)
     case passwordRead(PasswordReadResult)
 
     // macOS.

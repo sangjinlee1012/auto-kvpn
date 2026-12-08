@@ -9,17 +9,83 @@ struct PathTests {
         let pair = Probe.compareRoutes(server: "192.0.2.53", tunnel: "utun7", physical: "lo0") { server, interface, timeout in
             #expect(server == "192.0.2.53")
             #expect(timeout == 3)
-            if interface == "utun7" { return 25 }
+            if interface == "utun7" { return .success(25) }
             #expect(interface == "lo0")
-            return nil
+            return .failure(.noAnswer(seconds: timeout))
         }
-        #expect(pair.viaVPN == 25)
-        #expect(pair.direct == nil)
+        #expect(pair.viaVPN == .success(25))
+        #expect(pair.direct == .failure(.noAnswer(seconds: 3)))
         let invalid = Probe.compareRoutes(server: "192.0.2.53", tunnel: "en0", physical: "lo0") { _, _, _ in
             Issue.record("An invalid route must not be measured")
-            return 1
+            return .success(1)
         }
-        #expect(invalid.viaVPN == nil && invalid.direct == nil)
+        #expect(invalid.viaVPN == .failure(.interfaceUnavailable("en0")) && invalid.direct == invalid.viaVPN)
+    }
+
+    /// Each way a probe fails is named in its own sentence, with the destination, the route and the budget.
+    /// Checks PRG-3.
+    @Test func everyProbeFailureNamesItsCause() {
+        let cases: [(ProbeFailure, String)] = [
+            (.noAnswer(seconds: 5), "No answer from 143.248.1.177 through the tunnel within 5 s."),
+            (.noAnswer(seconds: 2.5), "No answer from 143.248.1.177 through the tunnel within 2.5 s."),
+            (.rejected(errno: ECONNREFUSED), "The network rejected the request to 143.248.1.177 through the tunnel (Connection refused)."),
+            (.refused(.send, errno: EHOSTUNREACH), "macOS could not send to ask 143.248.1.177 through the tunnel (No route to host)."),
+            (.interfaceUnavailable("utun7"), "The interface utun7 is not available to ask 143.248.1.177."),
+            (.noServer, "There was no DNS server to ask through the tunnel."),
+            (.unusableAnswer, "143.248.1.177 replied through the tunnel, but not with an answer to the question."),
+            (.resolverBusy, "macOS was still resolving earlier names, so 143.248.1.177 was not asked."),
+        ]
+        for (failure, sentence) in cases {
+            #expect(failure.sentence(asking: "143.248.1.177", route: "through the tunnel") == sentence)
+        }
+        #expect(ProbeFailure.nameNotResolved(code: EAI_NONAME).sentence(asking: "kvpn.kaist.ac.kr", route: "over en0")
+            .hasPrefix("kvpn.kaist.ac.kr did not resolve over en0 ("))
+        let comparison = RouteComparison(time: time, destination: "143.248.1.177", viaVPN: .failure(.noAnswer(seconds: 5)),
+                                         direct: .success(28))
+        #expect(comparison.failures == ["No answer from 143.248.1.177 through the tunnel within 5 s."])
+        let path = PathReport(network: wifi, internet: .unreachable(.noAnswer(seconds: 5)),
+                              server: .unreachable(.rejected(errno: ECONNREFUSED)))
+        #expect(path.failureReasons == [
+            "Internet check: No answer from captive.apple.com over en0 within 5 s.",
+            "KVPN server check: The network rejected the request to kvpn.kaist.ac.kr over en0 (Connection refused)."])
+    }
+
+    /// A resolver that is silent and a port that nobody listens on fail differently, against the real sockets of
+    /// this Mac's loopback interface. Checks PRG-3.
+    @Test func aDNSProbeTellsSilenceFromRejection() throws {
+        let silent = Darwin.socket(AF_INET, SOCK_DGRAM, 0)
+        try #require(silent >= 0)
+        defer { close(silent) }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let bound = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(silent, $0, length) == 0 && getsockname(silent, $0, &length) == 0
+            }
+        }
+        try #require(bound)
+        let silentPort = UInt16(bigEndian: address.sin_port)
+        #expect(Probe.dnsRoundTrip(server: "127.0.0.1", interface: "lo0", timeout: 0.3, port: silentPort)
+            == .failure(.noAnswer(seconds: 0.3)))
+        // Closing the socket frees its port, so the next request meets ICMP port unreachable.
+        let closed = Darwin.socket(AF_INET, SOCK_DGRAM, 0)
+        var closedAddress = address
+        closedAddress.sin_port = 0
+        _ = withUnsafeMutablePointer(to: &closedAddress) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(closed, $0, length) == 0 && getsockname(closed, $0, &length) == 0
+            }
+        }
+        let closedPort = UInt16(bigEndian: closedAddress.sin_port)
+        close(closed)
+        #expect(Probe.dnsRoundTrip(server: "127.0.0.1", interface: "lo0", timeout: 0.3, port: closedPort)
+            == .failure(.rejected(errno: ECONNREFUSED)))
+        // A route that is not a tunnel is never asked, and each server says so.
+        #expect(Probe.dnsCheck(servers: ["192.0.2.53", "192.0.2.54"], interface: "lo0", timeout: 1).failures == [
+            "The interface lo0 is not available to ask 192.0.2.53.", "The interface lo0 is not available to ask 192.0.2.54."])
     }
 
     @Test func dnsHealthRequiresAnAnswerToTheActualQuestion() {
@@ -79,7 +145,7 @@ struct PathTests {
             }
         }
         let port = UInt16(bigEndian: address.sin_port)
-        #expect(Probe.dnsRoundTrip(server: "127.0.0.1", interface: "lo0", timeout: 3, port: port) != nil)
+        #expect(Probe.dnsRoundTrip(server: "127.0.0.1", interface: "lo0", timeout: 3, port: port).milliseconds != nil)
     }
 
     let time = Date(timeIntervalSince1970: 10_000)
@@ -91,7 +157,7 @@ struct PathTests {
     }
 
     /// Checks REC-5.
-    @Test(arguments: [InternetObservation.unreachable, .dnsNotAnswering, .captivePortal, .noDNSServer])
+    @Test(arguments: [InternetObservation.unreachable(.noAnswer(seconds: 5)), .dnsNotAnswering(.resolverBusy), .captivePortal, .noDNSServer])
     func aReachableGatewayIsNotBlockedByAnAuxiliaryCheck(internet: InternetObservation) {
         let report = PathReport(network: wifi, internet: internet, server: .reachable(milliseconds: 8))
         #expect(report.problem == nil)
@@ -103,12 +169,12 @@ struct PathTests {
 
     @Test func gatewayProbeStillRunsWhenTheAppleEndpointFails() {
         var checked = false
-        let report = PathChecker.probe(network: wifi, internet: { _ in .unreachable }, server: { _ in
+        let report = PathChecker.probe(network: wifi, internet: { _ in .unreachable(.noAnswer(seconds: 5)) }, server: { _ in
             checked = true
             return .reachable(milliseconds: 12)
         })
         #expect(checked)
-        #expect(report.internet == .unreachable)
+        #expect(report.internet == .unreachable(.noAnswer(seconds: 5)))
         #expect(report.server == .reachable(milliseconds: 12))
         #expect(report.problem == nil)
     }
@@ -141,8 +207,8 @@ struct PathTests {
     @Test func theFirstBrokenLinkIsNamed() {
         #expect(PathReport(network: nil).problem == .noNetwork)
         #expect(PathReport(network: wifi, internet: .captivePortal).problem?.fix == .signInPage)
-        #expect(PathReport(network: wifi, internet: .unreachable).problem?.needsPerson == false)
-        let blocked = PathReport(network: wifi, internet: .reachable(milliseconds: 9), server: .unreachable)
+        #expect(PathReport(network: wifi, internet: .unreachable(.noAnswer(seconds: 5))).problem?.needsPerson == false)
+        let blocked = PathReport(network: wifi, internet: .reachable(milliseconds: 9), server: .unreachable(.rejected(errno: ECONNREFUSED)))
         #expect(blocked.problem == .serverUnreachable)
         #expect(blocked.problem?.link == .server)
         #expect(blocked.problem?.needsPerson == false)

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A failed check says why. A route comparison names the reason a route gave no answer, such as "No answer from 143.248.1.177 through the tunnel within 5 s." instead of "VPN check failed", and shows **No answer** instead of **Failed**. **Recent Diagnostic Messages** records why each KAIST DNS server, comparison, internet or KVPN server check and sign-in worker start failed, including a KAIST server that gave no answer when the next one answered. Every network probe now reports one of a fixed set of reasons instead of discarding it.
 - Developers: the live checks have their own page, `docs/live-checks.md`, so that the development guide stays within its length limit.
 - `./scripts/build.sh`, and so the build stage of `./scripts/install.sh`, takes about 12 s instead of 40 s on a 14-core Mac. `swiftc` ran a binary's compile jobs, one per source file, one at a time. The build now runs one per active core. The same sources are compiled with the same options, and the progress lines are unchanged.
 - Developers: architecture names the new owners `Structure.swift` and `HandOff.swift`.

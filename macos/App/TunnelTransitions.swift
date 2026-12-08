@@ -164,10 +164,10 @@ extension Machine {
 
     mutating func verifying(_ verifying: Verifying, _ event: Event, at now: Date) -> [Effect] {
         switch event {
-        case .kaistProbed(let id, let milliseconds) where id == verifying.probe.inFlight:
+        case .kaistProbed(let id, let check) where id == verifying.probe.inFlight:
             var probe = verifying.probe
-            let effects: [Effect] = [.measure(.kaist(milliseconds: milliseconds))]
-            guard milliseconds != nil else { return effects + missed(&probe, at: now) }
+            let effects: [Effect] = [.measure(.kaist(milliseconds: check.milliseconds))]
+            guard check.milliseconds != nil else { return effects + missed(&probe, at: now) }
             probe.answered(at: now)
             phase = .connected(Connected(tunnel: verifying.tunnel, network: verifying.network, since: now, probe: probe))
             request.backoff.networkChanged()
@@ -179,10 +179,10 @@ extension Machine {
 
     mutating func connected(_ up: Connected, _ event: Event, at now: Date) -> [Effect] {
         switch event {
-        case .kaistProbed(let id, let milliseconds) where id == up.probe.inFlight:
+        case .kaistProbed(let id, let check) where id == up.probe.inFlight:
             var probe = up.probe
-            let effects: [Effect] = [.measure(.kaist(milliseconds: milliseconds))]
-            guard milliseconds != nil else { return effects + missed(&probe, at: now) }
+            let effects: [Effect] = [.measure(.kaist(milliseconds: check.milliseconds))]
+            guard check.milliseconds != nil else { return effects + missed(&probe, at: now) }
             probe.answered(at: now)
             var up = up
             up.probe = probe

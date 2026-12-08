@@ -149,7 +149,7 @@ struct StatisticsTests {
         stats.update(connected: false, requested: true, awake: true, at: time.addingTimeInterval(30))
         stats.update(connected: true, requested: true, awake: true, at: time.addingTimeInterval(60))
         stats.recordKAIST(30, at: time.addingTimeInterval(60))
-        stats.recordComparison(RouteComparison(time: time.addingTimeInterval(60), destination: "192.0.2.53", viaVPN: 30, direct: 10))
+        stats.recordComparison(RouteComparison(time: time.addingTimeInterval(60), destination: "192.0.2.53", viaVPN: .success(30), direct: .success(10)))
         let end = time.addingTimeInterval(3600)
         #expect(stats.recoveries(in: .quarterHour, at: end).isEmpty)
         #expect(stats.recoveries(in: .hour, at: end).count == 1)
@@ -273,7 +273,7 @@ struct StatisticsTests {
         guard case .checkingPath(let check)? = bench.phase else { Issue.record("no path check"); return }
         // The server does not answer: one problem mark, and none for the same problem again.
         let unreachable = PathReport(network: MachineBench.goodPath.network, internet: MachineBench.goodPath.internet,
-                                     server: .unreachable)
+                                     server: .unreachable(.noAnswer(seconds: 5)))
         _ = send(.pathReported(check.id, unreachable))
         #expect(marks.map(\.kind) == [.problem(.serverUnreachable)])
         _ = send(.clock)
@@ -297,7 +297,7 @@ struct StatisticsTests {
         guard case .verifying(let verifying)? = bench.phase, let probe = verifying.probe.inFlight else {
             Issue.record("not verifying"); return
         }
-        _ = send(.kaistProbed(probe, milliseconds: 11))
+        _ = send(.kaistProbed(probe, .answer(11)))
         #expect(marks.last?.kind == .renewal(.scheduled, completedAfter: 58, neededAction: false))
         #expect(marks.last?.title == "Renewal at expiry · completed in 58 s")
         #expect(marks.count == 4)

@@ -38,13 +38,13 @@ A problem or renewal whose sign-in requested a text also shows **KAIST's Reply t
 
 Activity keeps up to 30 days and 1,000 entries on this Mac, unresolved entries first. The oldest saved date is shown beneath the list. Entries hold times, categories, fixed outcomes and durations, and no account IDs, network names, IP addresses, cookies, passwords, SMS codes or probe samples. **Clear Activity…** removes the saved entries without changing the connection or account.
 
-**Recent Diagnostic Messages** keeps the newest messages of the current app run, up to 200 entries within 16 KiB, each cut at 2 KiB. `auto-kvpn activity` prints the same messages. Review them before sharing.
+**Recent Diagnostic Messages** keeps the newest messages of the current app run, including why each failed check failed: a KAIST DNS server that gave no answer even when the next one answered, a failed comparison, an unreachable internet or KVPN server check, and a sign-in worker that could not start. It holds up to 200 entries within 16 KiB, each cut at 2 KiB. `auto-kvpn activity` prints the same messages. Review them before sharing.
 
 ## Performance
 
 **Performance** answers two questions:
 
-- **Extra delay via KVPN:** **Compare Routes** sends two DNS requests at once to the same KAIST DNS server, one through the tunnel and one over the physical network. **20 ms more through KVPN** means the request took 20 ms longer through the VPN, and a faster VPN path shows as **less through KVPN**. Both paths must answer, so a blocked direct path makes the comparison unavailable.
+- **Extra delay via KVPN:** **Compare Routes** sends two DNS requests at once to the same KAIST DNS server, one through the tunnel and one over the physical network. **20 ms more through KVPN** means the request took 20 ms longer through the VPN, and a faster VPN path shows as **less through KVPN**. Both paths must answer, so a blocked direct path makes the comparison unavailable, and the panel then says why, such as "No answer from 143.248.1.177 through the tunnel within 5 s." or "The network rejected the request".
 - **Routine checks:** **KAIST DNS** checks the tunnel and **Connectivity check** uses Apple's service outside KVPN. Each shows its own delay, check time and answer count.
 
 A comparison does not disconnect, sign in, change routes or download anything. One runs at a time, and a result from a changed connection is discarded. It measures the difference between two routes to one DNS service, including network and server variation. It cannot isolate encryption cost, predict every SSH host, or measure download speed. **Median · last 1 h**, with the chosen period, is the median difference of the successful pairs in that period, shown after at least three. A long period can mix networks, so use a short one for the current location.

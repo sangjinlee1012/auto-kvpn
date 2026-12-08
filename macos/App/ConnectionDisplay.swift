@@ -380,7 +380,7 @@ extension Display {
             if let internet = path.internet {
                 if case .reachable = internet { result[.internet] = true } else { result[.internet] = false }
             }
-            if let server = path.server { result[.server] = server != .unreachable }
+            if case .reachable? = path.server { result[.server] = true } else if path.server != nil { result[.server] = false }
         }
         if let tunnel = machine.tunnel, machine.environment.awake, machine.environment.network != .offline {
             result[.signIn] = true

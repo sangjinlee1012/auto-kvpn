@@ -73,7 +73,7 @@ extension Machine {
     }
 
     /// A comparison counts only for the tunnel it measured.
-    private mutating func finishComparison(_ id: WorkID<ComparisonWork>, viaVPN: Double?, direct: Double?,
+    private mutating func finishComparison(_ id: WorkID<ComparisonWork>, viaVPN: ProbeOutcome, direct: ProbeOutcome,
                                            at now: Date) -> [Effect] {
         guard let current = comparison, current.id == id else { return [] }
         comparison = nil

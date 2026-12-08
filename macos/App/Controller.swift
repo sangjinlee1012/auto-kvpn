@@ -31,8 +31,10 @@ final class Controller {
     private let helperRequest: ((HelperRequest, @escaping (HelperReply) -> Void) -> Void)?
     private let checkPath: (@escaping (PathReport) -> Void) -> Void
     private let invalidatePathCheck: () -> Void
-    private let probeKAIST: ([String], String, @escaping (Double?) -> Void) -> Void
-    private let compareRouteDelays: (String, String, String, @escaping (Double?, Double?) -> Void) -> Void
+    private let probeKAIST: ([String], String, @escaping (DNSCheck) -> Void) -> Void
+    private let compareRouteDelays: (String, String, String, @escaping (ProbeOutcome, ProbeOutcome) -> Void) -> Void
+    /// The path failures last written to the diagnostic messages, so a retry that fails the same way adds none.
+    private var notedPathFailures: [String] = []
     private let observesSystem: Bool
     private let monitor = NWPathMonitor()
     private let worker = DispatchQueue(label: "local.auto-kvpn.controller")
@@ -49,8 +51,8 @@ final class Controller {
          observesSystem: Bool = true,
          helperRequest: ((HelperRequest, @escaping (HelperReply) -> Void) -> Void)? = nil,
          checkPath: ((@escaping (PathReport) -> Void) -> Void)? = nil,
-         probeKAIST: (([String], String, @escaping (Double?) -> Void) -> Void)? = nil,
-         compareRouteDelays: ((String, String, String, @escaping (Double?, Double?) -> Void) -> Void)? = nil,
+         probeKAIST: (([String], String, @escaping (DNSCheck) -> Void) -> Void)? = nil,
+         compareRouteDelays: ((String, String, String, @escaping (ProbeOutcome, ProbeOutcome) -> Void) -> Void)? = nil,
          recordActivity: ((ActivityChange) -> Void)? = nil) {
         self.settings = settings
         self.authentication = authentication
@@ -70,8 +72,8 @@ final class Controller {
         self.checkPath = checkPath ?? { checker.check(completion: $0) }
         self.probeKAIST = probeKAIST ?? { servers, interface, completion in
             DispatchQueue.global().async {
-                let time = Probe.dnsRoundTrip(servers: servers, interface: interface, timeout: 5)
-                DispatchQueue.main.async { completion(time) }
+                let check = Probe.dnsCheck(servers: servers, interface: interface, timeout: 5)
+                DispatchQueue.main.async { completion(check) }
             }
         }
         self.compareRouteDelays = compareRouteDelays ?? { server, tunnel, physical, completion in
@@ -156,13 +158,22 @@ final class Controller {
                     guard let message = WorkerMessage(worker: value) else { return }
                     self?.send(.worker(id, message))
                 }
-            } catch { send(.worker(id, .failed(.couldNotStart))) }
+            } catch {
+                note("The sign-in worker could not start: \(error.localizedDescription)")
+                send(.worker(id, .failed(.couldNotStart)))
+            }
         case .submitCode(let id, let code):
             do { try authentication.submit(code: code.digits) }
-            catch { send(.worker(id, .failed(.endedWithoutSession))) }
+            catch {
+                note("The sign-in worker did not take the code: \(error.localizedDescription)")
+                send(.worker(id, .failed(.endedWithoutSession)))
+            }
         case .confirmReplacement(let id):
             do { try authentication.confirmReplacement() }
-            catch { send(.worker(id, .failed(.endedWithoutSession))) }
+            catch {
+                note("The sign-in worker did not take the confirmation: \(error.localizedDescription)")
+                send(.worker(id, .failed(.endedWithoutSession)))
+            }
         case .cancelSignIn:
             authentication.cancel()
         case .readPassword(let account):
@@ -177,14 +188,28 @@ final class Controller {
         case .forgetPassword:
             connectionPassword = nil
         case .checkPath(let id):
-            checkPath { [weak self] report in self?.send(.pathReported(id, report)) }
+            checkPath { [weak self] report in
+                guard let self else { return }
+                let failures = report.failureReasons
+                if failures != notedPathFailures { failures.forEach(note) }
+                notedPathFailures = failures
+                send(.pathReported(id, report))
+            }
         case .cancelPathChecks:
             invalidatePathCheck()
         case .probeKAIST(let id, let network):
-            probeKAIST(network.dns, network.interface) { [weak self] time in self?.send(.kaistProbed(id, milliseconds: time)) }
+            probeKAIST(network.dns, network.interface) { [weak self] check in
+                guard let self else { return }
+                // A server that gave no answer is noted even when the next one answered, so a silent resolver
+                // shows in the diagnostic messages before the check fails as a whole.
+                for failure in check.failures { note("KAIST check through \(network.interface): \(failure)") }
+                send(.kaistProbed(id, check))
+            }
         case .compareRoutes(let id, let destination, let tunnel, let physical):
             compareRouteDelays(destination, tunnel, physical) { [weak self] vpn, direct in
                 guard let self else { return }
+                let failures = RouteComparison(time: now(), destination: destination, viaVPN: vpn, direct: direct).failures
+                for failure in failures { note("Route comparison: \(failure)") }
                 send(.routesCompared(id, viaVPN: vpn, direct: direct))
                 let waiting = comparisonDone
                 comparisonDone = []

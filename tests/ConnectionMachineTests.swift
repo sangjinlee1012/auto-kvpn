@@ -4,6 +4,20 @@ import Foundation
 import Testing
 @testable import KVPNCore
 
+extension DNSCheck {
+    /// A routine check that the one offered server answered in `milliseconds`, or that it left unanswered.
+    static func answer(_ milliseconds: Double?) -> DNSCheck {
+        DNSCheck(attempts: [Attempt(server: "192.0.2.53", outcome: .answer(milliseconds))])
+    }
+}
+
+extension Result where Success == Double, Failure == ProbeFailure {
+    /// A probe that answered in `milliseconds`, or that got no answer within 5 s.
+    static func answer(_ milliseconds: Double?) -> ProbeOutcome {
+        milliseconds.map { .success($0) } ?? .failure(.noAnswer(seconds: 5))
+    }
+}
+
 /// A machine with a requested connection, and a clock the test moves by hand.
 struct MachineBench {
     static let start = Date(timeIntervalSince1970: 10_000)
@@ -75,7 +89,7 @@ struct MachineBench {
         answerPoll(.connected(startedAt: now, expiresAt: expiresAt))
         send(.passwordRead(.read))
         if case .verifying(let verifying)? = phase, let probe = verifying.probe.inFlight {
-            send(.kaistProbed(probe, milliseconds: 12))
+            send(.kaistProbed(probe, .answer(12)))
         }
     }
 
@@ -173,8 +187,8 @@ struct ConnectionMachineTests {
         .disconnect(.saved), .accountSaved(Account(username: "other", realm: "KAIST Members"), passwordGiven: true),
         .replaceOtherSession(WorkID(value: 999)), .submitCode(WorkID(value: 999), SMSCode("654321")!),
         .helperReplied(WorkID(value: 999), .status(.stopped)), .helperReplied(WorkID(value: 999), .unanswered),
-        .pathReported(WorkID(value: 999), MachineBench.goodPath), .kaistProbed(WorkID(value: 999), milliseconds: 12),
-        .routesCompared(WorkID(value: 999), viaVPN: 10, direct: 20),
+        .pathReported(WorkID(value: 999), MachineBench.goodPath), .kaistProbed(WorkID(value: 999), .answer(12)),
+        .routesCompared(WorkID(value: 999), viaVPN: .success(10), direct: .success(20)),
         .passwordRead(.read), .passwordRead(.failed(.missing)),
         .networkChanged(.online), .networkChanged(.offline), .networkChanged(.unknown),
         .willSleep, .didWake, .clock,
@@ -467,7 +481,7 @@ struct ConnectionMachineTests {
             Issue.record("not verifying"); return
         }
         bench.send(.passwordRead(.failed(.denied(-25293))))
-        bench.send(.kaistProbed(probe, milliseconds: 12))
+        bench.send(.kaistProbed(probe, .answer(12)))
         guard case .connected? = bench.phase, case .requested(let request) = bench.machine.connection else {
             Issue.record("not connected"); return
         }
@@ -485,7 +499,7 @@ struct ConnectionMachineTests {
         guard case .verifying(let verifying)? = bench.phase, let probe = verifying.probe.inFlight else {
             Issue.record("not verifying"); return
         }
-        bench.send(.kaistProbed(probe, milliseconds: 12))
+        bench.send(.kaistProbed(probe, .answer(12)))
         bench.send(.passwordRead(.failed(.denied(-25293))))
         // A credential that is known to be unavailable cannot renew.
         #expect(bench.send(.renewSession(times)).isEmpty)
@@ -541,7 +555,7 @@ struct ConnectionMachineTests {
         guard case .verifying(let verifying)? = bench.phase, let probe = verifying.probe.inFlight else {
             Issue.record("not verifying"); return
         }
-        let done = bench.send(.kaistProbed(probe, milliseconds: 11))
+        let done = bench.send(.kaistProbed(probe, .answer(11)))
         #expect(done.contains(.measure(.renewal(.scheduled))))
         #expect(done.contains(.record(.finish(renewal.row, .renewed, 0, completedAt: bench.now))))
         guard case .connected? = bench.phase, case .requested(let after) = bench.machine.connection else {
@@ -558,7 +572,7 @@ struct ConnectionMachineTests {
         guard case .verifying(let verifying)? = bench.phase, let first = verifying.probe.inFlight else {
             Issue.record("not verifying"); return
         }
-        bench.send(.kaistProbed(first, milliseconds: 14))
+        bench.send(.kaistProbed(first, .answer(14)))
         for answer in [nil, 12, nil] as [Double?] {
             bench.now = try #require(bench.phase?.deadline)
             let round = bench.send(.clock)
@@ -566,7 +580,7 @@ struct ConnectionMachineTests {
                 if case .probeKAIST(let id, _) = effect { return id }
                 return nil
             }).first else { Issue.record("no probe"); return }
-            bench.send(.kaistProbed(probe, milliseconds: answer))
+            bench.send(.kaistProbed(probe, .answer(answer)))
             guard case .connected? = bench.phase else { Issue.record("left connected after one miss"); return }
         }
         bench.now = try #require(bench.phase?.deadline)
@@ -575,7 +589,7 @@ struct ConnectionMachineTests {
             if case .probeKAIST(let id, _) = effect { return id }
             return nil
         }.first)
-        let effects = bench.send(.kaistProbed(probe, milliseconds: nil))
+        let effects = bench.send(.kaistProbed(probe, .answer(nil)))
         #expect(effects.sends(.resume))
         #expect(bench.phase?.problem == .kaistSilent)
     }
@@ -596,7 +610,7 @@ struct ConnectionMachineTests {
             event = .worker(old.id, .session(session))
         case "workerEnded": event = .workerEnded(old.id)
         case "path": event = .pathReported(WorkID(value: 1), MachineBench.goodPath)
-        case "probe": event = .kaistProbed(WorkID(value: 2), milliseconds: 10)
+        case "probe": event = .kaistProbed(WorkID(value: 2), .answer(10))
         case "stop": event = .helperReplied(WorkID(value: 3), .refused(.operationFailed))
         default: event = .replaceOtherSession(old.id)
         }

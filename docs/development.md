@@ -78,6 +78,7 @@ Each picture has the size the app gives the view: its content's own size, within
 | `status-connected-history-selected-*.png` | The same panel, same size, with a merged mark selected |
 | `status-performance-scrolling-*.png` | The same status with **Performance** open, taller than the smallest display leaves, so the panel scrolls with its scroller in the panel's margin beside the readings |
 | `window-connected-history-720-*.png` | The same status in the window at 720 points and its content's height, with the wider history bar |
+| `performance-comparison-failed-*.png` | **Performance** after a comparison whose tunnel side gave no answer, with the reason named |
 | `history-selection-*.png` | The history bar with a selected time on a recovery, its events, and **Clear Selection** |
 | `history-hover-*.png` | The history bar with the pointer on the renewal's tick: the tick highlighted and its events in the selection line |
 | `settings-setup-*.png`, `settings-general-*.png`, `settings-account-*.png`, `settings-activity-*.png` | Each tab at the height the window takes for it: Setup with mixed readiness states and its inline item actions, General with **Show Auto KVPN in** and **Appearance**, Account with a saved account, and Activity at its stated height with twenty saved entries, whose list scrolls with its scroller beside the entries |

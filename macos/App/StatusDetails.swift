@@ -44,8 +44,8 @@ private struct RouteComparisonReading: View {
             if let latest = samples.last {
                 routeResult(latest)
                 HStack(alignment: .top, spacing: 12) {
-                    figure("Via KVPN", latest.viaVPN.map(ReadingFormat.delay) ?? "Failed")
-                    figure("Direct", latest.direct.map(ReadingFormat.delay) ?? "Failed")
+                    figure("Via KVPN", latest.viaVPN.milliseconds.map(ReadingFormat.delay) ?? "No answer")
+                    figure("Direct", latest.direct.milliseconds.map(ReadingFormat.delay) ?? "No answer")
                     if differences.count >= 3, let median = Statistics.median(differences) {
                         figure("Median · \(period.span)", difference(median))
                     }
@@ -69,9 +69,9 @@ private struct RouteComparisonReading: View {
             Text(value == 0 ? "Same measured delay" : "\(difference(value)) through KVPN")
                 .textRole(.figure)
         } else {
-            Text(result.viaVPN == nil ? "VPN check failed. Comparison unavailable."
-                 : "Direct check failed. Comparison unavailable.")
-                .textRole(.sentence)
+            // The reason each route gave no answer, as the probe observed it (PRG-3).
+            Text((result.failures + ["Comparison unavailable."]).joined(separator: " "))
+                .textRole(.sentence).fixedSize(horizontal: false, vertical: true)
         }
     }
 

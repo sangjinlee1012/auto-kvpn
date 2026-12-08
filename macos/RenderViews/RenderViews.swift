@@ -93,7 +93,8 @@ func history() -> Statistics {
     }
     // Four route comparisons, so Performance shows the latest and the median over the period.
     for (minute, viaVPN, direct) in [(-40.0, 31.0, 12.0), (-25.0, 28.0, 11.0), (-9.0, 35.0, 13.0), (-2.0, 30.0, 12.0)] {
-        statistics.recordComparison(RouteComparison(time: at(minute), destination: "143.248.1.177", viaVPN: viaVPN, direct: direct))
+        statistics.recordComparison(RouteComparison(time: at(minute), destination: "143.248.1.177",
+                                                    viaVPN: .success(viaVPN), direct: .success(direct)))
     }
     return statistics
 }
@@ -239,6 +240,14 @@ struct RenderViews {
         // the panel's margin beside the readings.
         try render(statusView(snapshot(machine(connected), statistics: history()), layout: .panel, preferences: preferences,
                               openSections: [.performance]), named: "status-performance-scrolling", in: folder)
+        // Performance alone, after a comparison whose tunnel side gave no answer: the reason is named (PRG-3).
+        var failedComparison = history()
+        failedComparison.recordComparison(RouteComparison(time: now.addingTimeInterval(-30), destination: "143.248.1.177",
+                                                          viaVPN: .failure(.noAnswer(seconds: 5)), direct: .success(28)))
+        let performance = PerformanceDetails(snapshot: snapshot(machine(connected), statistics: failedComparison), period: .hour,
+                                             compare: {})
+            .padding(20).frame(width: StatusLayout.width)
+        try render(performance, named: "performance-comparison-failed", in: folder)
         // The window at 720 points, as tall as its content.
         try render(statusView(snapshot(machine(connected), statistics: history()), layout: .window, preferences: preferences)
             .frame(width: 720).fixedSize(horizontal: false, vertical: true), named: "window-connected-history-720", in: folder)
