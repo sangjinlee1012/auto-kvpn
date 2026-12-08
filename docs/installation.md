@@ -4,7 +4,7 @@ For account setup and everyday use, see [Using Auto KVPN](usage.md).
 
 ## Requirements
 
-- A KAIST VPN account and a local build for this Mac. Development uses Apple silicon and macOS 27. Other macOS versions and Intel Macs are not yet live-qualified. The app records the build Mac's OS version as its minimum deployment version.
+- A KAIST VPN account and a local build for this Mac. Auto KVPN is developed and used on macOS 27 with Apple silicon. Other macOS versions and Intel Macs are untested. The app records the build Mac's OS version as its minimum deployment version.
 - Apple's Command Line Tools with Swift 6, Homebrew Python 3.10 or newer, OpenConnect and Pandoc. Pandoc generates the offline help during the build. It is not part of the running app.
 - For automatic SMS, Messages on the Mac, iPhone Text Message Forwarding, a recent KVPN message and Full Disk Access for Auto KVPN.
 - Administrator authorization for installation, removal or helper repair. Routine Connect and Disconnect need no administrator prompt.
@@ -20,7 +20,7 @@ xcode-select --install
 brew install python openconnect pandoc
 ```
 
-If Command Line Tools are already installed, macOS says so. Then clone this repository to build the current candidate on its default branch, `main`:
+If Command Line Tools are already installed, macOS says so. Then clone this repository and install from its default branch, `main`, which holds the latest release and any changes since:
 
 ```sh
 git clone https://github.com/sangjinlee1012/auto-kvpn.git
@@ -29,7 +29,7 @@ cd auto-kvpn
 ./scripts/install.sh
 ```
 
-Build from a clone, not from a downloaded archive, because the version comes from the repository's release tags. A build of a release tag is named by it, such as 0.4.0, and a build of a later commit adds the commits since, such as 0.4.0+3.g1a2b3c4. A clone without tags stops with a message that says to run `git fetch --tags`.
+Build from a clone, not from a downloaded archive, because the version comes from the repository's release tags. A build of a release tag is named by it, such as 1.0.0, and a build of a later commit adds the commits since, such as 1.0.0+3.g1a2b3c4. To build exactly a release, run `git switch --detach v1.0.0`, with that release's tag, before installing. A clone without tags stops with a message that says to run `git fetch --tags`.
 
 Run the installer as your normal Mac user, without putting `sudo` before it. It builds the checked-out source, checks the packaged runtime, then asks `sudo` to install the helper. Terminal shows no characters while you type the administrator password. The app never receives that password.
 
@@ -47,7 +47,7 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ## Upgrade
 
-Read the [changelog](../CHANGELOG.md) first. In your existing clone, check for local edits before moving to the current candidate on `main`:
+Read the [changelog](../CHANGELOG.md) first. In your existing clone, check for local edits before moving to the latest `main`:
 
 ```sh
 git status --short
@@ -77,7 +77,7 @@ A failure while replacing the system payload restores the previous app, helper a
 
 If recovery fails, the installer reports the retained staging directory under `/Library/PrivilegedHelperTools/auto-kvpn-install.*`. Do not delete it until recovery is complete. Rerunning the installer is the normal recovery path. If the system payload installed successfully but the login item could not start, fix the reported error and rerun installation. Power loss or a forced process kill cannot run the rollback handler. Those cases may require reinstalling from the checkout or recovering the retained files with administrator assistance.
 
-There is no one-click downgrade. Check the selected tag's settings format and platform requirements, and keep a backup of `preferences.json`. Releases before 0.4.0 cannot read the current settings format, 2.1, and releases from 0.3.1 refuse to overwrite settings they cannot read. Releases before 0.3.15 leave saved Activity intact but cannot show its renewal details.
+There is no one-click downgrade. Check the selected tag's settings format and platform requirements, and keep a backup of `preferences.json`. Releases before 1.0.0 cannot read the current settings format, 2.1, and releases from 0.3.1 refuse to overwrite settings they cannot read. Releases before 0.3.15 leave saved Activity intact but cannot show its renewal details.
 
 ## Uninstall
 
