@@ -15,7 +15,7 @@ The first time Auto KVPN runs, and after each installation, it opens **Settings 
 | ↳ **Messages access** | Auto KVPN has Full Disk Access. |
 | ↳ **SMS code delivery** | The KVPN text, KAIST's SMS with each sign-in code, reaches Messages on this Mac: "Last one arrived 9 h ago" is normal between renewals. Red when a requested text missed the sign-in's deadline, because it was not forwarded or KAIST did not send it, until a later one arrives, or when Messages here has no texts. |
 
-1. Under **KAIST password**, choose **Open Account Settings…**. Enter your KAIST ID, KAIST password and realm, then choose **Save**. The password stays in your login Keychain. Account then shows what is saved, with no field to fill in. To use another KAIST ID or realm, or a changed password, choose **Change Account or Password…** there. Credentials of the older `kvpn` terminal tool are not imported.
+1. Under **KAIST password**, choose **Open Account Settings…**. Enter your KAIST ID, KAIST password and realm (KAIST Members, Visitors or Graduates), then choose **Save**. The password stays in your login Keychain. Account then shows what is saved, with no field to fill in. To use another KAIST ID or realm, or a changed password, choose **Change Account or Password…** there. Credentials of the older `kvpn` terminal tool are not imported.
 2. Back in **Setup**, choose **Connect**. The status opens, in the panel at the menu bar shield or in the status window, and shows sign-in progress and any required action. If **System helper** has a problem, follow its repair or installation instructions first.
 3. If the app asks for the SMS code, choose **Enter Verification Code…** and type the current code. Once connected, Auto KVPN renews and restores the connection until you disconnect.
 
@@ -133,7 +133,7 @@ These operations never return passwords, cookies or SMS codes. They do not grant
 
 ## Troubleshooting
 
-- **Connected, but SSH fails:** Connected checks a KAIST DNS service, not your PC. Confirm the hostname, port and the remote machine's availability through an authorized route. Read the path and Activity first.
+- **Connected, but SSH fails:** Connected checks a KAIST DNS service, not your SSH host. Confirm the hostname, port and the remote machine's availability through an authorized route. Read the path and Activity first.
 - **No automatic SMS:** check that **Automatic SMS** is on in Setup, follow the first-connection steps above and **Check Again**. A pending attempt can pick up restored Messages access. If macOS restarts the app, a new attempt requests a fresh code.
 - **Office Ethernet has no DNS after moving the dock:** macOS can create a different network service for a dock on another port. The menu may name a sibling service with saved settings. Compare the services in Network Settings. For the KAIST office connection, the DNS addresses may be `143.248.1.177` and `143.248.2.177`. Enter the values your network requires for the active service, or return to the original port. This is a likely cause to check, not a proven one.
 - **Saved password is inaccessible:** choose **Settings → Account → Allow Keychain Access…**, then **Always Allow** in the macOS dialog. This reads the existing password and does not replace it. If no item exists, save the KAIST password in Account. Background reads never open a Keychain dialog. An access error does not mean your KAIST password is wrong, and never deletes it.

@@ -1,6 +1,6 @@
 # Command line and agents requirements
 
-Requirements for the `auto-kvpn` command used by agents and scripts.
+Requirements for the `auto-kvpn` command used by scripts and AI coding agents.
 
 [Requirements index](index.md)
 

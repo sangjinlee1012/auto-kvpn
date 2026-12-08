@@ -2,7 +2,7 @@
 
 Auto KVPN keeps a Mac on the KAIST VPN (KVPN). Choose **Connect** once, and it signs in, renews the session and restores the connection after sleep and network moves until you choose **Disconnect**. It can read the SMS code that your iPhone forwards to Messages on this Mac, so a renewal at night can finish without you.
 
-It is for KAIST members who reach KAIST hosts from a Mac, such as over SSH, and do not want to reconnect and type codes by hand. It lives in the menu bar, in the Dock with a status window, or both, and offers an `auto-kvpn` command for scripts and agents.
+It is for KAIST members who reach KAIST hosts from a Mac, such as over SSH, and do not want to reconnect and type codes by hand. It lives in the menu bar, in the Dock with a status window, or both, and offers an `auto-kvpn` command for scripts and AI coding agents.
 
 Auto KVPN is an independent project. It is not affiliated with or endorsed by KAIST. It uses [OpenConnect](https://www.infradead.org/openconnect/) and KAIST's web sign-in.
 
@@ -47,18 +47,18 @@ The installer asks once for your Mac administrator password, in Terminal. Auto K
 - Sleep, network moves, renewals and upgrades can break open SSH sessions and transfers, even when the tunnel comes back.
 - It cannot renew while the Mac is asleep or logged out. A renewal takes the VPN offline for about a minute.
 - There is no automatic updater. You upgrade by pulling the repository and running the installer again.
-- It depends on KAIST's sign-in pages, which KAIST can change, on iPhone forwarding for automatic codes, and on OpenConnect's experimental `nc` protocol.
+- It depends on KAIST's sign-in pages, which KAIST can change, on iPhone forwarding for automatic codes, and on OpenConnect's experimental `nc` protocol (Juniper Network Connect), which KAIST's Ivanti gateway accepts.
 
 [Limits](docs/usage.md#limits) in the usage guide lists them all.
 
 ## Problems and contributions
 
-Read [troubleshooting](docs/usage.md#troubleshooting) first. Report a reproducible problem through [GitHub Issues](https://github.com/sangjinlee1012/auto-kvpn/issues), with the version, the macOS version, what you expected and what happened. Review diagnostics before sharing them. Never post passwords, cookies, SMS codes or the Messages database. There is no guaranteed response time.
+Read [troubleshooting](docs/usage.md#troubleshooting) first. Report a reproducible problem through [GitHub Issues](https://github.com/sangjinlee1012/auto-kvpn/issues), with the version, the macOS version, what you expected and what happened. Review diagnostics before sharing them. Never post passwords, cookies, SMS codes or the Messages database. Report a security problem privately through [Security advisories](https://github.com/sangjinlee1012/auto-kvpn/security/advisories/new), not in an issue. There is no guaranteed response time.
 
 A change includes its tests and documentation. The [development guide](docs/development.md) explains the tools, the offline checks, the build and the release.
 
 ## License
 
-MIT licensed. The authentication flow derives from [choidjkaist/kvpn](https://github.com/choidjkaist/kvpn) and [predict-woo/kaist-openconnect](https://github.com/predict-woo/kaist-openconnect), whose copyright notices are kept in [LICENSE](LICENSE).
+MIT licensed. The authentication flow derives from [choidjkaist/kvpn](https://github.com/choidjkaist/kvpn) and [predict-woo/kaist-openconnect](https://github.com/predict-woo/kaist-openconnect), both MIT licensed. [LICENSE](LICENSE) keeps their copyright notice.
 
 OpenConnect and its dependencies have their own licenses. The build copies the locally installed OpenConnect into the app for local use, and this repository distributes no binaries. Review [OpenConnect's licensing](https://www.infradead.org/openconnect/) before redistributing a build.
