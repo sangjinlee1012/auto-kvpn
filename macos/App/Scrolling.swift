@@ -1,6 +1,9 @@
-// The one owner of scrolling in Auto KVPN's windows and panel (STA-17).
+// The one owner of scrolling in Auto KVPN's windows and panel (STA-17). A window or the panel is sized by its
+// content, so it shows everything without scrolling. Content scrolls only in two cases: a list of unbounded length,
+// such as Activity's entries or the diagnostic messages, and content taller than the screen leaves room for, such as
+// the status panel with Performance open on a small display.
 //
-// Where content scrolls, the scroller never covers content. A scroller is either an overlay, drawn over the scroll
+// Where it scrolls, the scroller never covers content. A scroller is either an overlay, drawn over the scroll
 // area's trailing edge while scrolling, or a legacy scroller, always shown when "Show scroll bars" is Always or a
 // mouse is attached. So the content keeps a trailing inset at least as wide as a legacy scroller, inside the scroll
 // area: an overlay scroller appears over that inset, and a legacy one beside the content. A scroll area that spans
@@ -49,4 +52,15 @@ struct ScrollArea<Content: View>: View {
 /// The identity of a scroll area's content, to which `topRequest` scrolls.
 private enum ScrollTop {
     static let id = "scroll-area-top"
+}
+
+/// The room a screen leaves for a window or the panel.
+enum ScreenRoom {
+    /// The visible height, in points, of the smallest display the windows are laid out for: a 1440 × 900 display
+    /// less the menu bar and a Dock at the bottom. The tests and the view pictures check every window against it.
+    static let smallestVisibleHeight: CGFloat = 800
+
+    /// The visible height of the main screen, in points, or `smallestVisibleHeight` when there is no screen, as in
+    /// a test run without a display.
+    static var visibleHeight: CGFloat { NSScreen.main?.visibleFrame.height ?? smallestVisibleHeight }
 }

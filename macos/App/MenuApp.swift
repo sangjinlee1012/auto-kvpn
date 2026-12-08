@@ -477,12 +477,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         if let tab { setup.tab = tab }
         setup.refresh()
         if settingsWindow == nil {
-            let view = SettingsView(model: setup, preferences: displayPreferences, activityStore: activityStore)
-            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
-            window.title = "Auto KVPN Settings"
-            window.styleMask = [.titled, .closable]
-            window.isReleasedWhenClosed = false
-            window.center()
+            let window = SettingsLayout.makeWindow(model: setup, preferences: displayPreferences, activityStore: activityStore)
             settingsWindow = window
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
                 UserDefaults.standard.set(false, forKey: "settingsOpenAtExit")

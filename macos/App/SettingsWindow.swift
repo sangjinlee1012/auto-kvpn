@@ -2,10 +2,53 @@
 import AppKit
 import SwiftUI
 
+/// The Settings window's size (STA-17). Every tab has one width, and the window takes the chosen tab's height, as
+/// macOS settings windows do, so General, Setup and Account show all their content without scrolling. Activity
+/// lists a record of unbounded length, so it has a stated height and its list scrolls.
+enum SettingsLayout {
+    /// The window's content width, in points, for every tab.
+    static let width: CGFloat = 520
+    /// Activity's content height, in points: the filters, about eight entries and the footer.
+    static let activityHeight: CGFloat = 520
+    /// The inset between the native tab border and a page's content on the leading and trailing sides, in points.
+    static let pageMargin: CGFloat = 20
+    /// The same inset at the top and the bottom, in points.
+    static let pageVerticalMargin: CGFloat = 12
+    /// The window's style: a titled window that closes and does not resize, because its tabs size it.
+    static let style: NSWindow.StyleMask = [.titled, .closable]
+
+    /// The Settings window, created once by the app. Its content view controller hosts `SettingsView` with the
+    /// hosting controller's standard sizing, which makes the window's content exactly the view's size, so the
+    /// window resizes when the chosen tab changes. A tab taller than `visibleHeight`, the screen's visible height in
+    /// points, scrolls.
+    static func makeWindow(model: SetupModel, preferences: DisplayPreferences, activityStore: ActivityStore,
+                           visibleHeight: CGFloat = ScreenRoom.visibleHeight) -> NSWindow {
+        let view = SettingsView(model: model, preferences: preferences, activityStore: activityStore,
+                                maxHeight: maxContentHeight(visibleHeight: visibleHeight))
+        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        window.title = "Auto KVPN Settings"
+        window.styleMask = style
+        window.isReleasedWhenClosed = false
+        // The window takes its first tab's size at its next constraint update, so it is sized now, before it is
+        // centred.
+        window.updateConstraintsIfNeeded()
+        window.center()
+        return window
+    }
+
+    /// The window's tallest content on a screen whose visible height is `visibleHeight`, in points: that height less
+    /// the title bar.
+    static func maxContentHeight(visibleHeight: CGFloat) -> CGFloat {
+        NSWindow.contentRect(forFrameRect: NSRect(x: 0, y: 0, width: width, height: visibleHeight), styleMask: style).height
+    }
+}
+
 struct SettingsView: View {
     @ObservedObject var model: SetupModel
     @ObservedObject var preferences: DisplayPreferences
     let activityStore: ActivityStore
+    /// The window's tallest content, in points: the screen's visible height less the title bar.
+    var maxHeight = CGFloat.infinity
 
     var body: some View {
         TabView(selection: $model.tab) {
@@ -15,21 +58,27 @@ struct SettingsView: View {
                 .tabItem { Label("Setup", systemImage: "checklist") }.tag("setup")
             SettingsPage { AccountView(model: model) }
                 .tabItem { Label("Account", systemImage: "person.crop.circle") }.tag("account")
-            SettingsPage { ActivityView(model: model, store: activityStore) }
+            ActivityView(model: model, store: activityStore)
+                .padding(.horizontal, SettingsLayout.pageMargin).padding(.vertical, SettingsLayout.pageVerticalMargin)
+                .frame(idealHeight: SettingsLayout.activityHeight)
                 .tabItem { Label("Activity", systemImage: "clock") }.tag("activity")
         }
         .padding(20)
-        .frame(width: 520, height: 460)
+        .frame(width: SettingsLayout.width)
+        // The chosen tab's natural height, up to what the screen leaves. The hosting controller gives the window
+        // this size.
+        .frame(maxHeight: maxHeight)
+        .fixedSize()
     }
 }
 
-/// One owner for the inset between the native tab border and every page's content. A page that does not fit
-/// scrolls, with its scroller in the page's margin (STA-17).
+/// A page of General, Setup or Account inside the native tab border, with the page margins. It scrolls only when it
+/// is taller than the screen leaves room for, and then its scroller sits in the page's margin (STA-17).
 private struct SettingsPage<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        ScrollArea(margin: 20) { content().padding(.vertical, 12) }
+        ScrollArea(margin: SettingsLayout.pageMargin) { content().padding(.vertical, SettingsLayout.pageVerticalMargin) }
     }
 }
 
@@ -71,7 +120,7 @@ struct GeneralView: View {
                 .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Text("Network checks still run about once per minute. A faster display refresh does not send extra probes or sign-in requests.")
                 .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
     }
 }
 
@@ -263,7 +312,6 @@ struct AccountView: View {
             }
             Text(result).textRole(.note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxHeight: .infinity, alignment: .top)
         .onAppear {
             guard !loaded else { return }
             loaded = true

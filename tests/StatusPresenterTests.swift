@@ -31,11 +31,9 @@ struct StatusPresenterTests {
         #expect(panel.refreshTimerInterval == nil)
         panel.popoverWillShow(Notification(name: NSPopover.willShowNotification))
         #expect(panel.refreshTimerInterval == 2)
-        let ordinaryHeight = panel.popover.contentSize.height
         current = snapshot { $0.awaitConsent(until: MachineBench.start.addingTimeInterval(120)) }
         panel.update()
         #expect(panel.snapshot.display.connection == .actionRequired)
-        #expect(panel.popover.contentSize.height > ordinaryHeight)
         #expect(panel.popover.contentViewController?.view === view)
         // A timed reading update needs no connection event or manual refresh.
         current.capturedAt = current.capturedAt.addingTimeInterval(10)
@@ -53,7 +51,6 @@ struct StatusPresenterTests {
         #expect(panel.snapshot.display.connection == .actionRequired)
         panel.popoverWillShow(Notification(name: NSPopover.willShowNotification))
         #expect(panel.snapshot.display.connection == .connected)
-        #expect(panel.popover.contentSize.height == ordinaryHeight)
         panel.popoverWillClose(Notification(name: NSPopover.willCloseNotification))
     }
 

@@ -4,8 +4,10 @@
 //
 // The views are hosted in an offscreen NSHostingView and drawn with cacheDisplay, not SwiftUI's ImageRenderer,
 // because ImageRenderer draws no AppKit-backed controls on macOS (buttons, menus, segmented pickers, switches and
-// tab views), which are most of what a review must see. Scroll bars are drawn as with "Show scroll bars: Always",
-// because an overlay scroller is not drawn offscreen, so a picture shows where a scroller sits beside the content.
+// tab views), which are most of what a review must see. Each picture has the size the app gives the view: its
+// content's own size, within the smallest screen the windows are laid out for. Scroll bars are drawn as with "Show
+// scroll bars: Always", because an overlay scroller is not drawn offscreen, so a picture shows where a scroller
+// sits beside the content.
 import AppKit
 @testable import KVPNCore
 import SwiftUI
@@ -124,6 +126,11 @@ func render<Content: View>(_ view: Content, size: NSSize, named name: String, in
     }
 }
 
+/// Draws `view` at its own size, as a window or the panel takes it (STA-17), in each appearance.
+func render<Content: View>(_ view: Content, named name: String, in folder: URL) throws {
+    try render(view, size: NSHostingView(rootView: view).fittingSize, named: name, in: folder)
+}
+
 private func render<Content: View>(_ view: Content, size: NSSize, appearance: NSAppearance.Name, to url: URL) throws {
     // A window draws its background behind its views. The picture draws the view alone, so it draws the background too.
     let host = NSHostingView(rootView: view.background(Palette.windowBackground))
@@ -148,13 +155,15 @@ struct RenderFailure: Error, CustomStringConvertible {
     var description: String { "Could not draw \(url.lastPathComponent)." }
 }
 
-/// The status view of `snapshot` as `layout` frames it, with `openSections` open.
+/// The status view of `snapshot` as `layout` frames it, on the smallest screen the panel is laid out for, with
+/// `openSections` open.
 func statusView(_ snapshot: StatusSnapshot, layout: StatusLayout, preferences: DisplayPreferences,
                 openSections: Set<StatusSection> = []) -> StatusView {
     let model = StatusModel(snapshot)
-    model.height = StatusPresenter.panelHeight(for: snapshot)
+    model.maxHeight = StatusPresenter.panelMaxHeight(visibleHeight: ScreenRoom.smallestVisibleHeight)
     return StatusView(model: model, preferences: preferences, layout: layout, openSections: openSections) { _, _ in }
 }
+
 /// A saved Activity record of twenty entries over the last week, in a database at `path`, so the Activity tab
 /// shows a list longer than its height.
 func activityRecord(at path: String) throws -> ActivityStore {
@@ -217,17 +226,15 @@ struct RenderViews {
             ("status-connected-history", snapshot(machine(connected), statistics: history())),
         ]
         for (name, shown) in panels {
-            let view = statusView(shown, layout: .panel, preferences: preferences)
-            try render(view, size: NSSize(width: StatusLayout.width, height: view.model.height), named: name, in: folder)
+            try render(statusView(shown, layout: .panel, preferences: preferences), named: name, in: folder)
         }
-        // Performance open is taller than the panel, so the panel scrolls, with the scroller in the panel's margin
-        // beside the readings.
-        let performance = statusView(snapshot(machine(connected), statistics: history()), layout: .panel, preferences: preferences,
-                                     openSections: [.performance])
-        try render(performance, size: NSSize(width: StatusLayout.width, height: performance.model.height),
-                   named: "status-performance-scrolling", in: folder)
-        try render(statusView(snapshot(machine(connected), statistics: history()), layout: .window, preferences: preferences),
-                   size: NSSize(width: 720, height: 640), named: "window-connected-history-720", in: folder)
+        // Performance open is taller than the smallest screen leaves, so the panel scrolls, with the scroller in
+        // the panel's margin beside the readings.
+        try render(statusView(snapshot(machine(connected), statistics: history()), layout: .panel, preferences: preferences,
+                              openSections: [.performance]), named: "status-performance-scrolling", in: folder)
+        // The window at 720 points, as tall as its content.
+        try render(statusView(snapshot(machine(connected), statistics: history()), layout: .window, preferences: preferences)
+            .frame(width: 720).fixedSize(horizontal: false, vertical: true), named: "window-connected-history-720", in: folder)
 
         // The history bar with a selected time, as after a click on the recovery, with Clear Selection beside it.
         // Each history picture is taller than the bar, which is drawn from its top, so the background fills it.
@@ -253,12 +260,14 @@ struct RenderViews {
                                  notifications: { $0(.enabled) })
         let setup = SetupModel(controller: controller, checks: checks, appVersion: applicationVersion)
         setup.refresh()
-        // Activity with twenty saved entries, whose list scrolls.
+        // Each tab at the size the window takes for it on the smallest screen: the tab's own height, and Activity's
+        // stated height, whose twenty entries scroll.
         let store = try activityRecord(at: folder.appendingPathComponent("example-activity/activity.sqlite3").path)
+        let room = SettingsLayout.maxContentHeight(visibleHeight: ScreenRoom.smallestVisibleHeight)
         for tab in ["setup", "general", "account", "activity"] {
             setup.tab = tab
-            try render(SettingsView(model: setup, preferences: preferences, activityStore: store),
-                       size: NSSize(width: 520, height: 460), named: "settings-\(tab)", in: folder)
+            try render(SettingsView(model: setup, preferences: preferences, activityStore: store, maxHeight: room),
+                       named: "settings-\(tab)", in: folder)
         }
         try FileManager.default.removeItem(at: folder.appendingPathComponent("example-activity"))
 

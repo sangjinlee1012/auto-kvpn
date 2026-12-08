@@ -22,27 +22,35 @@ enum StatusCommand: Equatable {
     case quit
 }
 
-/// How a host frames the status view: the panel has a fixed width under the menu bar shield, and the window
-/// can be made wider, which widens the history bar.
+/// How a host frames the status view: the panel has a fixed width under the menu bar shield and the height of its
+/// content, and the window can be made wider, which widens the history bar (STA-17).
 enum StatusLayout: Equatable {
     case panel
     case window
 
     /// The panel's width, and the window's narrowest, in points.
     static let width: CGFloat = 420
+    /// The status window's width when it first opens, in points.
+    static let windowWidth: CGFloat = 460
+    /// The window's shortest height, in points: the state, the history bar and the footer.
+    static let windowMinHeight: CGFloat = 400
     /// The margin between the panel's or the window's edge and the status, in points, on the leading and trailing
     /// sides. A scroller sits inside it.
     static let margin: CGFloat = 20
+    /// The room the panel leaves on the screen, in points: its arrow below the menu bar shield and a gap above the
+    /// screen's bottom edge.
+    static let panelScreenInset: CGFloat = 70
+    /// The panel's tallest height on any screen is at least this, in points, so a very short screen still shows the
+    /// state and the footer.
+    static let panelShortestMaxHeight: CGFloat = 300
 }
 
 /// What the status view shows, shared by the panel and the window.
 final class StatusModel: ObservableObject {
-    static let compactHeight: CGFloat = 560
-    static let actionHeight: CGFloat = 640
-
     @Published var snapshot: StatusSnapshot
-    /// The panel's height. The window's height is the person's.
-    @Published var height = compactHeight
+    /// The panel's tallest height, from the screen it opens on. Below it the panel takes its content's height.
+    /// The window's height is the person's.
+    @Published var maxHeight = ScreenRoom.smallestVisibleHeight - StatusLayout.panelScreenInset
     @Published var period = HistoryPeriod.hour
     @Published var opening = 0
     @Published var showsRecentProblems = false
@@ -92,9 +100,12 @@ struct StatusView: View {
         .transaction { $0.animation = nil }
         switch layout {
         case .panel:
-            content.frame(width: StatusLayout.width, height: model.height)
+            // The content's height up to what the screen leaves. The panel's hosting controller reports this size
+            // as its preferred size, which the popover takes.
+            content.frame(width: StatusLayout.width).frame(maxHeight: model.maxHeight)
         case .window:
-            content.frame(minWidth: StatusLayout.width, maxWidth: .infinity, minHeight: 400, maxHeight: .infinity)
+            content.frame(minWidth: StatusLayout.width, maxWidth: .infinity, minHeight: StatusLayout.windowMinHeight,
+                          maxHeight: .infinity)
         }
     }
 }
@@ -112,7 +123,6 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
     private let closed: () -> Void
     private let preferences: DisplayPreferences
     let model: StatusModel
-    private var availableHeight = StatusModel.actionHeight
     private var timer: Timer?
     private var preferenceChange: AnyCancellable?
     private var confirmingRenewal = false
@@ -145,7 +155,11 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
         popover.behavior = .transient
         popover.animates = false
         popover.delegate = self
-        popover.contentViewController = NSHostingController(rootView: view(.panel))
+        let panel = NSHostingController(rootView: view(.panel))
+        // The popover follows the preferred size, which tracks the view's own size, so the panel always has the
+        // height of its content within the screen (STA-17).
+        panel.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = panel
         preferenceChange = preferences.$refreshInterval.dropFirst().sink { [weak self] interval in
             self?.scheduleRefresh(interval)
         }
@@ -159,6 +173,11 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
         StatusView(model: model, preferences: preferences, layout: layout) { [weak self] command, snapshot in
             self?.activate(command, from: snapshot)
         }
+    }
+
+    /// The panel's tallest height on a screen whose visible height is `visibleHeight`, in points.
+    static func panelMaxHeight(visibleHeight: CGFloat) -> CGFloat {
+        max(StatusLayout.panelShortestMaxHeight, visibleHeight - StatusLayout.panelScreenInset)
     }
 
     // MARK: The panel
@@ -175,8 +194,10 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
             popover.contentViewController?.view.window?.makeKey()
             return true
         }
-        availableHeight = max(300, (window.screen?.visibleFrame.height ?? 800) - 70)
-        sizePanel(for: model.snapshot)
+        let maxHeight = Self.panelMaxHeight(visibleHeight: window.screen?.visibleFrame.height ?? ScreenRoom.visibleHeight)
+        if model.maxHeight != maxHeight { model.maxHeight = maxHeight }
+        // The preferred size follows a layout, so the panel opens at its current content's size.
+        popover.contentViewController?.view.layoutSubtreeIfNeeded()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
         return popover.isShown
@@ -194,19 +215,23 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
 
     // MARK: The window
 
-    /// The status window, created once. It can be made wider, stays open behind other apps, and keeps its
-    /// place between launches.
+    /// The status window, created once. It opens tall enough for its content with the sections closed, up to the
+    /// screen's visible height (STA-17), can be resized and made wider, stays open behind other apps, and keeps the
+    /// place and size the person gave it between launches.
     func makeWindow() -> NSWindow {
         if let window { return window }
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 640),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
+        let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
+        let room = NSWindow.contentRect(forFrameRect: NSRect(x: 0, y: 0, width: StatusLayout.windowWidth,
+                                                             height: ScreenRoom.visibleHeight), styleMask: style).height
+        let size = NSSize(width: StatusLayout.windowWidth, height: min(room, windowContentHeight()))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: style, backing: .buffered, defer: true)
         window.contentView = NSHostingView(rootView: view(.window))
         window.isReleasedWhenClosed = false
         window.hidesOnDeactivate = false
         window.title = model.snapshot.shield.label
         window.delegate = self
         window.center()
-        // Restores the saved frame, if any, and saves each change.
+        // Restores the saved frame, if any, so the person's size wins, and saves each change.
         window.setFrameAutosaveName(Self.windowFrameName)
         self.window = window
         return window
@@ -222,6 +247,13 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
 
     /// Closing hides the window. The app and the connection keep running (STA-12).
     func closeWindow() { window?.performClose(nil) }
+
+    /// The height, in points, the status view needs at the window's first width to show everything without
+    /// scrolling, as it is now, which is with its sections closed until the person opens one.
+    func windowContentHeight() -> CGFloat {
+        NSHostingView(rootView: view(.window).frame(width: StatusLayout.windowWidth).fixedSize(horizontal: false, vertical: true))
+            .fittingSize.height
+    }
 
     /// The window became visible: it shows the current status and refreshes while visible.
     func windowDidShow() {
@@ -260,22 +292,6 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
         let snapshot = readSnapshot()
         model.snapshot = snapshot
         window?.title = snapshot.shield.label
-        sizePanel(for: snapshot)
-    }
-
-    /// The panel's height for `snapshot`: more room for instructions and recovery controls as soon as they
-    /// appear.
-    static func panelHeight(for snapshot: StatusSnapshot) -> CGFloat {
-        let needsRoom = snapshot.shield.needsSetup || snapshot.display.connection == .actionRequired
-            || (snapshot.display.connection != .connected && snapshot.display.problem != nil)
-        return needsRoom ? StatusModel.actionHeight : StatusModel.compactHeight
-    }
-
-    /// Sizes the panel for `snapshot`, within the screen.
-    private func sizePanel(for snapshot: StatusSnapshot) {
-        let size = NSSize(width: StatusLayout.width, height: min(Self.panelHeight(for: snapshot), availableHeight))
-        if model.height != size.height { model.height = size.height }
-        if popover.contentSize != size { popover.contentSize = size }
     }
 
     private func scheduleRefresh(_ interval: DisplayRefreshInterval) {
