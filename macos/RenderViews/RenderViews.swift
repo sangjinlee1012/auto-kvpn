@@ -168,9 +168,21 @@ struct RenderViews {
             textDueAt: now.addingTimeInterval(-10), entry: .automatic(late: true)))))
         let notificationsOff = Readiness.Shortfall(label: "Notifications off",
             detail: "Allow notifications to get an alert when Auto KVPN needs your attention.", fix: .allowNotifications)
+        // The widest action row a state offers: a Messages fix, Enter Verification Code… and Disconnect.
+        let typedWithoutMessages = machine(signingIn(.awaitingCode(CodeWait(
+            deadline: now.addingTimeInterval(SignIn.attemptLength - 40), prompt: WorkID(value: 8),
+            textDueAt: now.addingTimeInterval(-10), entry: .manual(unreadable: .permission)))))
+        let passwordMissing = Readiness.Shortfall(label: "KAIST password", detail: "KAIST account not saved.", fix: .account)
+        let consent = machine(signingIn(.awaitingConsent(Consent(deadline: now.addingTimeInterval(SignIn.attemptLength - 40)))))
+        let offline = machine(.waiting(Waiting(problem: .internetUnreachable(service: "Wi-Fi"), retryAt: now.addingTimeInterval(20))))
         let panels: [(String, StatusSnapshot)] = [
             ("status-off", snapshot(machine(nil))),
+            ("status-setup-required", snapshot(machine(nil), readiness: readiness((.password, .problem(passwordMissing))))),
+            ("status-connecting", snapshot(machine(signingIn(.started)))),
+            ("status-waiting", snapshot(offline)),
             ("status-action-required-late-text", snapshot(lateText)),
+            ("status-action-required-widest-row", snapshot(typedWithoutMessages)),
+            ("status-replace-session", snapshot(consent)),
             ("status-renewing", snapshot(machine(signingIn(.started), renewal: true))),
             ("status-connected-readiness-problem", snapshot(machine(connected), readiness: readiness((.notifications, .problem(notificationsOff))))),
             ("status-connected-history", snapshot(machine(connected), statistics: history())),
@@ -194,7 +206,7 @@ struct RenderViews {
         let setup = SetupModel(controller: controller, checks: checks, appVersion: applicationVersion)
         setup.refresh()
         let store = ActivityStore(path: folder.appendingPathComponent("no-activity/activity.sqlite3").path)
-        for tab in ["setup", "general"] {
+        for tab in ["setup", "general", "account", "activity"] {
             setup.tab = tab
             try render(SettingsView(model: setup, preferences: preferences, activityStore: store),
                        size: NSSize(width: 520, height: 460), named: "settings-\(tab)", in: folder)

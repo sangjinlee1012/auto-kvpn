@@ -60,13 +60,18 @@ Offline tests show that the transitions and invariants hold against stand-ins. T
 
 | Picture | Shows |
 | --- | --- |
-| `status-off-*.png` | The panel when no connection is requested |
+| `status-off-*.png` | The panel when no connection is requested, with **Connect** |
+| `status-setup-required-*.png` | Setup required for a missing account: no action row, and the fix in the readiness line |
+| `status-connecting-*.png` | Connecting during a sign-in, with **Disconnect** alone at the right of the action row |
+| `status-waiting-*.png` | Waiting while the internet does not answer, with **Open Network Settings…**, **Retry Now** and **Disconnect** |
 | `status-action-required-late-text-*.png` | Action required when the KVPN text is late, with **Enter Verification Code…** and the deadline |
+| `status-action-required-widest-row-*.png` | The widest action row, **Open Full Disk Access Settings…** and **Enter Verification Code…** beside **Disconnect**, continued on a second line |
+| `status-replace-session-*.png` | A session confirmation, with **Replace Other Session** and **Disconnect** |
 | `status-renewing-*.png` | Renewing during a renewal's sign-in |
 | `status-connected-readiness-problem-*.png` | Connected with one readiness problem and its fix in the readiness line |
-| `status-connected-history-*.png` | Connected and ready, with an hour of history, a recovery and event ticks |
+| `status-connected-history-*.png` | Connected and ready, with **Renew Session…** and **Disconnect**, an hour of history, a recovery and event ticks |
 | `window-connected-history-720-*.png` | The same status in the window at 720 points, with the wider history bar |
-| `settings-setup-*.png`, `settings-general-*.png` | Setup with mixed readiness states, and General with **Show Auto KVPN in** and **Appearance** |
+| `settings-setup-*.png`, `settings-general-*.png`, `settings-account-*.png`, `settings-activity-*.png` | Setup with mixed readiness states and its small item actions, General with **Show Auto KVPN in** and **Appearance**, Account with a saved account, and Activity while it reads the saved record |
 | `menu-bar-shields-*.png` | The menu bar shield of every state, in color and monochrome, as a light or a dark menu bar draws it |
 | `dock-*.png` | The Dock icon's state badge in color and monochrome, which looks the same in both appearances |
 
