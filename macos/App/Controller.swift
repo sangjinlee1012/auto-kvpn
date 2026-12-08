@@ -159,11 +159,14 @@ final class Controller {
             signInSettings.realm = account.realm
             do {
                 guard let password = connectionPassword else { throw KVPNError.message("No password in memory.") }
-                try authentication.start(settings: signInSettings, password: password, expiresAt: deadline) { [weak self] value in
+                try authentication.start(settings: signInSettings, password: password, expiresAt: deadline, event: { [weak self] value in
                     if value["event"] as? String == "ended" { self?.send(.workerEnded(id)); return }
-                    guard let message = WorkerMessage(worker: value) else { return }
+                    guard let message = WorkerMessage(worker: value) else {
+                        self?.note(WorkerMessage.unreadable(worker: value))
+                        return
+                    }
                     self?.send(.worker(id, message))
-                }
+                }, note: { [weak self] in self?.note($0) })
             } catch {
                 note("The sign-in worker could not start: \(error.localizedDescription)")
                 send(.worker(id, .failed(.couldNotStart)))

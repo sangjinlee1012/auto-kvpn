@@ -97,6 +97,20 @@ struct ControllerTests {
         ])
     }
 
+    /// A worker line the app does not read is noted, naming a known kind and never the text of an unknown one,
+    /// and the worker's own diagnostic reaches the same messages.
+    @Test func unreadableWorkerEventsAreNotedWithoutTheirText() {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        fixture.authentication.event?(["event": "fixture-secret"])
+        #expect(fixture.controller.activity.last?.hasSuffix("The sign-in worker sent an event of a kind this app does not know. It was not read.") == true)
+        fixture.authentication.event?(["event": "replacement"])
+        #expect(fixture.controller.activity.last?.hasSuffix("The sign-in worker sent a replacement event whose fields this app cannot read. It was not read.") == true)
+        fixture.authentication.note?("The sign-in worker exited with status 1 without reporting a result.")
+        #expect(fixture.controller.activity.last?.hasSuffix("without reporting a result.") == true)
+        #expect(!fixture.controller.activity.contains { $0.contains("fixture-secret") })
+    }
+
     /// Checks SGN-8.
     @Test func renewalReusesTheCredentialUntilDisconnectOrAnAccountRejection() {
         let fixture = ControllerFixture()

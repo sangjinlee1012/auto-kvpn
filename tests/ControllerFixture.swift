@@ -10,12 +10,15 @@ final class FakeAuthentication: AuthenticationSession {
     var submitted = 0
     var cancellations = 0
     var event: (([String: Any]) -> Void)?
+    var note: ((String) -> Void)?
     /// The settings of the last start, which carry the Automatic SMS setting to the worker.
     var settings: AccountSettings?
-    func start(settings: AccountSettings, password: String, expiresAt: Date, event: @escaping ([String: Any]) -> Void) throws {
+    func start(settings: AccountSettings, password: String, expiresAt: Date,
+               event: @escaping ([String: Any]) -> Void, note: @escaping (String) -> Void) throws {
         starts += 1
         self.settings = settings
         self.event = event
+        self.note = note
     }
     func submit(code: String) throws { submitted += 1 }
     func confirmReplacement() throws { confirmations += 1 }
