@@ -24,19 +24,28 @@ struct ReservedLines: View {
     let lines: [String]
     let capacity: Int
     let role: TextRole
+    /// Given when the last line is a way to more, such as "and 8 more": the line then draws as a link-like inline
+    /// action that runs this.
+    var lastAction: (() -> Void)?
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             column(Array(repeating: "M", count: capacity)).hidden().accessibilityHidden(true)
-            column(Array(lines.prefix(capacity)))
+            column(Array(lines.prefix(capacity)), lastAction: lastAction)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func column(_ texts: [String]) -> some View {
+    private func column(_ texts: [String], lastAction: (() -> Void)? = nil) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            ForEach(Array(texts.enumerated()), id: \.offset) { _, line in
-                Text(line).textRole(role).lineLimit(1).minimumScaleFactor(0.85).truncationMode(.middle)
+            ForEach(Array(texts.enumerated()), id: \.offset) { index, line in
+                if let lastAction, index == texts.count - 1 {
+                    // The line's own room, so a line that becomes an action does not change the slot's height.
+                    Text(line).textRole(role).lineLimit(1).hidden().accessibilityHidden(true)
+                        .overlay(alignment: .leading) { Button(line, action: lastAction).inlineAction(.borderless).fixedSize() }
+                } else {
+                    Text(line).textRole(role).lineLimit(1).minimumScaleFactor(0.85).truncationMode(.middle)
+                }
             }
         }
     }

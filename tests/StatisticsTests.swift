@@ -227,6 +227,13 @@ struct StatisticsTests {
         #expect(lines.count == HistoryInspection.eventLines)
         #expect(lines[0] == ReadingFormat.time(time.addingTimeInterval(4), relativeTo: time, seconds: true) + " · You chose Retry Now")
         #expect(lines.last == "and 4 more")
+        // The count line is the way to all of them: every event, then the line that folds them again.
+        let all = HistoryInspection.lines(for: tick, relativeTo: time, all: true)
+        #expect(all.count == marks.count + 1 && all.last == HistoryInspection.fold)
+        #expect(Array(all.prefix(2)) == Array(lines.prefix(2)))
+        // A mark that already lists everything has nothing to fold.
+        let few = HistoryTick(x: 0, marks: Array(marks.prefix(3)))
+        #expect(HistoryInspection.lines(for: few, relativeTo: time, all: true) == HistoryInspection.lines(for: few, relativeTo: time))
     }
 
     /// Pointing at a place on the bar shows exactly what clicking there selects: the state at that time, then the

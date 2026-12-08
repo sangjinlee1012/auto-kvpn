@@ -82,14 +82,19 @@ struct ConnectionTimeline: View {
     /// `pointerX` starts the bar with the pointer that many points from its left edge, as while hovering. The app
     /// starts without, and the view pictures and tests use it.
     init(statistics: Statistics, at: Date, period: HistoryPeriod, selectedTime: Binding<Date?>, summary: [String] = [],
-         pointerX: Double? = nil) {
+         pointerX: Double? = nil, showsAllEvents: Bool = false) {
         self.statistics = statistics
         self.summary = summary
         self.at = at
         self.period = period
         _selectedTime = selectedTime
         _hoverX = State(initialValue: pointerX)
+        _showsAllEvents = State(initialValue: showsAllEvents)
     }
+
+    /// The person chose the count line of the selected mark, such as "and 8 more", and sees all its events until
+    /// they fold them or select another time.
+    @State private var showsAllEvents: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -157,9 +162,12 @@ struct ConnectionTimeline: View {
             }.textRole(.chartLabel).foregroundStyle(.secondary)
             // The selection area is a slot (STA-18): it keeps the room of the most it shows, a selected time with
             // a merged tick's events, and Clear Selection keeps its place, shown only with a selection. So pointing
-            // at a tick, selecting and clearing never move a view or resize the panel.
+            // at a tick, selecting and clearing never move a view or resize the panel. The count line of a selected
+            // mark is the way to all its events: choosing it makes the slot as tall as they need, which is the
+            // person's own change, and it keeps that height while the pointer previews other times.
             HStack(alignment: .top, spacing: 8) {
-                ReservedLines(lines: selectionLines, capacity: HistoryInspection.mostLines, role: .liveNote)
+                ReservedLines(lines: selectionLines, capacity: max(HistoryInspection.mostLines, showsAllEvents ? selectedLines.count : 0),
+                              role: .liveNote, lastAction: hoverX == nil && selectionFolds ? { showsAllEvents.toggle() } : nil)
                     .foregroundStyle(selectedTime == nil && hoverX == nil ? .secondary : .primary)
                 Button("Clear Selection", action: clearSelection)
                     .inlineAction(.borderless)
@@ -180,6 +188,7 @@ struct ConnectionTimeline: View {
             }.padding(.top, 2)
         }
         .onChange(of: period) { _ in clearSelection() }
+        .onChange(of: selectedTime) { _ in showsAllEvents = false }
     }
 
     private func x(of time: Date, width: Double) -> Double {
@@ -194,8 +203,22 @@ struct ConnectionTimeline: View {
     /// The lines under the bar: what the point under the pointer would show if clicked, else the selection, else
     /// the hint and the summary.
     private var selectionLines: [String] {
-        HistoryInspection.lines(pointerX: hoverX, selectedTime: selectedTime, statistics: statistics, at: at, period: period,
-                                width: width, summary: summary)
+        hoverX == nil ? selectedLines
+            : HistoryInspection.lines(pointerX: hoverX, selectedTime: selectedTime, statistics: statistics, at: at, period: period,
+                                      width: width, summary: summary)
+    }
+
+    /// The lines of the selection alone, with all of a mark's events when the person chose to see them.
+    private var selectedLines: [String] {
+        HistoryInspection.lines(pointerX: nil, selectedTime: selectedTime, statistics: statistics, at: at, period: period,
+                                width: width, summary: summary, allEvents: showsAllEvents)
+    }
+
+    /// Whether the selected mark has more events than its lines list, so its last line folds and unfolds them.
+    private var selectionFolds: Bool {
+        guard let selectedTime else { return false }
+        return HistoryInspection.eventCount(at: selectedTime, statistics: statistics, endingAt: at, period: period, width: width)
+            > HistoryInspection.eventLines
     }
 
     private func legend(_ state: ObservedState) -> some View {
@@ -237,8 +260,9 @@ enum HistoryInspection {
 
     /// The lines under the bar: the point under the pointer, at `pointerX` points, while there is one, else the
     /// selected time, else the hint and `summary`. The bar is `width` points wide and ends at `end`.
+    /// With `allEvents`, a selected mark lists every event and ends with the line that folds them again.
     static func lines(pointerX: Double?, selectedTime: Date?, statistics: Statistics, at end: Date, period: HistoryPeriod,
-                      width: Double, summary: [String]) -> [String] {
+                      width: Double, summary: [String], allEvents: Bool = false) -> [String] {
         let ticks = HistoryTick.ticks(statistics.marks, endingAt: end, period: period, width: width)
         let pointed = pointerX.map { time(atX: $0, width: width, ticks: ticks, endingAt: end, period: period) }
         guard let time = pointed ?? selectedTime else { return [hint] + summary }
@@ -248,18 +272,30 @@ enum HistoryInspection {
         // "State at", so the state reads as how the connection was, not as an event like the lines below it.
         var lines = ["State at \(ReadingFormat.time(time, relativeTo: end, seconds: true)): \(state)"]
         if let tick = HistoryTick.tick(at: width * time.timeIntervalSince(start) / period.seconds, in: ticks) {
-            lines += self.lines(for: tick, relativeTo: end)
+            lines += self.lines(for: tick, relativeTo: end, all: allEvents && pointed == nil)
         }
         return lines
     }
 
+    /// How many events the mark at `time` holds, 0 where there is none.
+    static func eventCount(at time: Date, statistics: Statistics, endingAt end: Date, period: HistoryPeriod, width: Double) -> Int {
+        let ticks = HistoryTick.ticks(statistics.marks, endingAt: end, period: period, width: width)
+        let x = width * time.timeIntervalSince(end.addingTimeInterval(-period.seconds)) / period.seconds
+        return HistoryTick.tick(at: x, in: ticks)?.marks.count ?? 0
+    }
+
+    /// The line that folds a mark's events again after all are shown.
+    static let fold = "Show fewer"
+
     /// A tick's events, each with its time, newest first, in at most `eventLines` lines: all of them, or one line
-    /// fewer and a count of the rest, which is then at least two.
-    static func lines(for tick: HistoryTick, relativeTo now: Date) -> [String] {
+    /// fewer and a count of the rest, which is then at least two. With `all`, a mark of more events than its lines
+    /// lists every one and ends with `fold`.
+    static func lines(for tick: HistoryTick, relativeTo now: Date, all: Bool = false) -> [String] {
         let newest = tick.marks.reversed()
-        let listed = newest.count <= eventLines ? eventLines : eventLines - 1
+        let listed = newest.count <= eventLines ? eventLines : all ? newest.count : eventLines - 1
         var lines = newest.prefix(listed).map { "\(ReadingFormat.time($0.time, relativeTo: now, seconds: true)) · \($0.title)" }
         if newest.count > listed { lines.append("and \(newest.count - listed) more") }
+        if all, newest.count > eventLines { lines.append(fold) }
         return lines
     }
 }

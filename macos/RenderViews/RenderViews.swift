@@ -265,6 +265,18 @@ struct RenderViews {
             .padding(20).frame(maxHeight: .infinity, alignment: .top)
         try render(hovered, size: NSSize(width: StatusLayout.width, height: 180), named: "history-hover", in: folder)
 
+        // A selected mark of six events, 20 minutes before the end: folded, with the count line as the way to the
+        // rest, and after choosing it, with every event and the line that folds them again.
+        var busy = history()
+        let burst = now.addingTimeInterval(-20 * 60)
+        busy.recordMarks((0..<6).map { HistoryMark(time: burst.addingTimeInterval(Double($0)), kind: .action(.retryNow)) }, at: now)
+        for (name, all, height) in [("history-events-folded", false, 180.0), ("history-events-all", true, 240.0)] {
+            let view = ConnectionTimeline(statistics: busy, at: now, period: .hour, selectedTime: .constant(burst.addingTimeInterval(5)),
+                                          showsAllEvents: all)
+                .padding(20).frame(maxHeight: .infinity, alignment: .top)
+            try render(view, size: NSSize(width: StatusLayout.width, height: height), named: name, in: folder)
+        }
+
         // The pointer on the merged mark of Connect and its sign-in, 55 minutes before the end, while the recovery is
         // selected: the lines show what a click on the mark would select, the state and both events.
         let hoveredOverSelection = ConnectionTimeline(statistics: history(), at: now, period: .hour,
