@@ -500,8 +500,8 @@ struct LayoutTests {
         return Readiness(states: states)
     }
 
-    /// The states of the view pictures: each with its readiness line, and the connected state with an hour of
-    /// history, a recovery and marks, so every line of the history section shows.
+    /// The states of the view pictures, and the states whose sentences are the longest: each with its readiness line,
+    /// and the connected state with an hour of history, a recovery and marks, so every line of the history section shows.
     private func states() -> [(String, StatusSnapshot)] {
         let network = TunnelNetwork(interface: "utun7", address: "10.1.2.3", dns: ["192.0.2.53"], routes: .split)
         let connected = Phase.connected(Connected(tunnel: TransportID(startedAt: now.addingTimeInterval(-3600)), network: network,
@@ -529,6 +529,10 @@ struct LayoutTests {
              readiness(), Statistics(startedAt: now)),
             ("action required, late text", machine(codeWait(.automatic(late: true))), readiness(), Statistics(startedAt: now)),
             ("action required, widest row", machine(codeWait(.manual(unreadable: .permission))), readiness(), Statistics(startedAt: now)),
+            ("action required, longest sign-in sentence", machine(.blocked(Blocked(problem: .signIn(.pageChanged(.portalCode))))),
+             readiness(), Statistics(startedAt: now)),
+            ("action required, longest network sentence", machine(.blocked(Blocked(problem: .network(.unsupportedConfiguration)))),
+             readiness(), Statistics(startedAt: now)),
             ("replace session", machine(signingIn(.awaitingConsent(Consent(deadline: now.addingTimeInterval(200))))), readiness(),
              Statistics(startedAt: now)),
             ("connected, readiness problem", machine(connected), readiness((.notifications, .problem(notificationsOff))),

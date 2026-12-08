@@ -364,13 +364,19 @@ extension Problem {
     }
 }
 
+extension Problem {
+    /// Where a person reports a failure that repeats and that the app cannot diagnose, without the https:// prefix so
+    /// that it fits a sentence.
+    static let reportPlace = "github.com/sangjinlee1012/auto-kvpn/issues"
+}
+
 extension SignInFailure {
     /// A text that is missing on this Mac is either not forwarded, or it never reached the iPhone because KAIST did
     /// not send it or it is late. The person tells them apart on the iPhone, so every sentence about a missing text
     /// says both (SGN-12).
     static let missingOnIPhoneToo = " If the KVPN text is not on your iPhone either, KAIST did not send it or it has not arrived yet."
     private static let restart = " Start a new sign-in to continue. KAIST may send another text and ask for confirmation again."
-    private static let retry = " Choose Retry Now. If it repeats, report it or use Ivanti."
+    private static let retry = " Choose Retry Now. If it repeats, report it at \(Problem.reportPlace) or use KAIST's official client, Ivanti Secure Access."
 
     var sentence: String {
         switch self {
@@ -501,11 +507,11 @@ extension NetworkFailure {
         case .hookFailed:
             return "The VPN network hook failed. Auto KVPN cleans up and rebuilds the tunnel automatically."
         case .unsupportedConfiguration:
-            return "KVPN supplied an unsupported network configuration. Choose Retry Now to try again. If it repeats, report the failure or use Ivanti."
+            return "KVPN supplied an unsupported network configuration. Choose Retry Now to try again. If it repeats, report it at \(Problem.reportPlace) or use KAIST's official client, Ivanti Secure Access."
         case .runtimeUnavailable:
             return "The installed VPN runtime could not be launched. Run the installer to repair the app and helper, then choose Retry Now."
         case .unclassified:
-            return "The VPN network operation failed without a recognized diagnosis. Choose Retry Now. If it repeats, report the failure with Activity and the installed version."
+            return "The VPN network operation failed without a recognized diagnosis. Choose Retry Now. If it repeats, report it at \(Problem.reportPlace) with Activity and the installed version."
         }
     }
 }

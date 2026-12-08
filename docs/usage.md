@@ -70,7 +70,7 @@ The panel shows the path to KAIST as **Network › Internet › KVPN server › 
 | Another KVPN session is active | Choose **Replace Other Session** only if that session may be disconnected. Otherwise choose **Disconnect**. | The same verified sign-in continues. No second SMS is needed. |
 | Session confirmation expired | Choose **Sign In Again** or **Disconnect**. | A new sign-in may request another SMS, and asks again if KAIST still reports an active session. |
 | Sign-in failed or was interrupted after an SMS request | Choose **Retry Now** when ready. | Automatic sign-in pauses so that codes are not requested again and again. Retry is available at once. |
-| Account, installation or unexpected error | Follow the named action. For a repeated unexpected error, inspect **Settings → Activity → Recent Diagnostic Messages** and report it. | Account errors pause automatic sign-in. Retry is available once the attempt ends. |
+| Account, installation or unexpected error | Follow the named action. For a repeated unexpected error, inspect **Settings → Activity → Recent Diagnostic Messages** and report it at [GitHub Issues](https://github.com/sangjinlee1012/auto-kvpn/issues). | Account errors pause automatic sign-in. Retry is available once the attempt ends. |
 
 **Replace Other Session** confirms the pending sign-in and may end a connection on another device. It uses the time left in the five-minute sign-in attempt, and the panel counts down to that deadline. If it expires, the other session stays active and **Sign In Again** starts a fresh sign-in. Disconnect, account changes, sleep, a network change or an app restart ends the pending confirmation.
 
