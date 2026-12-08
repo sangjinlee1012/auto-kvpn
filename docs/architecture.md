@@ -224,7 +224,7 @@ Live history, probe samples and recent diagnostic messages are held in memory wi
 | KAIST probe budget | 5 s for all DNS servers, each question sent up to three times | One UDP datagram can be lost |
 | Retry delays | 2, 5, 10, 20, then 30 s | Fast first retries, and a cap so a down server is retried twice a minute |
 | Sign-in attempt | 300 s | Long enough to notice a notification and type a code, short enough that a stuck sign-in cannot hold a renewal. The code deadline is the same. |
-| Notification delay | at once when only the person can act, 60 s for a local network problem, 180 s for an unreachable KVPN server, 300 s for an outage without a known cause while online | A dock or Wi-Fi often settles within a minute, and KAIST's server is down for maintenance for minutes at a time |
+| Notification delay | at once when only the person can act, 60 s for a local network problem, 180 s for an unreachable KVPN server, 300 s for an outage without a known cause while online | A dock or Wi-Fi often settles within a minute, and a server's maintenance can last minutes |
 | Route comparison | The first server's share of the 5 s probe budget, per path | As the routine check asks, and bounded |
 | Transport stop | SIGKILL after 8 s | OpenConnect must not hold the helper |
 | Route cleanup pass | starts deletions for at most 8 s | The helper's lock and launchd's ten-second exit limit are not held up. Routes not reached stay in the journal. |
