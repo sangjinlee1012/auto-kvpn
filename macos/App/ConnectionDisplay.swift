@@ -262,7 +262,7 @@ private struct Shown {
             if let problem = signIn.problem { self.init(problem); return }
             switch signIn.step {
             case .awaitingCode:
-                self.init(.connecting, "Waiting for the KAIST text. You may need to confirm an existing session next.")
+                self.init(.connecting, "Waiting for the KVPN text. You may need to confirm an existing session next.")
             case .finishing(after: .code): self.init(.connecting, "Verifying the SMS code.")
             case .finishing(after: .consent):
                 self.init(.connecting, "Finishing the verified sign-in and replacing the other session. No new SMS is needed.")

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The app names each thing one way: "sign-in" for KAIST's sign-in (not "login"), "KVPN text" for KAIST's SMS with the code, "two-factor" instead of "2-factor", and "Settings → Apps → Messages" with arrows as in the guides. "If it keeps not answering" reads "If it still does not answer".
 - Developers: fields that were written and never read are gone: the request and reason of the connection machine's Observing phase, and the helper's own copies of the tunnel's interface and address, whose applied tunnel holds both.
 - Account's new-account form shows no **Cancel** after the saved account is removed while its change form was open, and the change form does not reopen for an account saved later.
 - A Messages database that is busy for one read no longer stops automatic code reading for the rest of the sign-in. The next read, two seconds later, tries again.

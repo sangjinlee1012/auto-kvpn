@@ -177,7 +177,7 @@ struct Readiness: Equatable {
         case .ready(let detail), .unknown(let detail): return detail
         case .problem(let shortfall): return shortfall.detail
         case .offByChoice:
-            return item == .automaticSMS ? "Off by choice. Each sign-in asks you to type the code from the KAIST text."
+            return item == .automaticSMS ? "Off by choice. Each sign-in asks you to type the code from the KVPN text."
                 : "Off by choice. Not needed while you type the codes."
         }
     }
@@ -290,7 +290,7 @@ struct Readiness: Equatable {
         if case .missing(let since)? = requested, lastText.map({ $0 <= since }) ?? true {
             return .problem(Shortfall(label: "Requested KVPN text not received",
                 detail: "The last requested KVPN text did not reach this Mac before the sign-in's deadline. If it is on your "
-                    + "iPhone, check Settings > Apps > Messages > Text Message Forwarding for this Mac."
+                    + "iPhone, check Settings → Apps → Messages → Text Message Forwarding for this Mac."
                     + SignInFailure.notSentByKAIST, fix: .messages))
         }
         switch check {
@@ -298,7 +298,7 @@ struct Readiness: Equatable {
             return lastText.map { .ready(delivered($0, now: now)) } ?? .checking
         case .unreadable(.noMessages)?:
             return .problem(Shortfall(label: "No texts on this Mac",
-                detail: "Messages on this Mac has no texts. On your iPhone, turn on Settings > Apps > Messages > Text "
+                detail: "Messages on this Mac has no texts. On your iPhone, turn on Settings → Apps → Messages → Text "
                     + "Message Forwarding for this Mac.", fix: .messages))
         case .unreadable(.permission)?, .unreadable(.database)?, .failed?:
             return .unknown("Whether KVPN texts reach this Mac is not known while Messages cannot be read.")

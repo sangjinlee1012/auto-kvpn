@@ -61,7 +61,7 @@ struct DisplayTests {
         Row(name: "SMS requested", phase: signingIn(.requestingSMS(at: now)), connection: .connecting,
             sentence: "Signing in to KAIST.", problem: nil, fix: nil, actions: [.disconnect]),
         Row(name: "automatic code", phase: signingIn(.awaitingCode(Self.codeWait(.automatic(late: false)))),
-            connection: .connecting, sentence: "Waiting for the KAIST text. You may need to confirm an existing session next.",
+            connection: .connecting, sentence: "Waiting for the KVPN text. You may need to confirm an existing session next.",
             problem: nil, fix: nil, actions: [.disconnect, .enterCode(promptID)]),
         Row(name: "automatic code with a late text", phase: signingIn(.awaitingCode(Self.codeWait(.automatic(late: true)))),
             connection: .actionRequired, sentence: nil, problem: .signIn(.textNotArrived(deadline: codeDeadline)),

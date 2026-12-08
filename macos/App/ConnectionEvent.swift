@@ -108,7 +108,7 @@ struct SignInSession: Equatable, CustomStringConvertible, CustomDebugStringConve
     var debugDescription: String { description }
 }
 
-/// Six digits from a KAIST text. A secret, so its description is redacted (PRG-5).
+/// Six digits from a KVPN text. A secret, so its description is redacted (PRG-5).
 struct SMSCode: Equatable, CustomStringConvertible, CustomDebugStringConvertible {
     let digits: String
 

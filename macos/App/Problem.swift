@@ -283,7 +283,7 @@ extension Problem {
         case .choiceNotSaved(.disconnect): return "Disconnect could not be saved. Free disk space and choose Disconnect again."
         case .signIn(let failure): return failure.sentence
         case .helperUnanswered:
-            return "The Auto KVPN system helper did not answer. If it keeps not answering, repair the installation."
+            return "The Auto KVPN system helper did not answer. If it still does not answer, repair the installation."
         case .helperIncompatible(let found):
             let helper = found.map { "speaks protocol \($0)" } ?? "does not state its protocol"
             return "The system helper \(helper) and this app speaks \(FormatVersions.helperProtocol). Run the installer to update both together."
@@ -385,7 +385,7 @@ extension SignInFailure {
             return cause + " An SMS was already requested. Automatic sign-in is paused to avoid repeated codes. Choose Retry Now to try again."
         case .serviceRejected(let status): return "The sign-in service returned HTTP \(status)."
         case .accountRejected:
-            return "The gateway rejected the login: wrong password, a locked account, or the sign-in took too long."
+            return "The gateway rejected the sign-in: wrong password, a locked account, or the sign-in took too long."
         case .codeRequestRefused:
             return "KAIST did not accept the request for an SMS code. Choose Retry Now to request again, or check the KAIST VPN web page."
         case .codeTimedOut(let reason):
@@ -424,11 +424,11 @@ extension GatewayStep {
         case .noticeDestination: return "Unexpected gateway notice destination. Stopped before sign-in."
         case .noticeRedirect: return "Unexpected redirect after the gateway notice. Stopped before sign-in."
         case .loginForm:
-            return "The gateway did not show a login form (maintenance, a notice, or a changed page). No code was requested."
-        case .loginDestination: return "Unexpected login form destination. Stopped before sign-in."
-        case .sessionCookie: return "The login did not return a session cookie. The sign-in page may have changed."
+            return "The gateway did not show a sign-in form (maintenance, a notice, or a changed page). No code was requested."
+        case .loginDestination: return "Unexpected sign-in form destination. Stopped before sign-in."
+        case .sessionCookie: return "The sign-in did not return a session cookie. The sign-in page may have changed."
         case .portalCode:
-            return "The 2-factor portal returned no correlation code. Check that this KAIST ID is registered for 2-factor sign-in."
+            return "The two-factor portal returned no correlation code. Check that this KAIST ID is registered for two-factor sign-in."
         case .verificationResponse: return "The verification service did not return the expected sign-in response."
         case .oauthStatus: return "The verification result page returned an error."
         case .oauthToken: return "The code was accepted, but the verification result page held no second-factor token."
@@ -448,7 +448,7 @@ extension SMSReason {
                 + "KVPN in Full Disk Access, and the code is read as soon as macOS allows it. Or enter the code by hand."
         case .noMessages:
             return "Messages on this Mac has no texts, so the SMS code cannot be read automatically. On your iPhone, turn on "
-                + "Settings > Apps > Messages > Text Message Forwarding for this Mac, and the code is read when it arrives. "
+                + "Settings → Apps → Messages → Text Message Forwarding for this Mac, and the code is read when it arrives. "
                 + "Or enter the code by hand."
         case .noSender:
             return "Auto KVPN could not tell which sender sends KVPN codes: Messages holds no KVPN code text from the last "
