@@ -68,9 +68,8 @@ struct StatusView: View {
     @ObservedObject var preferences: DisplayPreferences
     let layout: StatusLayout
     let perform: (StatusCommand, StatusSnapshot) -> Void
-    /// The height the scroll area asks of its host, from its scroll position to its content's end, and the footer's
-    /// height with its divider, in points, as last laid out, or nil before the first layout. The panel and the window
-    /// take their sum, up to the screen's room.
+    /// The height of the scroll area's content and the footer's height with its divider, in points, as last laid
+    /// out, or nil before the first layout. The panel and the window take their sum, up to the screen's room.
     @State private var scrollHeight: CGFloat?
     @State private var footerHeight: CGFloat?
 
@@ -78,7 +77,7 @@ struct StatusView: View {
         let shown = model.snapshot
         let content = VStack(spacing: 0) {
             // Each opening of the panel starts at the top. The window keeps its place when the panel opens.
-            // The height is kept only up to the screen's room, so scrolling a host that fills it changes nothing here.
+            // The height is kept only up to the screen's room.
             ScrollArea(margin: StatusLayout.margin, topRequest: layout == .panel ? model.opening : 0,
                        hostHeight: { scrollHeight = min($0, maxHeight - (footerHeight ?? 0)) }) {
                 StatusCard(snapshot: shown, period: $model.period, showsRecentProblems: $model.showsRecentProblems,
@@ -109,8 +108,7 @@ struct StatusView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footerHeight = $0 }
         }
         .transaction { $0.animation = nil }
-        // The height of the content from the scroll position to its end, up to what the screen leaves. Before the
-        // first layout it is left to the host.
+        // The content's height, up to what the screen leaves. Before the first layout it is left to the host.
         let fitted = scrollHeight.flatMap { area in footerHeight.map { min(area + $0, maxHeight) } }
         switch layout {
         case .panel:

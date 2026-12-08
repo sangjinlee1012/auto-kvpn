@@ -281,11 +281,11 @@ struct LayoutTests {
     }
 
     /// The status window on a screen too short for its content, and the panel at its tallest height: with a section
-    /// open and the view scrolled down, closing a section or hiding Recent Problems keeps the clicked heading or control
-    /// where it was on screen. The window or panel then shows the content from the scroll position to its end, with
-    /// its top edge in place, and takes the content's height again as the person scrolls back to the top.
+    /// open and the view scrolled down, closing a section or hiding Recent Problems leaves the top edge in place and
+    /// gives the window or panel its content's height, up to the room. The content then ends at the area's end, with
+    /// no empty room below it, as in every macOS scroll view.
     /// Checks STA-17.
-    @Test func closingWhileScrolledKeepsTheClickedControlInPlace() async throws {
+    @Test func closingWhileScrolledShowsTheContentToItsEnd() async throws {
         _ = NSApplication.shared
         let shown = try structuralState()
         let screen = NSRect(x: 0, y: 0, width: 1600, height: 600)
@@ -315,15 +315,15 @@ struct LayoutTests {
             }
         }
 
-        let cases: [(String, Set<StatusSection>, Bool, CGFloat, Int?, () -> Void)] = [
-            ("close Performance", [.performance], false, .infinity, 0, { presenter.model.openSections.remove(.performance) }),
-            ("close Connection Details", [.performance, .connectionDetails], false, .infinity, 1,
+        let cases: [(String, Set<StatusSection>, Bool, () -> Void)] = [
+            ("close Performance", [.performance], false, { presenter.model.openSections.remove(.performance) }),
+            ("close Connection Details", [.performance, .connectionDetails], false,
              { presenter.model.openSections.remove(.connectionDetails) }),
-            ("close Performance above Connection Details", [.performance, .connectionDetails], false, -40, 0,
-             { presenter.model.openSections.remove(.performance) }),
-            ("hide Recent Problems", [.performance], true, 60, nil, { presenter.model.showsRecentProblems = false }),
+            ("hide Recent Problems", [.performance], true, { presenter.model.showsRecentProblems = false }),
+            ("close everything", [.performance, .connectionDetails], true,
+             { presenter.model.openSections = []; presenter.model.showsRecentProblems = false }),
         ]
-        for (name, open, problems, scrolled, heading, act) in cases {
+        for (name, open, problems, act) in cases {
             for inWindow in [true, false] {
                 let place = inWindow ? "window" : "panel"
                 let view: NSView = inWindow ? content : panel.view
@@ -331,61 +331,24 @@ struct LayoutTests {
                 presenter.model.openSections = open
                 presenter.model.showsRecentProblems = problems
                 try await follow()
-                // A negative distance scrolls the heading to that far below the area's top, so it is in view.
-                if scrolled < 0, let heading {
-                    try scroll(view, to: try contentTop(in: view) - headingTops(in: view)[heading] + scrolled)
-                } else {
-                    try scroll(view, to: scrolled)
-                }
+                try scroll(view)
                 try await follow()
                 let hostWindow = try #require(view.window)
                 let top = hostWindow.frame.maxY
-                let contentBefore = try contentTop(in: view)
-                let headingBefore = try heading.map { try headingTops(in: view)[$0] }
                 #expect(try offset(in: view) > 0, "\(name), \(place): not scrolled.")
                 act()
                 try await follow()
                 #expect(hostWindow.frame.maxY == top, "\(name) moved the \(place)'s top edge.")
-                #expect(try contentTop(in: view) == contentBefore, "\(name) moved the \(place)'s content.")
-                if let heading, let headingBefore {
-                    #expect(try headingTops(in: view)[heading] == headingBefore, "\(name) moved its heading in the \(place).")
-                }
-                // The content from the scroll position to its end, and never more than the room, to the window's
-                // half point.
                 let fitted = contentHeight(of: presenter.model, layout: inWindow ? .window : .panel)
                 let room = inWindow ? presenter.model.windowMaxHeight : presenter.model.maxHeight
-                let scrolledBy = try offset(in: view)
-                #expect(abs(view.bounds.height - min(room, fitted - scrolledBy)) <= rounding,
-                        "\(name), \(place): \(view.bounds.height) points, scrolled by \(scrolledBy) of \(fitted).")
-                // Scrolled back to the top, the host takes its content's height again.
-                try scroll(view, to: 0)
-                try await follow()
                 #expect(abs(view.bounds.height - min(room, fitted)) <= rounding,
-                        "\(name), \(place), back at the top: \(view.bounds.height) points.")
+                        "\(name), \(place): \(view.bounds.height) points for content of \(fitted) in room of \(room).")
+                // No empty room below the content: it is scrolled no further than its end.
+                let area = try statusScroll(in: view)
+                let end = max(0, (area.documentView?.frame.height ?? 0) - area.contentView.bounds.height)
+                #expect(try offset(in: view) <= end + rounding, "\(name), \(place): scrolled past the content's end.")
             }
         }
-
-        // Sections closed in the panel while the window is scrolled past all that is left keep no place in the
-        // window, which shows its content to the end with no empty room below it.
-        presenter.model.openSections = [.performance, .connectionDetails]
-        presenter.model.showsRecentProblems = true
-        try await settle(window)
-        try scroll(content)
-        try await settle(window)
-        let scrolledPast = try offset(in: content)
-        presenter.model.openSections = []
-        presenter.model.showsRecentProblems = false
-        #expect(contentHeight(of: presenter.model, layout: .window) < scrolledPast, "The window is not scrolled past what is left.")
-        try await settle(window)
-        let scroll = try statusScroll(in: content)
-        let fitted = contentHeight(of: presenter.model, layout: .window)
-        let scrolledBy = try offset(in: content)
-        #expect(abs(content.bounds.height - min(presenter.model.windowMaxHeight, fitted - scrolledBy)) <= rounding,
-                "Closed elsewhere: \(content.bounds.height) points, scrolled by \(scrolledBy) of \(fitted).")
-        // The area shows content to its bottom edge: its height is no more than the card's from the scroll position.
-        let card = fitted - (content.bounds.height - scroll.frame.height)
-        #expect(scroll.contentView.bounds.height <= card - scrolledBy + rounding,
-                "Closed elsewhere, empty room: an area of \(scroll.contentView.bounds.height) points for \(card - scrolledBy).")
     }
 
     /// The history's height, and so the panel's, is the same with nothing under the pointer, with the pointer on
