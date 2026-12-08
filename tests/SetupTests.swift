@@ -164,6 +164,24 @@ struct SetupTests {
         #expect(fixture.authentication.settings?.automaticSMS == false)
     }
 
+    /// An Automatic SMS setting that cannot be saved keeps the saved value and says why in its item and the
+    /// diagnostic messages. The next save that succeeds ends the sentence.
+    @Test func automaticSMSThatCannotBeSavedSaysWhy() throws {
+        let fixture = ControllerFixture()
+        let checks = SetupChecks(password: { _ in .readable }, messages: { $0(.read(lastText: nil)) },
+                                 notifications: { $0(.enabled) })
+        let model = Self.model(fixture, checks: checks)
+        fixture.saveError = KVPNError.message("Preferences could not be written.")
+        #expect(throws: KVPNError.self) { try model.setAutomaticSMS(false) }
+        #expect(fixture.controller.settings.automaticSMS)
+        #expect(model.feedback[.automaticSMS]?.text == "Preferences could not be written.")
+        #expect(fixture.controller.activity.last?.hasSuffix("Automatic SMS could not be turned off: Preferences could not be written.") == true)
+        fixture.saveError = nil
+        try model.setAutomaticSMS(false)
+        #expect(!fixture.saved.automaticSMS)
+        #expect(model.feedback[.automaticSMS] == nil)
+    }
+
     @Test func deniedNotificationsDoNotBlockCompletedSetup() {
         let fixture = ControllerFixture()
         let checks = SetupChecks(password: { _ in .readable }, messages: { $0(.read(lastText: nil)) },
@@ -220,8 +238,8 @@ struct SetupTests {
 
     /// Every place that reports what an action did ends its feedback by one rule (`Feedback`): the next action in
     /// the place replaces it, leaving the tab, closing Settings or opening the panel again ends it, and it ends
-    /// `Feedback.lifetime` seconds after it appeared. The places: Setup's test notification, Account's Save and
-    /// Allow Keychain Access, Activity's Clear Activity and the panel's comparison note.
+    /// `Feedback.lifetime` seconds after it appeared. The places: Setup's test notification and Automatic SMS,
+    /// Account's Save and Allow Keychain Access, Activity's Clear Activity and the panel's comparison note.
     /// Checks STA-18.
     @Test func everyFeedbackEndsByOneRule() throws {
         let fixture = ControllerFixture()
@@ -236,6 +254,9 @@ struct SetupTests {
         try model.allowKeychainAccess()
         // Clear Activity reports its failure through the same call from its view.
         model.report("Saved activity could not be cleared.", in: .activity)
+        fixture.saveError = KVPNError.message("Preferences could not be written.")
+        #expect(throws: KVPNError.self) { try model.setAutomaticSMS(false) }
+        fixture.saveError = nil
         #expect(Set(model.feedback.keys) == Set(FeedbackPlace.allCases))
         #expect(model.feedback[.testNotification]?.text == "macOS accepted the test. Look for a banner.")
         #expect(model.feedback[.account]?.text == "Keychain access is ready.")

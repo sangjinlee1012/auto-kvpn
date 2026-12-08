@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- When the **Automatic SMS** setting cannot be saved, Setup says why in that item's sentence and **Recent Diagnostic Messages** keeps it. The switch kept its saved value without a word before.
 - A sign-in that ends with "Sign-in ended without a session" now leaves the reason in **Recent Diagnostic Messages**: the worker's exit status, and the exception and the file, line and function of the innermost frames from its error output, never its text. Worker output the app does not read is noted the same way.
 - The build stops before compiling when the first `python3` on `PATH` is older than 3.10, such as Apple's `/usr/bin/python3`, and says to run `brew install python` with Homebrew's bin before `/usr/bin`. Such a build used to install an app whose every sign-in ended at once.
 - Developers: the tests compile with Swift 6.1, the compiler of the CI runner. Four tests called the result of `#require` directly, which crashes that compiler.

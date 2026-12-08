@@ -208,18 +208,27 @@ struct SetupView: View {
                     if let fix = readiness.fix(item) { Button(fix.title) { model.perform(fix) }.inlineAction() }
                     actions(item)
                 }.reservesInlineActionHeight()
-                // The test's feedback stands in the item's own sentence for its lifetime, so no row moves and no room
-                // waits empty under Notifications (STA-18).
-                FeedbackSentence(feedback: item == .notifications ? model.feedback[.testNotification] : nil,
-                                 resting: readiness.detail(item), role: .note)
+                // An item's feedback, the test's result or why Automatic SMS was not saved, stands in its own
+                // sentence for its lifetime, so no row moves and no room waits empty under it (STA-18).
+                FeedbackSentence(feedback: feedback(item), resting: readiness.detail(item), role: .note)
                     .foregroundStyle(.secondary)
             }
         }.textRole(.sentence)
     }
 
+    /// The feedback of the action an item offers.
+    private func feedback(_ item: Readiness.Item) -> Feedback? {
+        switch item {
+        case .notifications: return model.feedback[.testNotification]
+        case .automaticSMS: return model.feedback[.automaticSMS]
+        default: return nil
+        }
+    }
+
     @ViewBuilder private func actions(_ item: Readiness.Item) -> some View {
         switch item {
         case .automaticSMS:
+            // A setting that could not be saved shows why as the item's feedback, and the switch keeps the saved value.
             Toggle("Automatic SMS", isOn: Binding(get: { model.controller.settings.automaticSMS },
                                                   set: { try? model.setAutomaticSMS($0) }))
                 .labelsHidden().toggleStyle(.switch).inlineControl()

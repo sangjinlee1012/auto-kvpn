@@ -36,6 +36,8 @@ enum TestNotificationState: Equatable {
 enum FeedbackPlace: CaseIterable {
     /// Setup's Send Test Notification.
     case testNotification
+    /// Setup's Automatic SMS switch, when its setting could not be saved.
+    case automaticSMS
     /// Account's Save and Allow Keychain Access.
     case account
     /// Activity's Clear Activity.
@@ -171,10 +173,19 @@ final class SetupModel: ObservableObject {
         }
     }
 
-    /// The Automatic SMS setting. Off: the next sign-in asks for a typed code, and Messages is not read.
+    /// The Automatic SMS setting. Off: the next sign-in asks for a typed code, and Messages is not read. When it
+    /// cannot be saved, the switch keeps the saved value, and the item's feedback and the diagnostic messages say
+    /// why, also when this throws.
     func setAutomaticSMS(_ on: Bool) throws {
-        try controller.setAutomaticSMS(on)
-        refresh()
+        do {
+            try controller.setAutomaticSMS(on)
+            report(nil, in: .automaticSMS)
+            refresh()
+        } catch {
+            report(error.localizedDescription, in: .automaticSMS)
+            controller.note("Automatic SMS could not be turned \(on ? "on" : "off"): \(error.localizedDescription)")
+            throw error
+        }
     }
 
     private func finishCheck() {
