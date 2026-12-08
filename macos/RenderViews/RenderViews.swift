@@ -158,10 +158,11 @@ struct RenderFailure: Error, CustomStringConvertible {
 /// The status view of `snapshot` as `layout` frames it, on the smallest screen the panel is laid out for, with
 /// `openSections` open.
 func statusView(_ snapshot: StatusSnapshot, layout: StatusLayout, preferences: DisplayPreferences,
-                openSections: Set<StatusSection> = []) -> StatusView {
+                openSections: Set<StatusSection> = [], selectedTime: Date? = nil) -> StatusView {
     let model = StatusModel(snapshot)
     model.maxHeight = StatusPresenter.panelMaxHeight(visibleHeight: ScreenRoom.smallestVisibleHeight)
     model.openSections = openSections
+    model.selectedTime = selectedTime
     return StatusView(model: model, preferences: preferences, layout: layout) { _, _ in }
 }
 
@@ -229,6 +230,11 @@ struct RenderViews {
         for (name, shown) in panels {
             try render(statusView(shown, layout: .panel, preferences: preferences), named: name, in: folder)
         }
+        // The same panel with the merged mark of Connect and its sign-in selected, which shows the most lines under
+        // the bar. It has the size of the panel without a selection (STA-18).
+        try render(statusView(snapshot(machine(connected), statistics: history()), layout: .panel, preferences: preferences,
+                              selectedTime: now.addingTimeInterval(-55 * 60)),
+                   named: "status-connected-history-selected", in: folder)
         // Performance open is taller than the smallest screen leaves, so the panel scrolls, with the scroller in
         // the panel's margin beside the readings.
         try render(statusView(snapshot(machine(connected), statistics: history()), layout: .panel, preferences: preferences,

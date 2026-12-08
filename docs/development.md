@@ -75,6 +75,7 @@ Each picture has the size the app gives the view: its content's own size, within
 | `status-renewing-*.png` | Renewing during a renewal's sign-in |
 | `status-connected-readiness-problem-*.png` | Connected with one readiness problem and its fix in the readiness line |
 | `status-connected-history-*.png` | Connected and ready, with **Renew Session…** and **Disconnect**, an hour of history, a recovery and event ticks |
+| `status-connected-history-selected-*.png` | The same panel, same size, with a merged mark selected |
 | `status-performance-scrolling-*.png` | The same status with **Performance** open, taller than the smallest display leaves, so the panel scrolls with its scroller in the panel's margin beside the readings |
 | `window-connected-history-720-*.png` | The same status in the window at 720 points and its content's height, with the wider history bar |
 | `history-selection-*.png` | The history bar with a selected time on a recovery, its events, and **Clear Selection** |
@@ -83,7 +84,7 @@ Each picture has the size the app gives the view: its content's own size, within
 | `menu-bar-shields-*.png` | The menu bar shield of every state, in color and monochrome, as a light or a dark menu bar draws it |
 | `dock-*.png` | The Dock icon's state badge in color and monochrome, which looks the same in both appearances |
 
-The views are drawn in an offscreen `NSHostingView` with `cacheDisplay`, because SwiftUI's `ImageRenderer` draws no AppKit-backed controls, such as buttons and tab views. An offscreen window is never key, so prominent buttons draw in their inactive gray, and in the dark pictures the Settings tab bar draws as a blank light bar without its labels. The pictures are evidence for review. They do not show that the installed app runs.
+The views are drawn in an offscreen `NSHostingView` with `cacheDisplay`, because SwiftUI's `ImageRenderer` draws no AppKit-backed controls, such as buttons and tab views. An offscreen window is never key, so prominent buttons draw gray, and the dark pictures' Settings tab bar draws blank. The pictures are evidence for review. They do not show that the installed app runs.
 
 ## Documentation check
 
