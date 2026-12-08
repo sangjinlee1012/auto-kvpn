@@ -67,7 +67,11 @@ struct StatusPresenterTests {
         let window = presenter.makeWindow()
         let panelView = try #require((presenter.popover.contentViewController as? NSHostingController<StatusView>)?.rootView)
         let windowView = try #require((window.contentView as? NSHostingView<StatusView>)?.rootView)
+        // One model, which also holds the period, the open sections and the history selection, so they are one.
         #expect(panelView.model === windowView.model)
+        presenter.model.openSections = [.performance]
+        presenter.model.selectedTime = current.capturedAt
+        #expect(windowView.model.openSections == [.performance] && windowView.model.selectedTime == current.capturedAt)
         #expect(panelView.layout == .panel)
         #expect(windowView.layout == .window)
         #expect(window.styleMask.contains(.resizable))
