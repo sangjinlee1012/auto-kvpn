@@ -53,7 +53,7 @@ The installer asks once for your Mac administrator password, in Terminal. Auto K
 
 ## Problems and contributions
 
-Read [troubleshooting](docs/usage.md#troubleshooting) first. Report a reproducible problem through [GitHub Issues](https://github.com/sangjinlee1012/auto-kvpn/issues), with the version, the macOS version, what you expected and what happened. Review diagnostics before sharing them. Never post passwords, cookies, SMS codes or the Messages database. Report a security problem privately through [Security advisories](https://github.com/sangjinlee1012/auto-kvpn/security/advisories/new), not in an issue. There is no guaranteed response time.
+Read [troubleshooting](docs/usage.md#troubleshooting) first. Report a reproducible problem through [GitHub Issues](https://github.com/sangjinlee1012/auto-kvpn/issues), with the version, the macOS version, what you expected and what happened. Review diagnostics before sharing them. Never post passwords, cookies, SMS codes or the Messages database. There is no guaranteed response time.
 
 A change includes its tests and documentation. The [development guide](docs/development.md) explains the tools, the offline checks, the build and the release.
 
