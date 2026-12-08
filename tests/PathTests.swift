@@ -123,7 +123,8 @@ struct PathTests {
         try #require(bound)
         var wait = timeval(tv_sec: 5, tv_usec: 0)
         setsockopt(responder, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
-        DispatchQueue.global().async {
+        // A thread of its own, which starts at once even while the suite's other tests fill every CPU.
+        Thread.detachNewThread {
             var buffer = [UInt8](repeating: 0, count: 512)
             var peer = sockaddr_storage()
             var peerLength = socklen_t(MemoryLayout<sockaddr_storage>.size)
@@ -187,13 +188,13 @@ struct PathTests {
             calls += 1
             if calls == 1 {
                 started.signal()
-                _ = release.wait(timeout: .now() + 2)
+                _ = release.wait(timeout: .now() + eventDeadline)
                 return PathReport(network: nil)
             }
             return PathReport(network: wifi, internet: .reachable(milliseconds: 8), server: .reachable(milliseconds: 9))
         }
         checker.check { _ in }
-        #expect(started.wait(timeout: .now() + 1) == .success)
+        #expect(started.wait(timeout: .now() + eventDeadline) == .success)
         checker.invalidate()
         let report = await withCheckedContinuation { continuation in
             checker.check { continuation.resume(returning: $0) }

@@ -148,7 +148,7 @@ final class Authentication: AuthenticationSession {
     private static func stop(_ child: Process) {
         guard child.isRunning else { return }
         child.terminate()
-        DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+        processDeadlines.asyncAfter(deadline: .now() + 1) {
             if child.isRunning { kill(child.processIdentifier, SIGKILL) }
         }
     }

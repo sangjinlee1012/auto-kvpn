@@ -19,7 +19,7 @@ struct StatusPresenterTests {
     }
 
     /// Checks PRG-8 and STA-2.
-    @Test func liveUpdatesKeepTheHostAndOnlyRefreshWhileVisible() throws {
+    @Test func liveUpdatesKeepTheHostAndOnlyRefreshWhileVisible() async throws {
         _ = NSApplication.shared
         let preferences = preferences()
         preferences.refreshInterval = .twoSeconds
@@ -35,13 +35,10 @@ struct StatusPresenterTests {
         panel.update()
         #expect(panel.snapshot.display.connection == .actionRequired)
         #expect(panel.popover.contentViewController?.view === view)
-        // A timed reading update needs no connection event or manual refresh.
+        // A timed reading update needs no connection event or manual refresh. Its two-second interval is checked
+        // above. The wait suspends, so the main run loop turns and fires the timer.
         current.capturedAt = current.capturedAt.addingTimeInterval(10)
-        let end = Date().addingTimeInterval(2.5)
-        while panel.snapshot.capturedAt != current.capturedAt && Date() < end {
-            _ = RunLoop.main.run(mode: .default, before: end)
-        }
-        #expect(panel.snapshot.capturedAt == current.capturedAt)
+        #expect(try await eventually { panel.snapshot.capturedAt == current.capturedAt })
         preferences.refreshInterval = .thirtySeconds
         #expect(panel.refreshTimerInterval == 30)
         panel.popoverWillClose(Notification(name: NSPopover.willCloseNotification))
@@ -230,8 +227,9 @@ struct StatusPresenterTests {
         _ = NSApplication.shared
         var fired = false
         let timer = Controller.scheduleTimer(interval: 0.01, repeats: false) { _ in fired = true }
-        let deadline = Date().addingTimeInterval(0.5)
-        while !fired && Date() < deadline { _ = RunLoop.main.run(mode: .eventTracking, before: deadline) }
+        // Short turns of the loop, because a turn that only fires a timer runs on to its limit.
+        let deadline = Date().addingTimeInterval(eventDeadline)
+        while !fired && Date() < deadline { _ = RunLoop.main.run(mode: .eventTracking, before: Date().addingTimeInterval(0.01)) }
         timer.invalidate()
         #expect(fired)
         var cancelledFired = false

@@ -119,7 +119,7 @@ struct RoutingTests {
     }
 
     /// Checks NET-5.
-    @Test func aStatusRequestIsAnsweredWhileAHookConfiguresManyRoutes() throws {
+    @Test func aStatusRequestIsAnsweredWhileAHookConfiguresManyRoutes() async throws {
         let kernel = SimulatedKernel()
         kernel.commandDelay = 0.07
         let (helper, pid) = try runningHelper(kernel)
@@ -135,19 +135,22 @@ struct RoutingTests {
             } ?? false
             return helper.serve(line, peer: hook ? 0 : peer)
         }
-        let hookDone = DispatchSemaphore(value: 0)
+        let hookDone = Signal()
         var hookReply = HelperReply.unanswered
-        DispatchQueue.global().async {
-            hookReply = (try? exchange(socket, HelperWire.encode(.networkHook(kaistSplitTunnel(pid: pid))), timeout: 30))
+        Thread.detachNewThread {
+            hookReply = (try? exchange(socket, HelperWire.encode(.networkHook(kaistSplitTunnel(pid: pid))), timeout: eventDeadline))
                 .map(HelperWire.decodeReply) ?? .unanswered
-            hookDone.signal()
+            hookDone.raise()
         }
-        Thread.sleep(forTimeInterval: 0.3)
+        // The hook holds the helper while it installs its 46 routes, 70 ms each.
+        try #require(try await eventually { !kernel.tunnelRoutes.isEmpty })
         let asked = Date()
         let status = HelperWire.decodeReply(try exchange(socket, HelperWire.encode(.status)))
         #expect(Date().timeIntervalSince(asked) < 1)
         #expect(status.status != nil)
-        try #require(hookDone.wait(timeout: .now() + 30) == .success)
+        // The answer came while the hook was still configuring.
+        #expect(kernel.tunnelRoutes.count < 46)
+        try #require(try await eventually { hookDone.isRaised })
         #expect(hookReply.status?.transport.name == "connected")
         #expect(kernel.tunnelRoutes.count == 46)
     }

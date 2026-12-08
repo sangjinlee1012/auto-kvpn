@@ -142,13 +142,14 @@ enum Probe {
     private static let resolverSlots = DispatchSemaphore(value: 2)
 
     /// The system resolver's IPv4 addresses for `host`, never empty, abandoned after `timeout` seconds. A resolver
-    /// that hangs finishes on its own thread later.
+    /// that hangs finishes on its own thread later. The thread is its own from the start, because a shared queue
+    /// waits while other busy threads fill every CPU, and that wait would count against `timeout`.
     static func resolve(_ host: String, timeout: TimeInterval) -> Result<[sockaddr_in], ProbeFailure> {
         guard resolverSlots.wait(timeout: .now()) == .success else { return .failure(.resolverBusy) }
         final class Answer: @unchecked Sendable { var result: Result<[sockaddr_in], ProbeFailure> = .failure(.resolverBusy) }
         let answer = Answer()
         let done = DispatchSemaphore(value: 0)
-        DispatchQueue.global().async {
+        Thread.detachNewThread {
             defer { resolverSlots.signal() }
             var hints = addrinfo(ai_flags: 0, ai_family: AF_INET, ai_socktype: SOCK_STREAM, ai_protocol: 0,
                                  ai_addrlen: 0, ai_canonname: nil, ai_addr: nil, ai_next: nil)

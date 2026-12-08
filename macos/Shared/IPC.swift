@@ -12,6 +12,11 @@ let appSocket = NSHomeDirectory() + "/Library/Application Support/auto-kvpn/cont
 /// The longest message either socket carries, in bytes, its newline included.
 let maximumMessage = 16_384
 
+/// Runs the kills that end overdue child processes. A serial queue of its own always gets a thread, whereas the
+/// shared global queues wait while the process's busy threads fill every CPU, which would let a timeout pass
+/// unenforced. Work on it never blocks, so each kill runs at its deadline.
+let processDeadlines = DispatchQueue(label: "local.auto-kvpn.process-deadlines")
+
 /// A failure with a sentence for the person, or a missing physical route to the VPN server.
 enum KVPNError: Error, LocalizedError {
     case message(String)
@@ -125,13 +130,14 @@ func request(_ path: String, _ body: [String: Any], timeout: TimeInterval = 10) 
 }
 
 /// Serves a few clients at once, so a status request never waits behind a slow request such as a
-/// network hook that is installing routes. Handlers must be safe to call from several threads.
+/// network hook that is installing routes. Each client gets a thread of its own rather than a shared queue's,
+/// because the shared queues wait while other busy threads fill every CPU. Handlers must be safe to call from
+/// several threads.
 final class LocalServer {
     static let concurrentClients = 4
 
     private var descriptor: Int32 = -1
     private let acceptor = DispatchQueue(label: "local.auto-kvpn.socket")
-    private let workers = DispatchQueue(label: "local.auto-kvpn.requests", attributes: .concurrent)
     private let slots = DispatchSemaphore(value: LocalServer.concurrentClients)
 
     /// `handler` receives each request line, or nil when none could be read in time, and returns the reply line.
@@ -161,7 +167,7 @@ final class LocalServer {
                 slots.wait()
                 let client = accept(descriptor, nil, nil)
                 if client < 0 { slots.signal(); continue }
-                workers.async { [self] in
+                Thread.detachNewThread { [self] in
                     defer {
                         Darwin.close(client)
                         slots.signal()
@@ -198,7 +204,7 @@ func execute(_ path: String, _ arguments: [String], input: Data? = nil, timeout:
     let watchdog = DispatchWorkItem {
         if process.isRunning { kill(process.processIdentifier, SIGKILL) }
     }
-    DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: watchdog)
+    processDeadlines.asyncAfter(deadline: .now() + timeout, execute: watchdog)
     defer {
         watchdog.cancel()
         if process.isRunning { kill(process.processIdentifier, SIGKILL) }

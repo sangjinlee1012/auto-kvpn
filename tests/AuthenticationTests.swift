@@ -22,19 +22,14 @@ struct AuthenticationTests {
         try worker.start(settings: settings, password: "fixture-secret", expiresAt: Date().addingTimeInterval(30)) { _ in
             Issue.record("A cancelled worker must not deliver events to its old attempt.")
         }
-        let readyBy = Date().addingTimeInterval(2)
-        while !FileManager.default.fileExists(atPath: ready.path), Date() < readyBy {
-            try await Task.sleep(nanoseconds: 5_000_000)
-        }
-        try #require(FileManager.default.fileExists(atPath: ready.path))
+        try #require(try await eventually { FileManager.default.fileExists(atPath: ready.path) })
         worker.cancel()
         var received = false
         try worker.start(settings: settings, password: "fixture-secret", expiresAt: Date().addingTimeInterval(30)) { event in
             if event["event"] as? String == "fixture-result" { received = true }
         }
-        let receivedBy = Date().addingTimeInterval(3)
-        while !received, Date() < receivedBy { try await Task.sleep(nanoseconds: 5_000_000) }
-        #expect(received)
+        // The first worker ignores SIGTERM, so the next one's events wait for the kill a second after cancel.
+        #expect(try await eventually { received })
         #expect(launches == 2)
     }
 
@@ -68,10 +63,7 @@ struct AuthenticationTests {
         var settings = AccountSettings(username: "synthetic")
         settings.automaticSMS = false
         try worker.start(settings: settings, password: "fixture-secret", expiresAt: Date().addingTimeInterval(30)) { _ in }
-        let writtenBy = Date().addingTimeInterval(3)
-        while (try? Data(contentsOf: request))?.isEmpty ?? true, Date() < writtenBy {
-            try await Task.sleep(nanoseconds: 5_000_000)
-        }
+        _ = try await eventually { !((try? Data(contentsOf: request))?.isEmpty ?? true) }
         let value = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: request)) as? [String: Any])
         #expect(Set(value.keys) == ["username", "password", "realm", "expires_at", "automatic_sms"])
         #expect(value["automatic_sms"] as? Bool == false)

@@ -78,6 +78,9 @@ final class Helper {
     /// The latest status, for status requests that arrive while another request holds the lock.
     private var published: HelperStatus!
     private let publishing = NSLock()
+    /// Runs the grace-period kill and the cleanup retry at their times. A serial queue of its own always gets a
+    /// thread, whereas the shared global queues wait while other busy threads fill every CPU.
+    private let timers = DispatchQueue(label: "local.auto-kvpn.helper-timers")
 
     /// The OpenConnect process while one is managed.
     private var process: Process? {
@@ -300,7 +303,8 @@ final class Helper {
             lock.unlock()
             _ = handle(.stop, peer: 0)
         }
-        DispatchQueue.global().async { [self] in
+        // A thread of its own, because this waits up to eight seconds and must start even when every CPU is busy.
+        Thread.detachNewThread { [self] in
             let deadline = Date().addingTimeInterval(8)
             while Date() < deadline {
                 lock.lock()
@@ -369,7 +373,7 @@ final class Helper {
         guard child.isRunning else { return }
         record("Closing OpenConnect.")
         kill(child.processIdentifier, SIGHUP)
-        DispatchQueue.global().asyncAfter(deadline: .now() + stopGrace) { [weak self] in
+        timers.asyncAfter(deadline: .now() + stopGrace) { [weak self] in
             guard let self else { return }
             self.lock.lock()
             defer { self.lock.unlock() }
@@ -408,7 +412,7 @@ final class Helper {
         }
         guard failure.retryable, !cleanupRetryPending else { return }
         cleanupRetryPending = true
-        DispatchQueue.global().asyncAfter(deadline: .now() + cleanupPolicy.delayAfterFailure()) { [weak self] in
+        timers.asyncAfter(deadline: .now() + cleanupPolicy.delayAfterFailure()) { [weak self] in
             guard let self else { return }
             self.lock.lock()
             defer { self.lock.unlock() }

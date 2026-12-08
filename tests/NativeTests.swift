@@ -10,7 +10,7 @@ struct NativeTests {
         "Script 'network-hook' returned error 1",
         "Script 'network-hook' exited abnormally (9)"
     ])
-    func renewalContinuesAfterAnOldDisconnectScriptFails(diagnostic: String) throws {
+    func renewalContinuesAfterAnOldDisconnectScriptFails(diagnostic: String) async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -30,9 +30,7 @@ struct NativeTests {
         }
         _ = helper.reply(.start(.synthetic("synthetic-cookie")))
         defer { _ = helper.reply(.stop) }
-        let deadline = Date().addingTimeInterval(3)
-        while !FileManager.default.fileExists(atPath: ready.path), Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
-        try #require(FileManager.default.fileExists(atPath: ready.path))
+        try #require(try await eventually { FileManager.default.fileExists(atPath: ready.path) })
         let configured = helper.reply(.networkHook(["reason": "connect", "VPNPID": String(childPID),
             "TUNDEV": "utun7", "INTERNAL_IP4_ADDRESS": "10.1.2.3", "VPNGATEWAY": "203.0.113.9",
             "INTERNAL_IP4_DNS": "143.248.1.177"]), peer: 0)
@@ -44,10 +42,10 @@ struct NativeTests {
         fixture.controller.refresh()
         try #require(fixture.controller.display.connection == .connected)
         fixture.controller.renewSession(try #require(fixture.controller.display.renewableSession))
-        repeat {
-            Thread.sleep(forTimeInterval: 0.005)
+        _ = try await eventually {
             fixture.advance(2)
-        } while fixture.authentication.starts == 0 && Date() < deadline
+            return fixture.authentication.starts > 0
+        }
         let final = try #require(helper.reply(.status).status)
         #expect(final.network == .clean)
         #expect(final.lastStop?.logout?.outcome == .succeeded)
@@ -100,12 +98,11 @@ struct NativeTests {
         }
         _ = helper.reply(.start(.synthetic("synthetic-cookie")))
         defer { _ = helper.reply(.stop) }
-        let deadline = Date().addingTimeInterval(3)
         var failed: HelperStatus?
-        repeat {
-            try await Task.sleep(nanoseconds: 5_000_000)
+        _ = try await eventually {
             failed = helper.reply(.status).status
-        } while failed?.transport.id != nil && Date() < deadline
+            return failed?.transport.id == nil
+        }
         try #require(failed?.network.failure == .hookFailed)
         #expect(failed?.session.isHeld == true)
         let fixture = ControllerFixture()
@@ -115,11 +112,11 @@ struct NativeTests {
         fixture.controller.refresh()
         #expect(fixture.controller.display.connection == .waiting)
         // Wait out each retry the controller schedules, on the fixture's clock.
-        let resumedBy = Date().addingTimeInterval(1)
-        while launches == 1, Date() < resumedBy {
+        _ = try await eventually {
+            guard launches == 1 else { return true }
             if let due = fixture.controller.machine.nextDeadline { fixture.now = max(fixture.now, due) }
             fixture.controller.timerFired()
-            try await Task.sleep(nanoseconds: 5_000_000)
+            return false
         }
         #expect(launches == 2)
         #expect(fixture.authentication.starts == 0)
@@ -208,7 +205,7 @@ struct NativeTests {
     }
 
     /// Checks NET-3.
-    @Test func cleanupRetriesWithoutAUserRequestAndLogoutWaitsForSuccess() throws {
+    @Test func cleanupRetriesWithoutAUserRequestAndLogoutWaitsForSuccess() async throws {
         let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
         var pid: Int32 = 0
@@ -235,28 +232,27 @@ struct NativeTests {
         system.failDeletion = true
         _ = helper.reply(.stop)
         var status: HelperStatus?
-        let stoppedBy = Date().addingTimeInterval(1)
-        repeat {
-            Thread.sleep(forTimeInterval: 0.005)
+        _ = try await eventually {
             status = helper.reply(.status).status
-        } while !(status?.network.isCleanupPending ?? false) && Date() < stoppedBy
+            return status?.network.isCleanupPending == true
+        }
         try #require(status?.network.isCleanupPending == true)
         #expect(logouts == 0)
         // The transport has ended. Its logout waits for the routes to be removed.
         #expect(status?.transport == .loggingOut)
         system.failDeletion = false
-        let cleanedBy = Date().addingTimeInterval(3)
-        repeat {
-            Thread.sleep(forTimeInterval: 0.01)
+        // The helper retries on its own after RecoveryPolicy's first delay, two seconds of real time.
+        _ = try await eventually {
             status = helper.reply(.status).status
-        } while status?.transport != .stopped && Date() < cleanedBy
+            return status?.transport == .stopped
+        }
         #expect(status?.transport == .stopped)
         #expect(status?.network.isCleanupPending == false)
         #expect(logouts == 1)
         #expect(system.journal.isEmpty)
     }
 
-    @Test func anUnresponsiveOwnedTransportIsKilledAfterTheGracePeriodAndRecordedAlongsideLogout() throws {
+    @Test func anUnresponsiveOwnedTransportIsKilledAfterTheGracePeriodAndRecordedAlongsideLogout() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -273,29 +269,27 @@ struct NativeTests {
             child.arguments = ["-c", "trap '' TERM HUP; : > \"$1\"; while :; do /bin/sleep 0.1; done", "transport-test", ready.path]
             try child.run()
             childPID = child.processIdentifier
-            let deadline = Date().addingTimeInterval(2)
-            while !FileManager.default.fileExists(atPath: ready.path), Date() < deadline { Thread.sleep(forTimeInterval: 0.005) }
         }
         let started = try #require(helper.reply(.start(.synthetic("synthetic-cookie"))).status)
         #expect(started.transport.id != nil)
         let sessionStart = try #require(started.session.times?.startedAt)
+        // The child ignores the graceful signals only once its traps are set, which it marks with the file.
+        try #require(try await eventually { FileManager.default.fileExists(atPath: ready.path) })
         let resumed = helper.reply(.resume).status
         #expect(resumed?.session.times?.startedAt == sessionStart)
-        #expect(FileManager.default.fileExists(atPath: ready.path))
         _ = helper.reply(.start(.synthetic("different-synthetic-cookie")))
         #expect(launches == 1)
         _ = helper.reply(.stop)
         let lateHook = helper.reply(.networkHook(["reason": "connect", "VPNPID": String(childPID)]), peer: 0)
         #expect(lateHook.status?.transport.name == "stopping")
         #expect(system.commands.isEmpty)
-        let deadline = Date().addingTimeInterval(2)
         var status: HelperStatus?
-        repeat {
-            Thread.sleep(forTimeInterval: 0.005)
+        _ = try await eventually {
             // Repeated stop requests must not keep extending the grace period.
             _ = helper.reply(.stop)
             status = helper.reply(.status).status
-        } while status?.transport.id != nil && Date() < deadline
+            return status?.transport.id == nil
+        }
         #expect(status?.transport.id == nil)
         #expect(status?.session == SessionStatus.none)
         #expect(status?.lastStop?.logout == LogoutResult(.succeeded, code: .http(200)))
@@ -306,7 +300,7 @@ struct NativeTests {
         #expect(stop.status == SIGKILL)
     }
 
-    @Test func repeatedStopLogsOutTheOwnedSessionOnlyAfterTransportCleanup() throws {
+    @Test func repeatedStopLogsOutTheOwnedSessionOnlyAfterTransportCleanup() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -333,24 +327,19 @@ struct NativeTests {
             try child.run()
         }
         _ = helper.reply(.start(.synthetic("synthetic-cookie")))
-        let deadline = Date().addingTimeInterval(2)
-        while !FileManager.default.fileExists(atPath: ready) && Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
-        try #require(FileManager.default.fileExists(atPath: ready))
+        try #require(try await eventually { FileManager.default.fileExists(atPath: ready) })
         _ = helper.reply(.stop)
         var status: HelperStatus?
-        repeat {
-            Thread.sleep(forTimeInterval: 0.01)
+        _ = try await eventually {
             status = helper.reply(.stop).status
-        } while status?.transport.id != nil && Date() < deadline
+            return status?.transport.id == nil
+        }
         // The transport has ended and its logout runs.
         #expect(status?.transport == .loggingOut)
         #expect(status?.session == SessionStatus.none)
         let premature = helper.reply(.start(.synthetic("another-cookie"))).status
         #expect(premature?.transport.id == nil)
-        completionLock.lock()
-        let complete = finish
-        let requests = logoutRequests
-        completionLock.unlock()
+        let (complete, requests) = completionLock.withLock { (finish, logoutRequests) }
         #expect(requests == 1)
         let completeLogout = try #require(complete)
         completeLogout(LogoutResult(.succeeded, code: .http(302)))

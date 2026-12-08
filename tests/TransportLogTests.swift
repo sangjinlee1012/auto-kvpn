@@ -65,7 +65,7 @@ struct TransportLogTests {
     }
 
     /// Checks PRG-5.
-    @Test func theHelperLogsTransportOutputWithoutItsCookie() throws {
+    @Test func theHelperLogsTransportOutputWithoutItsCookie() async throws {
         let (folder, path) = try temporaryLog()
         defer { try? FileManager.default.removeItem(at: folder) }
         let cookie = "synthetic-cookie-7f3a9c2e"
@@ -77,12 +77,11 @@ struct TransportLogTests {
             try child.run()
         }
         _ = helper.reply(.start(.synthetic(cookie)))
-        let deadline = Date().addingTimeInterval(3)
         var text = ""
-        repeat {
-            Thread.sleep(forTimeInterval: 0.02)
+        _ = try await eventually {
             text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
-        } while !text.contains("ESP session established") && Date() < deadline
+            return text.contains("ESP session established")
+        }
         _ = helper.reply(.stop)
         #expect(text.contains("openconnect: ESP session established with server"))
         #expect(text.contains("openconnect: Using DSID="))

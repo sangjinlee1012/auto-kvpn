@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Developers: the tests compile with Swift 6.1, the compiler of the CI runner. Four tests called the result of `#require` directly, which crashes that compiler.
+- Developers: the Swift tests pass on a three-CPU machine such as the CI runner. Tests of real children, sockets and timers wait for the event instead of a fixed time, and the helper's and the app's own deadlines (the system command timeout, the transport's force-stop, the cleanup retry, the shutdown wait, the sign-in worker's force-stop) and the local socket's requests no longer run on the shared global queues, which do not run while other busy threads fill every CPU.
 
 ## 1.0.0 — 2026-12-09
 

@@ -5,8 +5,9 @@ with `./scripts/test.sh`.
 
 - `*.swift` are Swift Testing suites for the app and the helper, built by `Package.swift`, and the stand-ins they
   share: `SimulatedKernel.swift` for the kernel routing table, `HelperFixtures.swift` for helper states,
-  `MachineBench.swift` for a connection machine on a hand-moved clock, and `ControllerFixture.swift` for the
-  controller with every system boundary replaced.
+  `MachineBench.swift` for a connection machine on a hand-moved clock, `ControllerFixture.swift` for the
+  controller with every system boundary replaced, and `Waiting.swift` for waiting on real child processes,
+  sockets and timers without a fixed time.
 - `test_*.py` are `unittest` tests for the sign-in worker, the gateway client, the Messages reader, the installer
   and the packaged runtime. `support.py` makes the repository's Python modules importable. The packaged-runtime
   tests in `test_runtime.py` need a build, so `./scripts/build.sh` runs them and `test.sh` skips them.

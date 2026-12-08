@@ -45,10 +45,10 @@ final class HandoffFixture {
     }
 
     /// The SIGTERM path, without ending the test process.
-    func shutDown(_ helper: Helper) throws {
-        let finished = DispatchSemaphore(value: 0)
-        helper.shutdown { finished.signal() }
-        try #require(finished.wait(timeout: .now() + 10) == .success)
+    func shutDown(_ helper: Helper) async throws {
+        let finished = Signal()
+        helper.shutdown { finished.raise() }
+        try #require(try await eventually { finished.isRaised })
     }
 
     var loggedOut: [String] {
@@ -57,29 +57,29 @@ final class HandoffFixture {
         return logouts
     }
 
-    func transportInput(within seconds: TimeInterval = 3) -> String {
-        let deadline = Date().addingTimeInterval(seconds)
+    /// What the transport read on standard input, once it has written it.
+    func transportInput() async throws -> String {
         var text = ""
-        repeat {
-            Thread.sleep(forTimeInterval: 0.02)
+        _ = try await eventually {
             text = (try? String(contentsOfFile: folder.appendingPathComponent("stdin").path, encoding: .utf8)) ?? ""
-        } while text.isEmpty && Date() < deadline
+            return !text.isEmpty
+        }
         return text
     }
 }
 
 struct SessionHandoffTests {
     /// Checks PRG-10.
-    @Test func anUpgradeKeepsTheSessionAndTheNextHelperResumesIt() throws {
+    @Test func anUpgradeKeepsTheSessionAndTheNextHelperResumesIt() async throws {
         let fixture = HandoffFixture()
         let old = fixture.helper()
         let started = fixture.start(old)
-        #expect(fixture.transportInput() == "DSID=" + HandoffFixture.cookie)
+        #expect(try await fixture.transportInput() == "DSID=" + HandoffFixture.cookie)
         let reply = old.reply(.handOver, peer: 0)
         #expect(reply.refusal == nil)
         let mode = try FileManager.default.attributesOfItem(atPath: fixture.path)[.posixPermissions] as? Int
         #expect(mode == 0o600)
-        try fixture.shutDown(old)
+        try await fixture.shutDown(old)
         #expect(fixture.loggedOut.isEmpty)
 
         try FileManager.default.removeItem(at: fixture.folder.appendingPathComponent("stdin"))
@@ -94,35 +94,34 @@ struct SessionHandoffTests {
         #expect(abs(adoptedTimes.expiresAt.timeIntervalSince(times.expiresAt)) < 0.001)
         #expect(abs(adoptedTimes.startedAt.timeIntervalSince(times.startedAt)) < 0.001)
         _ = new.reply(.resume)
-        #expect(fixture.transportInput() == "DSID=" + HandoffFixture.cookie)
+        #expect(try await fixture.transportInput() == "DSID=" + HandoffFixture.cookie)
 
         // An explicit Disconnect logs out the adopted session.
         _ = new.reply(.stop)
-        let deadline = Date().addingTimeInterval(3)
-        while fixture.loggedOut.isEmpty && Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
+        _ = try await eventually { !fixture.loggedOut.isEmpty }
         #expect(fixture.loggedOut == [HandoffFixture.cookie])
     }
 
     /// Restart and removal of the Mac stop the helper without a hand-over. The session is logged out.
-    @Test func withoutAHandOverShutdownLogsTheSessionOut() throws {
+    @Test func withoutAHandOverShutdownLogsTheSessionOut() async throws {
         let fixture = HandoffFixture()
         let helper = fixture.helper()
         _ = fixture.start(helper)
-        #expect(!fixture.transportInput().isEmpty)
-        try fixture.shutDown(helper)
+        #expect(try await !fixture.transportInput().isEmpty)
+        try await fixture.shutDown(helper)
         #expect(fixture.loggedOut == [HandoffFixture.cookie])
         #expect(!FileManager.default.fileExists(atPath: fixture.path))
     }
 
     /// Checks INS-3.
-    @Test func anExplicitStopAfterAHandOverLogsOutAndDiscardsTheKeptSession() throws {
+    @Test func anExplicitStopAfterAHandOverLogsOutAndDiscardsTheKeptSession() async throws {
         let fixture = HandoffFixture()
         let helper = fixture.helper()
         _ = fixture.start(helper)
-        #expect(!fixture.transportInput().isEmpty)
+        #expect(try await !fixture.transportInput().isEmpty)
         _ = helper.reply(.handOver, peer: 0)
         _ = helper.reply(.stop)
-        try fixture.shutDown(helper)
+        try await fixture.shutDown(helper)
         #expect(fixture.loggedOut == [HandoffFixture.cookie])
         #expect(!FileManager.default.fileExists(atPath: fixture.path))
     }
