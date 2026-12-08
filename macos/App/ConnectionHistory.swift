@@ -218,11 +218,13 @@ struct ConnectionTimeline: View {
 /// is a time on the bar: a click selects it, and the pointer previews exactly what a click there would select.
 /// It shows the observed state at that time, then the events of a tick there, newest first.
 enum HistoryInspection {
-    /// At most this many events are listed, so the panel keeps its size. The rest are counted.
-    static let shownEvents = 2
-    /// The most lines the area under the bar shows: the state, a merged tick's shown events and the count of the
-    /// rest. The area always keeps room for this many (STA-18).
-    static let mostLines = 1 + shownEvents + 1
+    /// The lines a tick's events have, so the panel keeps its size. A tick with at most this many events lists them
+    /// all. One with more lists one fewer and counts the rest in the last line, so a count never takes the room of
+    /// the one event it would hide.
+    static let eventLines = 3
+    /// The most lines the area under the bar shows: the state and a tick's event lines. The area always keeps room
+    /// for this many (STA-18).
+    static let mostLines = 1 + eventLines
     /// What the lines say while nothing is pointed at or selected.
     static let hint = "Click the bar or point at it to see the state and what happened."
 
@@ -251,11 +253,13 @@ enum HistoryInspection {
         return lines
     }
 
-    /// A tick's events, each with its time, newest first, at most `shownEvents` and a count of the rest.
+    /// A tick's events, each with its time, newest first, in at most `eventLines` lines: all of them, or one line
+    /// fewer and a count of the rest, which is then at least two.
     static func lines(for tick: HistoryTick, relativeTo now: Date) -> [String] {
         let newest = tick.marks.reversed()
-        var lines = newest.prefix(shownEvents).map { "\(ReadingFormat.time($0.time, relativeTo: now, seconds: true)) · \($0.title)" }
-        if newest.count > shownEvents { lines.append("and \(newest.count - shownEvents) more") }
+        let listed = newest.count <= eventLines ? eventLines : eventLines - 1
+        var lines = newest.prefix(listed).map { "\(ReadingFormat.time($0.time, relativeTo: now, seconds: true)) · \($0.title)" }
+        if newest.count > listed { lines.append("and \(newest.count - listed) more") }
         return lines
     }
 }

@@ -83,7 +83,10 @@ struct SetupTests {
         settings.orderFront(nil)
         defer { settings.close() }
         var broughtBack: [NSWindow] = []
-        let handOff = HandOff(keyWindow: { settings }, bringBack: { broughtBack.append($0) })
+        // The window counts as back from the second request on, as when macOS refuses the first.
+        var later: [() -> Void] = []
+        let handOff = HandOff(keyWindow: { settings }, bringBack: { broughtBack.append($0) },
+                              isBack: { _ in broughtBack.count >= 2 }, after: { _, work in later.append(work) })
         let fixture = ControllerFixture()
         var refuse = false
         var duringDialog: [Int] = []
@@ -99,17 +102,25 @@ struct SetupTests {
                                }, handOff: handOff)
         try model.allowKeychainAccess()
         #expect(broughtBack == [settings])
+        // Not back after the first request: the return is asked again, once, and no more when the window is back.
+        #expect(later.count == HandOff.retryDelays.count)
+        later.forEach { $0() }
+        later = []
+        #expect(broughtBack == [settings, settings])
         refuse = true
         #expect(throws: KVPNError.self) { try model.allowKeychainAccess() }
-        #expect(broughtBack == [settings, settings])
-        try model.saveAccount(username: "synthetic", password: "test-password", realm: "KAIST Members")
         #expect(broughtBack == [settings, settings, settings])
+        later.forEach { $0() }
+        later = []
+        #expect(broughtBack == [settings, settings, settings])
+        try model.saveAccount(username: "synthetic", password: "test-password", realm: "KAIST Members")
+        #expect(broughtBack.count == 4)
         // Each time the window came back only after the dialog ended.
-        #expect(duringDialog == [0, 1])
+        #expect(duringDialog == [0, 2])
         // A window that closed meanwhile, such as the panel, stays closed.
         settings.orderOut(nil)
         try? model.allowKeychainAccess()
-        #expect(broughtBack.count == 3)
+        #expect(broughtBack.count == 4)
     }
 
     @Test func explicitKeychainAuthorizationUsesTheSavedAccountAndPreservesItsTunnel() throws {

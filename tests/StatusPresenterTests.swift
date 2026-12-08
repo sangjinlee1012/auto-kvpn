@@ -110,7 +110,7 @@ struct StatusPresenterTests {
         #expect(commands == [.act(.disconnect)])
     }
 
-    /// Checks RNW-3.
+    /// Checks RNW-3 and STA-19.
     @Test func renewalCancelAndConsentApplyOnlyToTheDisplayedSession() throws {
         _ = NSApplication.shared
         var current = snapshot { $0.connect() }
@@ -120,17 +120,23 @@ struct StatusPresenterTests {
         var confirmations = 0
         var stale = 0
         var accept = false
+        var behaviors: [NSPopover.Behavior] = []
+        var panelBehavior: () -> NSPopover.Behavior = { .transient }
         var replaceWhileConfirming = false
         let panel = StatusPresenter(preferences: preferences(), readSnapshot: { current }, perform: { commands.append($0) },
                                   staleAction: { stale += 1 }, confirmRenewal: { alert in
             confirmations += 1
             #expect(alert.buttons.map(\.title) == ["Cancel", "Renew Session"])
+            // The panel does not close for its own confirmation (STA-19).
+            behaviors.append(panelBehavior())
             if replaceWhileConfirming { current = replacement }
             return accept
         })
+        panelBehavior = { panel.popover.behavior }
         let shown = panel.snapshot
         panel.activate(.act(.renewSession(context)), from: shown)
         #expect(confirmations == 1)
+        #expect(behaviors == [.applicationDefined] && panel.popover.behavior == .transient)
         #expect(commands.isEmpty)
         accept = true
         panel.activate(.act(.renewSession(context)), from: shown)

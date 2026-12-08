@@ -243,6 +243,19 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
         setShown(panel: false, window: windowShown)
     }
 
+    /// Runs `work`, which shows an alert of the app, with the panel staying open behind it and key again after it. A
+    /// transient popover closes when another window of the app becomes key, which would close the panel the person
+    /// is acting in, and with it the progress of what they just confirmed.
+    private func keepingPanelOpen<T>(_ work: () -> T) -> T {
+        let shown = popover.isShown
+        popover.behavior = .applicationDefined
+        defer {
+            popover.behavior = .transient
+            if shown { popover.contentViewController?.view.window?.makeKey() }
+        }
+        return work()
+    }
+
     // MARK: The window
 
     /// The status window, created once. It takes its content's height at the width the person gives it, with its top
@@ -388,7 +401,7 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
                 + "KAIST may request a new verification code."
             alert.addButton(withTitle: "Cancel")
             alert.addButton(withTitle: "Renew Session")
-            guard confirmRenewal(alert) else { return }
+            guard keepingPanelOpen({ confirmRenewal(alert) }) else { return }
             guard readSnapshot().display.actions.contains(.renewSession(times)) else { update(); staleAction(); return }
         // The panel closes for what opens elsewhere. The window stays, as windows do.
         case .settings, .act(.enterCode), .help, .about, .quit, .activity, .fix, .openSetup: popover.performClose(nil)

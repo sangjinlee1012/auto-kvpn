@@ -224,7 +224,7 @@ struct StatisticsTests {
         let marks = (0..<5).map { HistoryMark(time: time.addingTimeInterval(Double($0)), kind: .action(.retryNow)) } + [renewal]
         let tick = HistoryTick(x: 0, marks: marks.sorted { $0.time < $1.time })
         let lines = HistoryInspection.lines(for: tick, relativeTo: time)
-        #expect(lines.count == HistoryInspection.shownEvents + 1)
+        #expect(lines.count == HistoryInspection.eventLines)
         #expect(lines[0] == ReadingFormat.time(time.addingTimeInterval(4), relativeTo: time, seconds: true) + " · You chose Retry Now")
         #expect(lines.last == "and 4 more")
     }
@@ -257,7 +257,8 @@ struct StatisticsTests {
             #expect(lines(pointer: x, selected: lone) == lines(pointer: nil, selected: clicked))
         }
         #expect(lines(pointer: 270, selected: nil) == ["State at \(clock(merged[2])): Connected",
-            "\(clock(merged[2])) · You chose Retry Now", "\(clock(merged[1])) · You chose Retry Now", "and 1 more"])
+            "\(clock(merged[2])) · You chose Retry Now", "\(clock(merged[1])) · You chose Retry Now",
+            "\(clock(merged[0])) · You chose Retry Now"])
         #expect(lines(pointer: 135, selected: nil) == ["State at \(clock(time.addingTimeInterval(22.5 * 60))): Recovering"])
         #expect(lines(pointer: nil, selected: lone) == ["State at \(clock(lone)): Connected", "\(clock(lone)) · You chose Connect"])
         #expect(lines(pointer: nil, selected: nil) == [HistoryInspection.hint, "Recorded since 02:46"])
