@@ -193,7 +193,7 @@ final class SetupModel: ObservableObject {
     func refresh() {
         // Account feedback must use a fresh secret-read check even while unrelated checks finish.
         let name = controller.settings.username
-        checks.passwordSaved = name.isEmpty || controller.settings.loadFailure != nil ? false : probes.password(name)
+        checks.password = name.isEmpty || controller.settings.loadFailure != nil ? .missing : probes.password(name)
         // Coalesce asynchronous requests without mixing results between rounds.
         guard pending == 0 else { refreshAgain = true; return }
         activity = controller.activity.reversed()
@@ -230,8 +230,8 @@ final class SetupModel: ObservableObject {
 
 /// Read-only system boundaries of the check round. Every completion is delivered on the main thread.
 struct SetupChecks {
-    /// A silent Keychain read: whether the password reads without a dialog.
-    var password: (String) -> Bool = { hasSavedPassword(username: $0) }
+    /// A silent Keychain read: whether the password reads without a dialog, and if not, why.
+    var password: (String) -> PasswordCheck = { savedPasswordCheck(username: $0) }
     var messages: (@escaping (MessagesCheck) -> Void) -> Void = { completion in
         guard let resources = Bundle.main.resourcePath,
               let python = try? String(contentsOfFile: resources + "/python-path", encoding: .utf8)

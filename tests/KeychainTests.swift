@@ -5,6 +5,9 @@ import Testing
 @testable import KVPNCore
 
 struct KeychainTests {
+    /// A locked Keychain fails without a prompt and reads again after unlocking, and the silent check tells a
+    /// saved password that does not read from one that is not saved.
+    /// Checks RDY-1.
     @Test func aLockedIsolatedKeychainFailsWithoutPromptAndCanBeReadAfterUnlock() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -28,8 +31,14 @@ struct KeychainTests {
                 return SecItemCopyMatching(scoped as CFDictionary, result)
             }
             #expect(try passwordForAccount("synthetic", read: read) == "fixture-secret")
+            // The check round tells a missing password from one that is saved but does not read.
+            #expect(savedPasswordCheck(username: "synthetic", read: read) == .readable)
+            #expect(savedPasswordCheck(username: "nobody", read: read) == .missing)
             try #require(SecKeychainLock(isolated) == errSecSuccess)
             #expect(throws: (any Error).self) { _ = try passwordForAccount("synthetic", read: read) }
+            if case .unreadable = savedPasswordCheck(username: "synthetic", read: read) {} else {
+                Issue.record("A locked Keychain's saved password must be unreadable, not missing.")
+            }
             let unlocked = "fixture-lock".withCString { SecKeychainUnlock(isolated, 12, $0, true) }
             try #require(unlocked == errSecSuccess)
             #expect(try passwordForAccount("synthetic", read: read) == "fixture-secret")

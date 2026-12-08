@@ -260,16 +260,27 @@ struct AccountView: View {
     @State private var loaded = false
 
     var body: some View {
+        let needsAccess = model.readiness.savedPasswordNeedsAccess
         VStack(alignment: .leading, spacing: 16) {
-            if !model.controller.settings.username.isEmpty && !model.readiness.isReady(.password) {
+            // A saved password that needs permission has one step, which comes first. The form is then a different
+            // task with its own name, not a second way to the same result.
+            if needsAccess {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Use the saved password").textRole(.sectionHeading)
-                    Text("If macOS asks, choose Always Allow. Your Mac password stays with macOS.")
+                    Text("Allow access to your saved password").textRole(.sectionHeading)
+                    Text("Your KAIST password for \(model.controller.settings.username) is saved in your Keychain, and macOS "
+                         + "asks before Auto KVPN reads it. Choose Allow Keychain Access…, then Always Allow. Nothing needs "
+                         + "to be typed here. Your Mac password stays with macOS.")
                         .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     // Its result shows as Account's feedback.
-                    Button("Allow Keychain Access…") { try? model.allowKeychainAccess() }.action()
+                    Button("Allow Keychain Access…") { try? model.allowKeychainAccess() }.action(.prominent)
                 }
                 Divider()
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Change the account or password").textRole(.sectionHeading)
+                    Text("Only to use another KAIST ID or realm, or a changed KAIST password. Saving the same password "
+                         + "again also restores access.")
+                        .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             } else {
                 Text(model.readiness.isReady(.password)
                      ? "Your account is saved. You do not need to re-enter the password to connect."
@@ -302,7 +313,8 @@ struct AccountView: View {
             }
             HStack {
                 Spacer()
-                Button("Save") { saveAccount() }.keyboardShortcut(.defaultAction).action()
+                // Return saves, except while Allow Keychain Access is the one needed step.
+                Button("Save") { saveAccount() }.keyboardShortcut(needsAccess ? nil : .defaultAction).action()
                     .disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty
                               || changesAccountDuringSMS)
             }

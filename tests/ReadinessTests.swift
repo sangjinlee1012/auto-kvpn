@@ -16,7 +16,7 @@ struct ReadinessTests {
         return machine
     }
 
-    static let healthy = ReadinessChecks(passwordSaved: true, messages: .read(lastText: now.addingTimeInterval(-9 * 3600)),
+    static let healthy = ReadinessChecks(password: .readable, messages: .read(lastText: now.addingTimeInterval(-9 * 3600)),
                                          notifications: .enabled)
 
     static func readiness(_ machine: Machine = machine(), settings: AccountSettings = AccountSettings(username: "synthetic"),
@@ -38,12 +38,42 @@ struct ReadinessTests {
         #expect(checking.detail(.codeDelivery) == "Checking. The KVPN text with each sign-in code must reach Messages on this Mac.")
     }
 
+    /// A password that is not saved asks to be typed, and a saved one that macOS will not hand over without
+    /// asking leads Account with Allow Keychain Access, also when the connection's own read found it so.
+    /// Checks RDY-1.
+    @Test func aMissingPasswordAndOneThatNeedsPermissionHaveTheirOwnFix() {
+        let missing = Self.readiness(checks: ReadinessChecks(password: .missing, messages: nil, notifications: .enabled))
+        #expect(missing.problems.first?.shortfall.label == "KAIST password not saved")
+        #expect(missing.detail(.password) == "No KAIST password is saved for synthetic. Enter it in Account.")
+        #expect(!missing.savedPasswordNeedsAccess)
+        let locked = Self.readiness(checks: ReadinessChecks(password: .unreadable(.denied(errSecInteractionNotAllowed)),
+                                                           messages: nil, notifications: .enabled))
+        #expect(locked.problems.first?.shortfall.label == "KAIST password not readable")
+        #expect(locked.detail(.password) == "Your KAIST password is saved, and macOS asks before Auto KVPN reads it. "
+            + "Open Account and choose Allow Keychain Access.")
+        #expect(locked.savedPasswordNeedsAccess)
+        #expect(locked.fix(.password) == .account && missing.fix(.password) == .account)
+
+        // A connection whose own read was refused names that cause, and leads with the same step.
+        var machine = Self.machine(requested: true)
+        var request = Requested(phase: .observing(Observing(request: nil, reason: .connect)))
+        request.credential = .unavailable(.denied(errSecAuthFailed))
+        machine.connection = .requested(request)
+        let refused = Self.readiness(machine, checks: Self.healthy)
+        #expect(refused.detail(.password) == Problem.keychain(.denied(errSecAuthFailed)).sentence)
+        #expect(refused.savedPasswordNeedsAccess)
+        request.credential = .held
+        machine.connection = .requested(request)
+        #expect(!Self.readiness(machine, checks: ReadinessChecks(password: .missing, messages: nil, notifications: .enabled))
+            .savedPasswordNeedsAccess)
+    }
+
     /// Checks RDY-1.
     @Test func everyItemHasAStateAndEveryProblemCountsWithItsFix() {
         var unanswered = Self.machine(helper: nil)
         unanswered.helper.unanswered = HelperLink.unansweredLimit
         let worst = Self.readiness(unanswered, settings: AccountSettings(),
-                                   checks: ReadinessChecks(passwordSaved: false, messages: .unreadable(.permission),
+                                   checks: ReadinessChecks(password: .unreadable(.denied(errSecInteractionNotAllowed)), messages: .unreadable(.permission),
                                                            notifications: .off))
         #expect(Set(worst.states.keys) == Set(Readiness.Item.allCases))
         #expect(worst.problems.map(\.item) == [.helper, .password, .messagesAccess, .notifications])
@@ -67,7 +97,7 @@ struct ReadinessTests {
         var settings = AccountSettings(username: "synthetic")
         settings.automaticSMS = false
         // Messages is not read with Automatic SMS off, so the round has no Messages check.
-        let readiness = Self.readiness(settings: settings, checks: ReadinessChecks(passwordSaved: true, messages: nil,
+        let readiness = Self.readiness(settings: settings, checks: ReadinessChecks(password: .readable, messages: nil,
                                                                                    notifications: .enabled))
         for item in [Readiness.Item.automaticSMS, .messagesAccess, .codeDelivery] {
             #expect(readiness.state(item) == .offByChoice)
@@ -119,7 +149,7 @@ struct ReadinessTests {
             (.read(lastText: nil), nil, true, "ready"),
         ]
         for (check, access, accessReady, texts) in cases {
-            let readiness = Self.readiness(checks: ReadinessChecks(passwordSaved: true, messages: check, notifications: .enabled))
+            let readiness = Self.readiness(checks: ReadinessChecks(password: .readable, messages: check, notifications: .enabled))
             #expect(readiness.fix(.messagesAccess) == access)
             #expect(readiness.isReady(.messagesAccess) == accessReady)
             switch readiness.state(.codeDelivery) {
@@ -139,7 +169,7 @@ struct ReadinessTests {
     @Test func anOldTextIsReadyAndOnlyAMissingRequestedTextFails() {
         // Nine hours between renewals is normal.
         #expect(Self.readiness().state(.codeDelivery) == .ready("KVPN texts reach Messages on this Mac. Last one arrived 9 h ago."))
-        let threeDays = ReadinessChecks(passwordSaved: true, messages: .read(lastText: Self.now.addingTimeInterval(-3 * 86_400)),
+        let threeDays = ReadinessChecks(password: .readable, messages: .read(lastText: Self.now.addingTimeInterval(-3 * 86_400)),
                                         notifications: .enabled)
         #expect(Self.readiness(checks: threeDays).state(.codeDelivery) == .ready("KVPN texts reach Messages on this Mac. Last one arrived 3 days ago."))
 
@@ -157,11 +187,11 @@ struct ReadinessTests {
         #expect(failed.isReady(.messagesAccess))
 
         // A later text, read by the next check or by the next sign-in, shows forwarding works again.
-        let later = ReadinessChecks(passwordSaved: true, messages: .read(lastText: Self.now.addingTimeInterval(-10)),
+        let later = ReadinessChecks(password: .readable, messages: .read(lastText: Self.now.addingTimeInterval(-10)),
                                     notifications: .enabled)
         #expect(Self.readiness(missed, checks: later).isReady(.codeDelivery))
         missed.requestedText = .arrived(Self.now.addingTimeInterval(-30))
-        #expect(Self.readiness(missed, checks: ReadinessChecks(passwordSaved: true, messages: .read(lastText: nil),
+        #expect(Self.readiness(missed, checks: ReadinessChecks(password: .readable, messages: .read(lastText: nil),
                                                                notifications: .enabled)).state(.codeDelivery)
                 == .ready("KVPN texts reach Messages on this Mac. Last one arrived 30 s ago."))
     }
@@ -188,23 +218,23 @@ struct ReadinessTests {
         #expect(ready.summary == "Ready")
         #expect(ready.lineAction == nil)
 
-        let checking = Self.readiness(checks: ReadinessChecks(passwordSaved: true, messages: nil, notifications: .enabled))
+        let checking = Self.readiness(checks: ReadinessChecks(password: .readable, messages: nil, notifications: .enabled))
         #expect(checking.summary == "Checking")
         #expect(checking.lineAction == nil)
 
-        let notifications = Self.readiness(checks: ReadinessChecks(passwordSaved: true, messages: Self.healthy.messages,
+        let notifications = Self.readiness(checks: ReadinessChecks(password: .readable, messages: Self.healthy.messages,
                                                                    notifications: .notRequested))
         #expect(notifications.summary == "1 problem: Notifications off")
         #expect(notifications.lineAction == .fix(.notifications, .allowNotifications))
         #expect(Fix.allowNotifications.title == "Allow Notifications")
 
         // One problem that no single click fixes leads to Setup.
-        let busy = Self.readiness(checks: ReadinessChecks(passwordSaved: true, messages: .unreadable(.database),
+        let busy = Self.readiness(checks: ReadinessChecks(password: .readable, messages: .unreadable(.database),
                                                           notifications: .enabled))
         #expect(busy.summary == "1 problem: Messages unreadable")
         #expect(busy.lineAction == .openSetup)
 
-        let several = Self.readiness(checks: ReadinessChecks(passwordSaved: false, messages: .unreadable(.permission),
+        let several = Self.readiness(checks: ReadinessChecks(password: .unreadable(.denied(errSecInteractionNotAllowed)), messages: .unreadable(.permission),
                                                              notifications: .off))
         #expect(several.summary == "3 problems")
         #expect(several.lineAction == .openSetup)

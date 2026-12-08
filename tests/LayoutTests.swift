@@ -58,7 +58,7 @@ struct LayoutTests {
         let controller = Controller(settings: settings, observesSystem: false)
         // The tallest Setup: a problem with its fix, an item still checking, the test notification's button and
         // the installation note.
-        let checks = SetupChecks(password: { _ in true }, messages: { $0(.unreadable(.permission)) },
+        let checks = SetupChecks(password: { _ in .readable }, messages: { $0(.unreadable(.permission)) },
                                  notifications: { $0(.enabled) })
         let model = SetupModel(controller: controller, checks: checks, appVersion: applicationVersion)
         model.installationComplete = true
@@ -87,6 +87,25 @@ struct LayoutTests {
         }
         // The window takes each tab's own height, not one height for all.
         #expect(Set(heights.values).count == heights.count, "Tab heights: \(heights)")
+
+        // Account at its tallest: a saved password that needs permission leads with Allow Keychain Access, and the
+        // form follows under its own heading.
+        let locked = SetupModel(controller: controller, checks: SetupChecks(
+            password: { _ in .unreadable(.denied(errSecInteractionNotAllowed)) }, messages: { $0(.read(lastText: nil)) },
+            notifications: { $0(.enabled) }), appVersion: applicationVersion)
+        locked.refresh()
+        locked.tab = "account"
+        #expect(locked.readiness.savedPasswordNeedsAccess)
+        let lockedWindow = SettingsLayout.makeWindow(model: locked, preferences: preferences("AutoKVPN.LayoutTests.Locked"),
+                                                     activityStore: store, visibleHeight: ScreenRoom.smallestVisibleHeight)
+        let lockedContent = try #require(lockedWindow.contentView)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        lockedWindow.updateConstraintsIfNeeded()
+        lockedWindow.layoutIfNeeded()
+        let cutOff = overflows(in: lockedContent).filter { $0 > rounding }
+        #expect(cutOff.isEmpty, "Account with Keychain access needed scrolls by \(cutOff) points.")
+        #expect(lockedContent.bounds.height <= SettingsLayout.maxContentHeight(visibleHeight: ScreenRoom.smallestVisibleHeight))
+        #expect(lockedContent.bounds.height > heights["account"] ?? .infinity)
     }
 
     /// The status panel in every state the view pictures show, with its sections closed, takes its content's height
@@ -221,7 +240,7 @@ struct LayoutTests {
         var settings = AccountSettings(username: "synthetic")
         settings.desired = false
         let controller = Controller(settings: settings, observesSystem: false)
-        let checks = SetupChecks(password: { _ in true }, messages: { $0(.read(lastText: nil)) }, notifications: { $0(.enabled) })
+        let checks = SetupChecks(password: { _ in .readable }, messages: { $0(.read(lastText: nil)) }, notifications: { $0(.enabled) })
         let model = SetupModel(controller: controller, checks: checks, appVersion: applicationVersion,
                                sendTestAlert: { _, completion in completion(false) })
         model.refresh()
@@ -234,12 +253,18 @@ struct LayoutTests {
 
         let longError = "Keychain access was denied. Choose Allow Keychain Access again and choose Always Allow in the "
             + "dialog that macOS shows, or enter the password again."
-        var account: [String: CGFloat] = [:]
-        for (name, result) in [("no result", nil), ("saved", "Saved."), ("long error", longError)] {
-            model.report(result, in: .account)
-            account[name] = await fittedHeight(AccountView(model: model), width: SettingsLayout.width)
+        let locked = SetupModel(controller: controller, checks: SetupChecks(
+            password: { _ in .unreadable(.denied(errSecInteractionNotAllowed)) }, messages: { $0(.read(lastText: nil)) },
+            notifications: { $0(.enabled) }), appVersion: applicationVersion)
+        locked.refresh()
+        for (state, setup) in [("ready", model), ("Keychain access needed", locked)] {
+            var account: [String: CGFloat] = [:]
+            for (name, result) in [("no result", nil), ("saved", "Saved."), ("long error", longError)] {
+                setup.report(result, in: .account)
+                account[name] = await fittedHeight(AccountView(model: setup), width: SettingsLayout.width)
+            }
+            #expect(Set(account.values).count == 1, "Account heights, \(state): \(account)")
         }
-        #expect(Set(account.values).count == 1, "Account heights: \(account)")
     }
 
     /// A machine in `phase`, requested and holding the password, or off without a phase.

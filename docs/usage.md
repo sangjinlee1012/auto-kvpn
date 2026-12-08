@@ -23,7 +23,7 @@ For automatic SMS codes, turn on **Text Message Forwarding** for this Mac in the
 
 **Send Test Notification** reports whether macOS accepted the test and where to look, without touching the VPN. Focus can still suppress presentation.
 
-If a saved account needs permission, choose **Settings → Account → Allow Keychain Access…**. In the macOS dialog, choose **Always Allow** to permit later launches. You do not need to re-enter the KAIST password. Setup verifies that the password can be read without a prompt.
+If a saved account needs permission, choose **Settings → Account → Allow Keychain Access…**, which Account then shows first. In the macOS dialog, choose **Always Allow** to permit later launches. You do not need to re-enter the KAIST password. The form below it, **Change the account or password**, is for another KAIST ID or realm or a changed password. Saving the same password there also restores access, so either way works, but only the first needs nothing typed. Setup verifies that the password can be read without a prompt.
 
 The app keeps the KAIST password in memory while a connection is requested, including through sleep and renewal. After an upgrade or an app restart it reads the password once, without a dialog, as soon as it finds the existing session. Disconnect, changing accounts, a rejected password or app exit clears that copy. It is never written outside Keychain. Saving a password for the same account keeps a working tunnel. Changing the KAIST ID or realm restarts the connection. While a sign-in waits for its SMS code, **Save** of another account is disabled and says why, because a new sign-in would request another code.
 

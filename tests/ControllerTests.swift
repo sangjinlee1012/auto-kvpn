@@ -1240,7 +1240,7 @@ struct ControllerTests {
         if control == "save" {
             try fixture.controller.updateAccount(username: "synthetic", realm: "KAIST Members", savedPassword: "again")
         } else {
-            let checks = SetupChecks(password: { _ in true }, messages: { $0(.read(lastText: nil)) },
+            let checks = SetupChecks(password: { _ in .readable }, messages: { $0(.read(lastText: nil)) },
                                      notifications: { $0(.enabled) })
             let model = SetupModel(controller: fixture.controller, checks: checks, authorizePassword: { _ in "synthetic" })
             try model.allowKeychainAccess()

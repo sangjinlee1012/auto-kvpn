@@ -54,8 +54,19 @@ func passwordForAccount(_ username: String, allowInteraction: Bool = false,
     }
 }
 
-/// Readability of the actual secret, not just the item's public attributes. Never prompts or signs in.
-func hasSavedPassword(username: String) -> Bool { (try? passwordForAccount(username)) != nil }
+/// Whether the actual secret reads, not just the item's public attributes, and if not, whether none is saved or
+/// a saved one needs permission. Never prompts or signs in.
+func savedPasswordCheck(username: String,
+                        read: (CFDictionary, UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus = SecItemCopyMatching) -> PasswordCheck {
+    do {
+        _ = try passwordForAccount(username, read: read)
+        return .readable
+    } catch let error as CredentialAccessError {
+        return error.problem == .missing ? .missing : .unreadable(error.problem)
+    } catch {
+        return .unreadable(.unreadable)
+    }
+}
 
 /// Only an explicit Account Save permits interaction. Access failures never delete an existing item.
 func savePassword(_ password: String, username: String,

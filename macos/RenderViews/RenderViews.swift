@@ -281,7 +281,7 @@ struct RenderViews {
         let controller = Controller(settings: settings, password: { _ in "" }, observesSystem: false,
                                     helperRequest: { _, _ in }, checkPath: { _ in }, probeKAIST: { _, _, _ in },
                                     compareRouteDelays: { _, _, _, _, _ in })
-        let checks = SetupChecks(password: { _ in true }, messages: { $0(.unreadable(.permission)) },
+        let checks = SetupChecks(password: { _ in .readable }, messages: { $0(.unreadable(.permission)) },
                                  notifications: { $0(.enabled) })
         let setup = SetupModel(controller: controller, checks: checks, appVersion: applicationVersion)
         setup.refresh()
@@ -294,6 +294,15 @@ struct RenderViews {
             try render(SettingsView(model: setup, preferences: preferences, activityStore: store, maxHeight: room),
                        named: "settings-\(tab)", in: folder)
         }
+        // Account when the saved password needs permission, as after a reinstall: Allow Keychain Access leads, and the
+        // form follows under its own heading.
+        let locked = SetupModel(controller: controller, checks: SetupChecks(
+            password: { _ in .unreadable(.denied(errSecInteractionNotAllowed)) }, messages: { $0(.unreadable(.permission)) },
+            notifications: { $0(.enabled) }), appVersion: applicationVersion)
+        locked.refresh()
+        locked.tab = "account"
+        try render(SettingsView(model: locked, preferences: preferences, activityStore: store, maxHeight: room),
+                   named: "settings-account-keychain", in: folder)
         try FileManager.default.removeItem(at: folder.appendingPathComponent("example-activity"))
 
         // The menu bar shield of every state, in color and monochrome, as the menu bar draws it in each appearance.

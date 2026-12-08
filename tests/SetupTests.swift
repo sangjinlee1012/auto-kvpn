@@ -20,7 +20,7 @@ struct SetupTests {
         let fixture = ControllerFixture()
         var authorized = false
         var messages: [(MessagesCheck) -> Void] = []
-        let checks = SetupChecks(password: { _ in authorized }, messages: { messages.append($0) },
+        let checks = SetupChecks(password: { _ in authorized ? .readable : .unreadable(.denied(errSecInteractionNotAllowed)) }, messages: { messages.append($0) },
                                  notifications: { $0(.enabled) })
         let model = Self.model(fixture, checks: checks, authorizePassword: { _ in
             authorized = true
@@ -56,7 +56,7 @@ struct SetupTests {
         var duringDialog: [Int] = []
         fixture.controller.refresh()
         let model = SetupModel(controller: fixture.controller,
-                               checks: SetupChecks(password: { _ in false }, messages: { $0(.read(lastText: nil)) },
+                               checks: SetupChecks(password: { _ in .unreadable(.denied(errSecInteractionNotAllowed)) }, messages: { $0(.read(lastText: nil)) },
                                                    notifications: { $0(.enabled) }),
                                appVersion: "test", storePassword: { _, _ in },
                                authorizePassword: { _ in
@@ -85,7 +85,7 @@ struct SetupTests {
         fixture.deliverSession()
         fixture.advance(2)
         var authorized = false
-        let checks = SetupChecks(password: { _ in authorized }, messages: { $0(.read(lastText: nil)) },
+        let checks = SetupChecks(password: { _ in authorized ? .readable : .unreadable(.denied(errSecInteractionNotAllowed)) }, messages: { $0(.read(lastText: nil)) },
                                  notifications: { $0(.enabled) })
         let model = Self.model(fixture, checks: checks, authorizePassword: { name in
             #expect(name == "synthetic")
@@ -105,7 +105,7 @@ struct SetupTests {
     @Test func automaticSMSOffIsSavedSkipsMessagesAndReachesTheNextSignIn() throws {
         let fixture = ControllerFixture()
         var messageChecks = 0
-        let checks = SetupChecks(password: { _ in true }, messages: { messageChecks += 1; $0(.unreadable(.permission)) },
+        let checks = SetupChecks(password: { _ in .readable }, messages: { messageChecks += 1; $0(.unreadable(.permission)) },
                                  notifications: { $0(.enabled) })
         let model = Self.model(fixture, checks: checks)
         model.refresh()
@@ -122,7 +122,7 @@ struct SetupTests {
 
     @Test func deniedNotificationsDoNotBlockCompletedSetup() {
         let fixture = ControllerFixture()
-        let checks = SetupChecks(password: { _ in true }, messages: { $0(.read(lastText: nil)) },
+        let checks = SetupChecks(password: { _ in .readable }, messages: { $0(.read(lastText: nil)) },
                                  notifications: { $0(.off) })
         let model = Self.model(fixture, checks: checks)
         model.refresh()
@@ -141,7 +141,7 @@ struct SetupTests {
         var availability = AlertAvailability.enabled
         var submitted: [AlertAvailability] = []
         var complete: ((Bool) -> Void)?
-        let checks = SetupChecks(password: { _ in true }, messages: { $0(.failed) }, notifications: { $0(availability) })
+        let checks = SetupChecks(password: { _ in .readable }, messages: { $0(.failed) }, notifications: { $0(availability) })
         let model = Self.model(fixture, checks: checks, sendTestAlert: { style, completion in
             submitted.append(style)
             complete = completion
@@ -182,7 +182,7 @@ struct SetupTests {
     @Test func everyFeedbackEndsByOneRule() throws {
         let fixture = ControllerFixture()
         var refuse = false
-        let checks = SetupChecks(password: { _ in true }, messages: { $0(.read(lastText: nil)) }, notifications: { $0(.enabled) })
+        let checks = SetupChecks(password: { _ in .readable }, messages: { $0(.read(lastText: nil)) }, notifications: { $0(.enabled) })
         let model = Self.model(fixture, checks: checks, authorizePassword: { _ in
             if refuse { throw KVPNError.message("Keychain access was denied.") }
             return "synthetic"
@@ -231,7 +231,7 @@ struct SetupTests {
     @Test func notificationTestChecksPermissionAgainAndUpdatesSetup() throws {
         var readings: [(AlertAvailability) -> Void] = []
         var sent = false
-        let checks = SetupChecks(password: { _ in false }, messages: { $0(.failed) }, notifications: { readings.append($0) })
+        let checks = SetupChecks(password: { _ in .unreadable(.denied(errSecInteractionNotAllowed)) }, messages: { $0(.failed) }, notifications: { readings.append($0) })
         let model = SetupModel(controller: Controller(settings: AccountSettings(), observesSystem: false), checks: checks,
                                sendTestAlert: { _, _ in sent = true })
         model.refresh()
@@ -259,7 +259,7 @@ struct SetupTests {
 
     /// Checks RDY-3.
     @Test func theFirstRunAndEachInstallationOpenSetup() {
-        let checks = SetupChecks(password: { _ in true }, messages: { $0(.failed) }, notifications: { $0(.enabled) })
+        let checks = SetupChecks(password: { _ in .readable }, messages: { $0(.failed) }, notifications: { $0(.enabled) })
         let firstRun = SetupModel(controller: Controller(settings: AccountSettings(), observesSystem: false), checks: checks)
         #expect(firstRun.opensAtLaunch)
         let saved = SetupModel(controller: Controller(settings: AccountSettings(username: "example"), observesSystem: false),
@@ -272,7 +272,7 @@ struct SetupTests {
     @Test func repeatedChecksCoalesceWithoutMixingAsynchronousResults() {
         var messages: [(MessagesCheck) -> Void] = []
         var notifications: [(AlertAvailability) -> Void] = []
-        let checks = SetupChecks(password: { _ in true }, messages: { messages.append($0) },
+        let checks = SetupChecks(password: { _ in .readable }, messages: { messages.append($0) },
                                  notifications: { notifications.append($0) })
         let fixture = ControllerFixture()
         let model = Self.model(fixture, checks: checks)
@@ -298,7 +298,7 @@ struct SetupTests {
         let fixture = ControllerFixture()
         fixture.initial = AccountSettings()
         var savedUser = ""
-        let checks = SetupChecks(password: { $0 == savedUser }, messages: { $0(.read(lastText: nil)) },
+        let checks = SetupChecks(password: { $0 == savedUser ? .readable : .missing }, messages: { $0(.read(lastText: nil)) },
                                  notifications: { $0(.notRequested) })
         let model = Self.model(fixture, checks: checks, storePassword: { _, name in savedUser = name })
         model.refresh()

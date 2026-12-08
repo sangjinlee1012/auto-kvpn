@@ -3,10 +3,21 @@
 // from the machine and one check round, so they cannot disagree.
 import Foundation
 
+/// What a silent Keychain read of the saved KAIST password found. A missing password and one that needs
+/// permission have different fixes, so they are told apart: typing the password in Account, or allowing access to
+/// the saved one.
+enum PasswordCheck: Equatable {
+    case readable
+    /// No password is saved for the account.
+    case missing
+    /// A password is saved, but it does not read without a dialog, for this reason.
+    case unreadable(KeychainProblem)
+}
+
 /// The results of one check round outside the machine. Nil while that check has not answered.
 struct ReadinessChecks: Equatable {
     /// Whether the saved KAIST password reads without a Keychain dialog.
-    var passwordSaved: Bool?
+    var password: PasswordCheck?
     /// One `kvpn_sms.py --check`. Nil also while Automatic SMS is off, because Messages is then not read.
     var messages: MessagesCheck?
     var notifications = AlertAvailability.checking
@@ -101,6 +112,10 @@ struct Readiness: Equatable {
     /// Every item's state.
     let states: [Item: State]
 
+    /// A KAIST password is saved but does not read without permission, so Account leads with Allow Keychain
+    /// Access, which reads it and needs nothing typed.
+    let savedPasswordNeedsAccess: Bool
+
     func state(_ item: Item) -> State { states[item] ?? .checking }
 
     /// The fix the item offers now.
@@ -159,13 +174,17 @@ struct Readiness: Equatable {
         }
     }
 
-    init(states: [Item: State]) { self.states = states }
+    init(states: [Item: State], savedPasswordNeedsAccess: Bool = false) {
+        self.states = states
+        self.savedPasswordNeedsAccess = savedPasswordNeedsAccess
+    }
 
     /// The one derivation of every item. `appVersion` is this app's version, which the helper must share.
     init(machine: Machine, settings: AccountSettings, checks: ReadinessChecks, appVersion: String, now: Date) {
         var states: [Item: State] = [:]
         states[.helper] = Self.helper(machine.helper, appVersion: appVersion)
-        states[.password] = Self.password(machine, settings: settings, saved: checks.passwordSaved)
+        let password = Self.password(machine, settings: settings, saved: checks.password)
+        states[.password] = password.state
         states[.notifications] = Self.notifications(checks.notifications)
         if settings.automaticSMS {
             states[.automaticSMS] = .ready("On. Each sign-in reads the code from Messages on this Mac.")
@@ -177,6 +196,7 @@ struct Readiness: Equatable {
             states[.codeDelivery] = .offByChoice
         }
         self.states = states
+        savedPasswordNeedsAccess = password.needsAccess
     }
 
     // MARK: The items
@@ -197,30 +217,40 @@ struct Readiness: Equatable {
         return .ready("Installed and running. It starts the tunnel and sets its routes.")
     }
 
-    /// A Keychain warning on a working tunnel is this item's problem, not a connection problem (D2).
-    private static func password(_ machine: Machine, settings: AccountSettings, saved: Bool?) -> State {
+    /// A Keychain warning on a working tunnel is this item's problem, not a connection problem (D2). Also says
+    /// whether a saved password needs permission rather than typing.
+    private static func password(_ machine: Machine, settings: AccountSettings, saved: PasswordCheck?)
+        -> (state: State, needsAccess: Bool) {
         if let failure = settings.loadFailure {
-            return .problem(Shortfall(label: "Saved settings unreadable", detail: failure.sentence, fix: .account))
+            return (.problem(Shortfall(label: "Saved settings unreadable", detail: failure.sentence, fix: .account)), false)
         }
         guard !settings.username.isEmpty else {
-            return .problem(Shortfall(label: "KAIST account not saved", detail: "Save your KAIST ID and password.", fix: .account))
+            return (.problem(Shortfall(label: "KAIST account not saved", detail: "Save your KAIST ID and password.", fix: .account)), false)
         }
         let ready = State.ready("\(settings.username), \(settings.realm). Saved in your Keychain, and each sign-in reads it without asking.")
+        var found = saved
+        var readByConnection = false
         if case .requested(let request) = machine.connection {
             switch request.credential {
-            case .held: return ready
+            case .held: return (ready, false)
             case .unavailable(let problem):
-                return .problem(Shortfall(label: "KAIST password not readable", detail: Problem.keychain(problem).sentence,
-                                          fix: .account))
+                found = problem == .missing ? .missing : .unreadable(problem)
+                readByConnection = true
             case .notRead: break
             }
         }
-        switch saved {
-        case true?: return ready
-        case false?:
-            return .problem(Shortfall(label: "KAIST password not readable",
-                detail: "Open Account and choose Allow Keychain Access. If no password is saved, enter it there.", fix: .account))
-        case nil: return .checking
+        switch found {
+        case .readable?: return (ready, false)
+        case .missing?:
+            return (.problem(Shortfall(label: "KAIST password not saved",
+                detail: "No KAIST password is saved for \(settings.username). Enter it in Account.", fix: .account)), false)
+        case .unreadable(let problem)?:
+            // A read the connection itself tried names its cause, such as a reinstall. The check round's silent
+            // read only knows that macOS would ask.
+            let detail = !readByConnection ? "Your KAIST password is saved, and macOS asks before Auto KVPN reads it. "
+                + "Open Account and choose Allow Keychain Access." : Problem.keychain(problem).sentence
+            return (.problem(Shortfall(label: "KAIST password not readable", detail: detail, fix: .account)), true)
+        case nil: return (.checking, false)
         }
     }
 
