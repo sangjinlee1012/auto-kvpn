@@ -1,5 +1,5 @@
 // The bundle metadata is the runtime version authority. The build writes the product version, derived from the git
-// tag, such as 0.4.0 or 0.4.0+3.g1a2b3c4, into CFBundleShortVersionString. App and helper of one build compare equal.
+// tag, such as 1.0.0 or 1.0.0+3.g1a2b3c4, into CFBundleShortVersionString. App and helper of one build compare equal.
 import Foundation
 
 /// This build's version from its bundle's `CFBundleShortVersionString`, or "development" outside a bundle.
