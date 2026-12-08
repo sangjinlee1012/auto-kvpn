@@ -81,6 +81,7 @@ Each picture has the size the app gives the view: its content's own size, within
 | `performance-comparison-failed-*.png` | **Performance** after a comparison whose tunnel side gave no answer, with the reason named |
 | `history-selection-*.png` | The history bar with a selected time on a recovery, its events, and **Clear Selection** |
 | `history-hover-*.png` | The history bar with the pointer on the renewal's tick: the tick highlighted, the state there and its events under the bar |
+| `history-events-folded-*.png`, `history-events-all-*.png` | A selected mark of six events: two listed with **Show all 6 events**, and all six with **Show fewer** |
 | `history-hover-merged-*.png` | The pointer on a merged mark while the recovery is selected: the lines preview the mark, not the selection |
 | `settings-setup-*.png`, `settings-general-*.png`, `settings-account-*.png`, `settings-activity-*.png` | Each tab at the height the window takes for it: Setup with mixed readiness states and its inline item actions, General with **Show Auto KVPN in** and **Appearance**, Account with a saved account, and Activity at its stated height with twenty saved entries, whose list scrolls with its scroller beside the entries |
 | `settings-setup-typed-*.png` | Setup with **Automatic SMS** off: its two checks, **Messages access** and **SMS code delivery**, are not shown |

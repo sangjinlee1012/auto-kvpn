@@ -166,7 +166,7 @@ struct ConnectionTimeline: View {
             // mark is the way to all its events: choosing it makes the slot as tall as they need, which is the
             // person's own change, and it keeps that height while the pointer previews other times.
             HStack(alignment: .top, spacing: 8) {
-                ReservedLines(lines: selectionLines, capacity: max(HistoryInspection.mostLines, showsAllEvents ? selectedLines.count : 0),
+                ReservedLines(lines: shownLines, capacity: max(HistoryInspection.mostLines, showsAllEvents ? selectedLines.count : 0),
                               role: .liveNote, lastAction: hoverX == nil && selectionFolds ? { showsAllEvents.toggle() } : nil)
                     .foregroundStyle(selectedTime == nil && hoverX == nil ? .secondary : .primary)
                 Button("Clear Selection", action: clearSelection)
@@ -214,11 +214,23 @@ struct ConnectionTimeline: View {
                                 width: width, summary: summary, allEvents: showsAllEvents)
     }
 
-    /// Whether the selected mark has more events than its lines list, so its last line folds and unfolds them.
-    private var selectionFolds: Bool {
-        guard let selectedTime else { return false }
+    /// How many events the selected mark holds, 0 without one.
+    private var selectedEventCount: Int {
+        guard let selectedTime else { return 0 }
         return HistoryInspection.eventCount(at: selectedTime, statistics: statistics, endingAt: at, period: period, width: width)
-            > HistoryInspection.eventLines
+    }
+
+    /// Whether the selected mark has more events than its lines list, so its last line folds and unfolds them.
+    private var selectionFolds: Bool { selectedEventCount > HistoryInspection.eventLines }
+
+    /// The lines as drawn. Where the last line is the way to all of a selected mark's events, it reads as that
+    /// action, "Show all 6 events", in place of the count a preview shows, "and 4 more".
+    private var shownLines: [String] {
+        var lines = selectionLines
+        if hoverX == nil, selectionFolds, !showsAllEvents, !lines.isEmpty {
+            lines[lines.count - 1] = "Show all \(selectedEventCount) events"
+        }
+        return lines
     }
 
     private func legend(_ state: ObservedState) -> some View {
