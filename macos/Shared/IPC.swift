@@ -108,7 +108,7 @@ func exchange(_ path: String, _ message: Data, timeout: TimeInterval = 10) throw
     return try receiveLine(from: fd, timeout: timeout)
 }
 
-/// One JSON object request to the app's command socket. The command protocol is still untyped.
+/// One JSON object request to the app's command socket. The command protocol is untyped JSON.
 func request(_ path: String, _ body: [String: Any], timeout: TimeInterval = 10) throws -> [String: Any] {
     let reply = try exchange(path, try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]), timeout: timeout)
     guard let result = try JSONSerialization.jsonObject(with: reply) as? [String: Any] else {

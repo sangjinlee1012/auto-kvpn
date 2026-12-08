@@ -381,7 +381,7 @@ final class Controller {
         send(.renewSession(times))
     }
 
-    /// Save in Account settings. Another account during an outstanding SMS request is refused (SGN-4, D4).
+    /// Save in Account settings. Another account during an outstanding SMS request is refused (SGN-4).
     func updateAccount(username: String, realm: String, savedPassword: String? = nil) throws {
         let account = Account(username: username, realm: realm)
         let differentAccount = account != machine.account
@@ -399,7 +399,7 @@ final class Controller {
         send(.accountSaved(account, passwordGiven: settings.desired && savedPassword != nil))
     }
 
-    /// The Automatic SMS setting (D9). It applies from the next sign-in: off, the worker asks for a typed code
+    /// The Automatic SMS setting. It applies from the next sign-in: off, the worker asks for a typed code
     /// and never reads Messages.
     func setAutomaticSMS(_ on: Bool) throws {
         var updated = settings

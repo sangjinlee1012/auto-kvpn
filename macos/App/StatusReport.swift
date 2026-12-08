@@ -135,8 +135,8 @@ struct StatusReport: Codable, Equatable {
         self.statistics = statistics
     }
 
-    /// `fix` and `deadline` are always present, as null when there is none, so a reader can tell them apart from
-    /// an older report.
+    /// `fix` and `deadline` are always present, as null when there is none, so a reader can tell a value that is
+    /// absent from a field that is missing.
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(format, forKey: .format)

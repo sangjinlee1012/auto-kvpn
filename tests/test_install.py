@@ -1,4 +1,5 @@
-"""Exercise the actual file replacement transaction in a temporary tree, without root or launchd."""
+"""The installer and the build script: the file replacement transaction in a temporary tree without root or
+launchd, the version derived from git tags, and the installer's progress and color output."""
 from pathlib import Path
 import os
 import pty

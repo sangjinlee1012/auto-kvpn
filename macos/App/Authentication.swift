@@ -5,7 +5,7 @@ struct AccountSettings: Codable {
     var username = ""
     var realm = "KAIST Members"
     var desired = false
-    /// Whether a sign-in reads the SMS code from Messages (D9). Off: the person types every code, Messages is
+    /// Whether a sign-in reads the SMS code from Messages. Off: the person types every code, Messages is
     /// not read, and the readiness items that need Messages are off by choice.
     var automaticSMS = true
     var formatVersion = FormatVersions.accountPreferences
@@ -20,7 +20,7 @@ struct AccountSettings: Codable {
     }
 
     /// Reads formats 1, 2.0 and 2.1. Another major version is refused by name and never overwritten. Saving
-    /// writes the current format, without the retired attempt quota of format 1.
+    /// writes the current format, without format 1's attempt quota.
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         let stored = try values.decodeIfPresent(FormatVersion.self, forKey: .formatVersion) ?? FormatVersion(major: 1, minor: 0)

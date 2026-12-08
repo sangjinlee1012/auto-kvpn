@@ -1,4 +1,4 @@
-"""Verification polling belongs to the short-lived authentication worker."""
+"""The sign-in worker: its code wait, its consent to replace another session, and the error events it emits."""
 import io
 import json
 import time
@@ -155,8 +155,7 @@ class CodeWaitTests(unittest.TestCase):
 
     def test_code_typed_after_two_minutes_is_accepted_until_the_attempts_end(self):
         """Checks SGN-6: the code event carries the attempt's end, which the app shows."""
-        # A code was once refused after 120 s although the sign-in had 300 s. It is now accepted until
-        # the attempt's end, which the code event reports.
+        # A code typed late in the wait still counts until the attempt's end, which the code event reports.
         reader = Mock()
         reader.find_sender.side_effect = SMSError("no-sender")
         incoming = io.StringIO('{"code":"654321"}\n')

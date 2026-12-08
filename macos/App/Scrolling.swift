@@ -12,7 +12,7 @@
 // edge.
 //
 // Content that fits its room does not move when scrolled: a macOS scroll view bounces at its edges under a
-// trackpad even when its content fits, which made General, Setup and Account move. So a scroll area bounces only
+// trackpad even when its content fits, which would move General, Setup and Account. So a scroll area bounces only
 // when its content is taller than its room (`scrollBounceBehavior(.basedOnSize)`), and content that fits stays
 // still, while the scroll view and the state inside it stay in place for the moment a section opens past the
 // screen.

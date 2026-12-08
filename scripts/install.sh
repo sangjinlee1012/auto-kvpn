@@ -83,7 +83,7 @@ main() {
         echo 'The app is still unloading. Nothing was replaced. Try again after it stops.' >&2
         exit 1
     fi
-    # Also close a copy of an earlier version that was started outside launchd.
+    # Also close a copy that was started outside launchd.
     pkill -u "$uid" -f '^/Applications/AutoKVPN.app/Contents/MacOS/AutoKVPN( |$)' 2>/dev/null || true
     for _ in {1..40}; do
         pgrep -u "$uid" -f '^/Applications/AutoKVPN.app/Contents/MacOS/AutoKVPN( |$)' >/dev/null || break

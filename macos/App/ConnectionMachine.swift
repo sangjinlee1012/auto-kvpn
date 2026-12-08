@@ -238,7 +238,7 @@ extension Machine {
 
         case .passwordRead(let result):
             // A read outside `readingPassword` is the check of an adopted session (INS-4). It fills only the
-            // credential region, so a working tunnel stays Connected (D2).
+            // credential region, so a working tunnel stays Connected.
             if case .readingPassword = phase { return nil }
             switch result {
             case .read: request.credential = .held
@@ -253,7 +253,7 @@ extension Machine {
 
     private mutating func networkChanged(_ presence: NetworkPresence, at now: Date) -> [Effect] {
         switch phase {
-        // A pause after an SMS request stays visible while offline and after the network returns (SGN-5, D5).
+        // A pause after an SMS request stays visible while offline and after the network returns (SGN-5).
         // A closing session finishes in the helper whatever the network does. An observation waits for the
         // helper's status, which decides with the network as it then is.
         case .asleep, .paused, .needsKeychainPermission, .blocked, .closingSession, .observing:
@@ -334,7 +334,7 @@ extension Machine {
     }
 
     /// Save never starts a sign-in while an SMS request is outstanding (SGN-4). Another account during one is
-    /// refused before it reaches the machine (D4), so this path only sees it when none is outstanding.
+    /// refused before it reaches the machine (SGN-4), so this path only sees it when none is outstanding.
     private mutating func accountSaved(_ saved: Account, passwordGiven: Bool, at now: Date) -> [Effect] {
         if saved == account {
             if passwordGiven { request.credential = .held }

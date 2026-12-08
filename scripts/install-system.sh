@@ -15,7 +15,7 @@ unload_helper() {
 load_helper() { /bin/launchctl bootstrap system "$1"; }
 
 # Ask the installed helper to keep its working session for the helper being installed, so replacing it
-# does not log out. A helper older than 0.3.17 cannot, and logs the session out when it stops.
+# does not log out. A helper that cannot hand over logs the session out when it stops, and the upgrade goes on.
 hand_over_session() { [[ -x $1/AutoKVPNHelper ]] && "$1/AutoKVPNHelper" --hand-over >/dev/null 2>&1; }
 
 check_new_helper() {

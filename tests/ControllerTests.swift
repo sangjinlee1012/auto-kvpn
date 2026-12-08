@@ -309,7 +309,7 @@ struct ControllerTests {
         fixture.kaistAnswers = [10, 12]
         fixture.adoptConnectedSession()
         #expect(fixture.passwordReads == 1)
-        // D2: the working tunnel stays Connected. The Keychain warning is shown with its fix.
+        // The working tunnel stays Connected. The Keychain warning is shown with its fix.
         #expect(fixture.controller.display.connection == .connected)
         #expect(fixture.controller.display.problem?.fix == .account)
         // INS-4: the reinstall's Keychain denial, whose sentence `DisplayTests` checks.
@@ -1254,7 +1254,7 @@ struct ControllerTests {
         #expect(fixture.controller.display.deadline == before.deadline)
     }
 
-    /// D4: Save of another account during an outstanding SMS request is refused with its reason.
+    /// Save of another account during an outstanding SMS request is refused with its reason.
     /// Checks SGN-4.
     @Test func anotherAccountDuringAnSMSRequestIsRefused() {
         let fixture = ControllerFixture()
@@ -1274,7 +1274,7 @@ struct ControllerTests {
         #expect(fixture.controller.display.codePrompt != nil)
     }
 
-    /// D5: a sign-in that failed after its SMS request stays paused, and visible, while the Mac is offline.
+    /// A sign-in that failed after its SMS request stays paused, and visible, while the Mac is offline.
     /// Checks SGN-5.
     @Test func aPauseAfterAnSMSRequestStaysVisibleOffline() {
         let fixture = ControllerFixture()

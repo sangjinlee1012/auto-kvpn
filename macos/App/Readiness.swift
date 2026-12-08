@@ -224,7 +224,7 @@ struct Readiness: Equatable {
         return .ready("Installed and running. It starts the tunnel and sets its routes.")
     }
 
-    /// A Keychain warning on a working tunnel is this item's problem, not a connection problem (D2). Also says
+    /// A Keychain warning on a working tunnel is this item's problem, not a connection problem. Also says
     /// whether a saved password needs permission rather than typing.
     private static func password(_ machine: Machine, settings: AccountSettings, saved: PasswordCheck?)
         -> (state: State, needsAccess: Bool) {

@@ -193,7 +193,7 @@ struct StatusCard: View {
                     Text(blocker.detail).textRole(.sentence).fixedSize(horizontal: false, vertical: true)
                 } else if display.connection == .connected {
                     // A Keychain warning on the working tunnel is the password item's problem, in the readiness
-                    // line below (D2).
+                    // line below.
                     if let expiry = snapshot.renewsAt {
                         renewalLine(expiry)
                     }
@@ -370,7 +370,7 @@ extension StatusSnapshot {
     var actionRow: ConnectionActionRow {
         var row = ConnectionActionRow()
         // A Keychain warning on a working tunnel is the password item's problem, with its fix in the readiness
-        // line, so a connected state shows no fix of its own (D2).
+        // line, so a connected state shows no fix of its own.
         let fix = display.connection == .connected ? nil : display.fix
         if let fix {
             // A fix that is a control of the machine sends its action, so it acts on the state the person saw.

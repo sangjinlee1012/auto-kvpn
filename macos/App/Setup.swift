@@ -171,7 +171,7 @@ final class SetupModel: ObservableObject {
         }
     }
 
-    /// The Automatic SMS setting (D9). Off: the next sign-in asks for a typed code, and Messages is not read.
+    /// The Automatic SMS setting. Off: the next sign-in asks for a typed code, and Messages is not read.
     func setAutomaticSMS(_ on: Bool) throws {
         try controller.setAutomaticSMS(on)
         refresh()

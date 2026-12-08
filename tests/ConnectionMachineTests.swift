@@ -219,7 +219,7 @@ struct ConnectionMachineTests {
         }
     }
 
-    /// D4: the runner refuses another account while an SMS is outstanding. Should the event reach the
+    /// The runner refuses another account while an SMS is outstanding (SGN-4). Should the event reach the
     /// machine anyway, it changes nothing.
     @Test func anotherAccountDuringAnOutstandingSMSChangesNothing() {
         var bench = MachineBench()
@@ -406,7 +406,7 @@ struct ConnectionMachineTests {
         #expect(second.entry == .manual(unreadable: .database))
     }
 
-    /// D5 and SGN-5: a sign-in interrupted after its SMS request pauses, and the pause stays while the Mac is
+    /// SGN-5: a sign-in interrupted after its SMS request pauses, and the pause stays while the Mac is
     /// offline and after the network returns.
     /// Checks SGN-5.
     @Test func aPauseAfterTheSMSStaysVisibleOfflineAndOnline() throws {
@@ -470,7 +470,7 @@ struct ConnectionMachineTests {
         #expect(bench.phase == .paused(Pause(problem: .signIn(.interruptedAfterSMS), since: MachineBench.start)))
     }
 
-    /// D2 and INS-4: an adopted tunnel whose password cannot be read stays Connected. The credential region
+    /// INS-4: an adopted tunnel whose password cannot be read stays Connected. The credential region
     /// records the problem.
     @Test func aKeychainWarningOnAWorkingTunnelStaysConnected() throws {
         var bench = MachineBench()

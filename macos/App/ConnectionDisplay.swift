@@ -41,7 +41,7 @@ enum Action: Hashable {
     case replaceOtherSession(WorkID<SignInWork>)
     case enterCode(WorkID<PromptWork>)
     case compareRoutes
-    /// Save of another account in Settings. Absent while a sign-in waits for its SMS code (SGN-4, D4).
+    /// Save of another account in Settings. Absent while a sign-in waits for its SMS code (SGN-4).
     /// Save of the same account and Allow Keychain Access are always available, because they never start a
     /// sign-in.
     case changeAccount
@@ -101,7 +101,7 @@ struct Display: Equatable {
     let comparing: Bool
     let comparisonNote: Feedback?
 
-    /// Why Save of another account is disabled while a sign-in waits for its SMS code (SGN-4, D4).
+    /// Why Save of another account is disabled while a sign-in waits for its SMS code (SGN-4).
     static let accountChangeRefused =
         "A sign-in is waiting for its SMS code. Save the new account after it finishes, or choose Disconnect first."
 
@@ -288,7 +288,7 @@ private struct Shown {
         }
     }
 
-    /// A Keychain warning on a working tunnel stays Connected, with the warning and its fix (D2).
+    /// A Keychain warning on a working tunnel stays Connected, with the warning and its fix.
     private init(connected request: Requested, _ machine: Machine, at now: Date) {
         var sentence = "Connected."
         if let expiry = machine.helper.status?.session.times?.expiresAt {
@@ -308,7 +308,7 @@ private struct Shown {
 }
 
 extension Display {
-    /// The controls of design 9.2, from the machine alone.
+    /// The controls that can act now, from the machine alone (STA-3).
     fileprivate static func actions(_ machine: Machine, _ shown: Shown, at now: Date) -> Set<Action> {
         var actions = Set<Action>()
         var phase: Phase?

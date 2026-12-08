@@ -96,7 +96,8 @@ enum RenewalMilestone: String, Codable, CaseIterable {
 /// Fixed observations at the controller boundary. Raw worker and helper messages stay out of the store. Produced
 /// from `Problem.renewalIssue`. Saved rows keep these names.
 enum RenewalIssue: Equatable, Codable {
-    /// The stored SMS reason. `ambiguous` is only read from rows saved by 0.3.x, before the newest fresh code won.
+    /// The stored SMS reason. `ambiguous` (codes from several senders) is never written, and stays readable because
+    /// saved rows keep their names.
     enum SMSReason: String, Codable {
         case permission
         case noMessages = "no-messages"

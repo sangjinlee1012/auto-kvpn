@@ -428,7 +428,7 @@ struct AccountView: View {
     /// The most lines a result sentence takes, such as a Keychain error.
     static let resultLines = 2
 
-    /// Another account while a sign-in waits for its SMS code would start a second request (SGN-4, D4).
+    /// Another account while a sign-in waits for its SMS code would start a second request (SGN-4).
     private var changesAccountDuringSMS: Bool {
         let typed = Account(username: username.trimmingCharacters(in: .whitespacesAndNewlines), realm: realm)
         return typed != Account(username: model.controller.settings.username, realm: model.controller.settings.realm)

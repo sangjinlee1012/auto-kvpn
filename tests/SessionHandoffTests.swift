@@ -96,14 +96,14 @@ struct SessionHandoffTests {
         _ = new.reply(.resume)
         #expect(fixture.transportInput() == "DSID=" + HandoffFixture.cookie)
 
-        // An explicit Disconnect still logs out, now the adopted session.
+        // An explicit Disconnect logs out the adopted session.
         _ = new.reply(.stop)
         let deadline = Date().addingTimeInterval(3)
         while fixture.loggedOut.isEmpty && Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
         #expect(fixture.loggedOut == [HandoffFixture.cookie])
     }
 
-    /// Restart and removal of the Mac stop the helper without a hand-over. The session is logged out as before.
+    /// Restart and removal of the Mac stop the helper without a hand-over. The session is logged out.
     @Test func withoutAHandOverShutdownLogsTheSessionOut() throws {
         let fixture = HandoffFixture()
         let helper = fixture.helper()

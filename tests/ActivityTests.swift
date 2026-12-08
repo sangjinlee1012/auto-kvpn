@@ -25,8 +25,8 @@ struct ActivityTests {
         }
     }
 
-    @Test func problemsAreStoredUnderTheNames03Saved() {
-        // Activity rows outlive the app, so each problem keeps the cause and issue 0.3.x wrote for it.
+    @Test func problemsAreStoredUnderTheirSavedNames() {
+        // Activity rows outlive the app, so each problem keeps the cause and issue names its saved rows use.
         let expected: [(Problem, ActivityCause, RenewalIssue)] = [
             (.noNetwork, .network, .path(.network)),
             (.noAddress(service: "Wi-Fi", savedOn: nil), .network, .path(.network)),
@@ -56,8 +56,8 @@ struct ActivityTests {
         }
     }
 
-    @Test func aRenewalIssueSavedBy03StillReads() throws {
-        // 0.3.x saved "ambiguous" when Messages held codes from several senders. 0.4 no longer produces it.
+    @Test func aSavedAmbiguousSMSReasonStillReads() throws {
+        // "ambiguous", for codes from several senders, is never written, and saved rows that name it still read.
         let saved = Data(#"{"signInCode":{"_0":"ambiguous"}}"#.utf8)
         let issue = try JSONDecoder().decode(RenewalIssue.self, from: saved)
         #expect(issue == .signInCode(.ambiguous))

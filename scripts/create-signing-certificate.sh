@@ -1,7 +1,7 @@
 #!/bin/bash
 # Create the local code-signing identity that every Auto KVPN build is signed with.
 # macOS remembers Full Disk Access and Keychain trust by signing identity. With an ad-hoc
-# signature every rebuild looked like a new app and lost both. This identity stays the same.
+# signature every rebuild would look like a new app and lose both. This identity stays the same.
 # Runs as the normal user. Restricted temporary key files are deleted after import into the login Keychain.
 set -euo pipefail
 name="Auto KVPN Local Signing"

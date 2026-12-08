@@ -203,7 +203,7 @@ struct DisplayTests {
         #expect(Display(Self.machine(Self.signingIn(.started)), at: Self.now).deadline == nil)
     }
 
-    /// D2: a Keychain warning on a working tunnel shows Connected with the warning and its fix, and no renewal.
+    /// A Keychain warning on a working tunnel shows Connected with the warning and its fix, and no renewal.
     /// INS-4: the denial after a reinstall names the reinstall, never the error number.
     /// Checks RNW-3 and INS-4.
     @Test func aKeychainWarningOnAWorkingTunnelShowsConnected() {
@@ -266,7 +266,7 @@ struct DisplayTests {
         #expect(stopping == ConnectionActionRow(trailing: ConnectionButton(title: "Disconnect", command: .act(.disconnect), prominent: false)))
     }
 
-    /// D4: while the SMS is outstanding, Save of another account is withheld, and Settings says why.
+    /// While the SMS is outstanding, Save of another account is withheld, and Settings says why.
     /// Checks SGN-4.
     @Test func anotherAccountIsWithheldWhileTheSMSIsOutstanding() {
         let display = Display(Self.machine(Self.signingIn(.requestingSMS(at: Self.now))), at: Self.now)

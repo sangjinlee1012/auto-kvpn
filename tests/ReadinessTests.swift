@@ -208,7 +208,7 @@ struct ReadinessTests {
                 == .ready("KVPN texts reach Messages on this Mac. Last one arrived 30 s ago."))
     }
 
-    /// D2: a Keychain warning on a working tunnel shows Connected, and the password item carries the problem.
+    /// A Keychain warning on a working tunnel shows Connected, and the password item carries the problem.
     /// Checks RDY-1.
     @Test func aKeychainWarningOnAWorkingTunnelIsThePasswordItemsProblem() {
         var bench = MachineBench()

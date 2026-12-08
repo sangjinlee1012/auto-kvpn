@@ -250,7 +250,8 @@ struct Recovery: Equatable {
 
     let since: Date
 
-    /// When to check the path and resume again, after the transport ended without a tunnel. Today's backoff.
+    /// When to check the path and resume again, after the transport ended without a tunnel: the current backoff delay
+    /// after it ended.
     var retryAt: Date?
 }
 
@@ -277,7 +278,7 @@ enum ClosingReason: Equatable {
 /// One sign-in, from worker start to an accepted session.
 struct SignIn: Equatable {
     /// The whole attempt's length: long enough to notice the notification and type a code, and bounded so a
-    /// stuck sign-in cannot hold a renewal (decision D3). The worker accepts a code until the same end.
+    /// stuck sign-in cannot hold a renewal (SGN-9). The worker accepts a code until the same end.
     static let attemptLength: TimeInterval = 300
 
     /// Seconds after the SMS request by which Messages has normally supplied the code. Observed automatic
@@ -323,7 +324,7 @@ enum Finishing: Equatable {
 }
 
 struct CodeWait: Equatable {
-    /// When the worker stops accepting a code, as the worker reports it: the attempt's end (SGN-9, D3).
+    /// When the worker stops accepting a code, as the worker reports it: the attempt's end (SGN-9).
     /// Automatic reading and manual entry share it.
     let deadline: Date
 

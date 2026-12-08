@@ -1,5 +1,5 @@
 // The connection machine's sign-in rows: reading the password, starting the worker, the SMS code, the consent
-// to replace another session, and the session KAIST returns. A renewal begins here as well (design 7.3).
+// to replace another session, and the session KAIST returns. A renewal begins here as well.
 import Foundation
 
 extension Machine {
@@ -55,7 +55,7 @@ extension Machine {
                 phase = .needsKeychainPermission(KeychainWait(problem: problem, then: read.then))
                 return []
             }
-            // A requested renewal keeps the working tunnel when its password cannot be read (RNW-3, D2). The
+            // A requested renewal keeps the working tunnel when its password cannot be read (RNW-3). The
             // renewal waits for Save or Allow Keychain Access, and it needed the person.
             var up = kept
             up.probe = KAISTProbe(nextAt: now)
@@ -76,7 +76,7 @@ extension Machine {
 
     // MARK: A renewal begins
 
-    /// Start a renewal (design 7.3). At expiry KAIST has already ended the session, so the path is checked
+    /// Start a renewal (RNW-1, RNW-3). At expiry KAIST has already ended the session, so the path is checked
     /// and a sign-in follows. A requested renewal closes the working session first, once its password is read.
     mutating func beginRenewal(_ trigger: RenewalTrigger, at now: Date) -> [Effect] {
         var effects: [Effect] = []
@@ -129,7 +129,7 @@ extension Machine {
             return [.confirmReplacement(signIn.id)]
 
         case .clock:
-            // One deadline for a code, whether Messages or the person supplies it (SGN-9, D3).
+            // One deadline for a code, whether Messages or the person supplies it (SGN-9).
             let failure: SignInFailure
             switch signIn.step {
             case .awaitingConsent(let consent):
