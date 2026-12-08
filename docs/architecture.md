@@ -135,6 +135,8 @@ The panel and the window are two hosts of one SwiftUI view, `StatusView` in [`St
 
 Every color the app draws is a role of `Palette` in [`Palette.swift`](../macos/App/Palette.swift), such as `connected`, `attention` or `outline`, which resolves for the appearance it is drawn in from a light and dark pair or a system color. Views use only these roles and the system's `.primary` and `.secondary` styles, which `scripts/check-colors.py` enforces, and `tests/PaletteTests.swift` checks each role's contrast in both appearances. The **Appearance** preference, `AppearanceChoice` in `DisplayPreferences`, is applied in one place, the app delegate, which sets the app's appearance and the panel's. The menu bar shield is drawn with the same roles but resolved for the menu bar's own appearance, and the Dock badge always in the light one.
 
+Every button's size and style is a role in [`Controls.swift`](../macos/App/Controls.swift): `action` for a place's main actions at the regular size, and `inlineAction` for a side action in a row of text or a link-like button at the small size. Each role also resets the font, so a button's title never takes the font of the text around it. Views set no control size, button style or button font of their own, which `scripts/check-controls.py` enforces.
+
 A copy opened from Finder or Spotlight hands over to the login item, so the started app cannot tell that launch from a login by itself. The copy leaves an empty directory, `open-requested`, in the app's support folder, and the started app removes it as it reads it (`OpenRequest`). After the first check round, the window opens for that launch, and for any other launch only when the display shows Action required or `Readiness` has a problem.
 
 ## Sign-in

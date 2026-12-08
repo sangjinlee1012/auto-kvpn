@@ -55,7 +55,7 @@ struct ActivityView: View {
                 Spacer()
                 Button(showDiagnostics ? "Back to Activity" : "Recent Diagnostic Messages") {
                     showDiagnostics.toggle()
-                }.buttonStyle(.borderless)
+                }.inlineAction(.borderless)
             }
             if showDiagnostics {
                 diagnostics
@@ -86,11 +86,11 @@ struct ActivityView: View {
                 } else {
                     Text("Saved activity couldn’t be opened. Check available disk space and try again.")
                         .font(.callout)
-                    Button("Try Again") { reload += 1 }
+                    Button("Try Again") { reload += 1 }.action()
                     Spacer(minLength: 0)
                 }
             } else {
-                ProgressView("Reading activity…").controlSize(.small)
+                ProgressView("Reading activity…").inlineControl()
                 Spacer(minLength: 0)
             }
             Text("On this Mac · Up to \(ActivityDatabase.retentionDays) days or \(ActivityDatabase.limit.formatted()) entries")
@@ -132,11 +132,11 @@ struct ActivityView: View {
                 .id(scope.pageIndex)
             }
             HStack {
-                Button("Clear Activity…") { confirmClear = true }
+                Button("Clear Activity…") { confirmClear = true }.action()
                     .disabled(page.oldest == nil || clearing)
                 Spacer()
-                Button("Newer") { scope.pageIndex -= 1 }.disabled(scope.pageIndex == 0)
-                Button("Older") { scope.pageIndex += 1 }
+                Button("Newer") { scope.pageIndex -= 1 }.action().disabled(scope.pageIndex == 0)
+                Button("Older") { scope.pageIndex += 1 }.action()
                     .disabled((scope.pageIndex + 1) * ActivityStore.pageSize >= page.count(scope.filter))
             }
             if let oldest = page.oldest {

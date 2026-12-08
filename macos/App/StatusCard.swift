@@ -229,30 +229,24 @@ struct StatusCard: View {
     private func actionRow(_ row: ConnectionActionRow) -> some View {
         ActionRowLayout(spacing: 10, hasTrailing: row.trailing != nil) {
             ForEach(row.leading + (row.trailing.map { [$0] } ?? []), id: \.title) { button in
-                if button.prominent {
-                    Button(button.title) { perform(button.command) }.buttonStyle(.borderedProminent)
-                } else {
-                    Button(button.title) { perform(button.command) }
-                }
+                Button(button.title) { perform(button.command) }.action(button.prominent ? .prominent : .bordered)
             }
         }
-        .controlSize(.regular)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Connection actions")
     }
 
     /// RDY-4: one line, "Ready" or the problems, with the one problem's fix or Open Setup. Never a second list.
-    /// Its button is small, as every in-line action of a row (STA-15).
+    /// Its button is an inline action, as every side action of a row (STA-15).
     private func readinessLine(_ readiness: Readiness) -> some View {
         HStack {
             Text(readiness.summary).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             switch readiness.lineAction {
             case .fix(let item, let fix)?:
-                Button(fix.title) { perform(.readinessFix(item, fix)) }
-                    .controlSize(.small).buttonStyle(.borderedProminent)
+                Button(fix.title) { perform(.readinessFix(item, fix)) }.inlineAction(.prominent)
             case .openSetup?:
-                Button("Open Setup") { perform(.openSetup) }.controlSize(.small)
+                Button("Open Setup") { perform(.openSetup) }.inlineAction()
             case nil:
                 EmptyView()
             }
@@ -273,9 +267,10 @@ struct StatusCard: View {
                     Label("Recent Problems", systemImage: showsRecentProblems ? "chevron.up" : "chevron.down")
                         .labelStyle(.titleAndIcon)
                 }
+                .inlineAction(.borderless)
                 .accessibilityValue(showsRecentProblems ? "Expanded" : "Collapsed")
-                Button("Activity…") { perform(.activity) }
-            }.buttonStyle(.borderless)
+                Button("Activity…") { perform(.activity) }.inlineAction(.borderless)
+            }
             if showsRecentProblems { recentProblems }
             if snapshot.requested || snapshot.statistics.firstConnectedAt != nil { liveHistory }
         }
@@ -459,7 +454,7 @@ private struct StatusDisclosure<Content: View>: View {
                     Spacer()
                 }.contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .disclosureHeading()
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             if expanded { content() }
         }

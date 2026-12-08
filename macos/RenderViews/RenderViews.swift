@@ -194,6 +194,11 @@ struct RenderViews {
         try render(statusView(snapshot(machine(connected), statistics: history()), layout: .window, preferences: preferences),
                    size: NSSize(width: 720, height: 640), named: "window-connected-history-720", in: folder)
 
+        // The history bar with a selected time, as after a click on the recovery, with Clear Selection beside it.
+        let selected = ConnectionTimeline(statistics: history(), at: now, period: .hour, selectedTime: now.addingTimeInterval(-30.5 * 60))
+            .padding(20)
+        try render(selected, size: NSSize(width: StatusLayout.width, height: 160), named: "history-selection", in: folder)
+
         // Setup with mixed states: the helper still checking, Messages access a problem, KAIST texts not known
         // while Messages cannot be read, and the rest ready. The controller observes nothing and is never run.
         var settings = AccountSettings(username: "student")

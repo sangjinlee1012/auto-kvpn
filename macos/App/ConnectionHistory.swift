@@ -71,6 +71,14 @@ struct ConnectionTimeline: View {
     @State private var hoverX: Double?
     @State private var width: Double = 0
 
+    /// `selectedTime` starts the bar with a time selected, as after a click. The app starts without one.
+    init(statistics: Statistics, at: Date, period: HistoryPeriod, selectedTime: Date? = nil) {
+        self.statistics = statistics
+        self.at = at
+        self.period = period
+        _selectedTime = State(initialValue: selectedTime)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             GeometryReader { geometry in
@@ -146,8 +154,7 @@ struct ConnectionTimeline: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if selectedTime != nil {
                     Button("Clear Selection", action: clearSelection)
-                        .buttonStyle(.borderless)
-                        .font(.caption)
+                        .inlineAction(.borderless)
                         .fixedSize()
                 }
             }

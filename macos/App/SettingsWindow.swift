@@ -125,17 +125,16 @@ struct SetupView: View {
                 Button("Check Again") {
                     model.controller.refresh()
                     model.refresh()
-                }
-                Button("Remove Auto KVPN…") { model.remove() }
+                }.action()
+                Button("Remove Auto KVPN…") { model.remove() }.action()
                 Spacer()
                 if !model.controller.display.actions.contains(.connect) {
-                    Button("View Status", action: model.showStatus)
-                        .buttonStyle(.borderedProminent)
+                    Button("View Status", action: model.showStatus).action(.prominent)
                 } else if readiness.readyToConnect {
                     Button("Connect") {
                         model.controller.connect()
                         model.showStatus()
-                    }.buttonStyle(.borderedProminent)
+                    }.action(.prominent)
                 }
             }
         }
@@ -147,14 +146,14 @@ struct SetupView: View {
             Image(systemName: state.symbol).foregroundStyle(state.tint)
                 .accessibilityLabel(state.title)
             VStack(alignment: .leading, spacing: 4) {
-                // An item's fix and its own control are in-line actions of the row: small, as in the status
-                // view's readiness line (STA-15), and at the row's trailing edge.
+                // An item's fix and its own control are inline actions of the row, as in the status view's
+                // readiness line (STA-15), and at the row's trailing edge.
                 HStack(alignment: .firstTextBaseline) {
                     Text(item.title).fontWeight(.medium)
                     Spacer(minLength: 8)
-                    if let fix = readiness.fix(item) { Button(fix.title) { model.perform(fix) } }
+                    if let fix = readiness.fix(item) { Button(fix.title) { model.perform(fix) }.inlineAction() }
                     actions(item)
-                }.controlSize(.small)
+                }
                 Text(readiness.detail(item))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if item == .notifications, let feedback = model.testNotification?.message {
@@ -169,9 +168,9 @@ struct SetupView: View {
         case .automaticSMS:
             Toggle("Automatic SMS", isOn: Binding(get: { model.controller.settings.automaticSMS },
                                                   set: { try? model.setAutomaticSMS($0) }))
-                .labelsHidden().toggleStyle(.switch)
+                .labelsHidden().toggleStyle(.switch).inlineControl()
         case .notifications where model.alertAvailability.canDeliver:
-            Button("Send Test Notification", action: model.sendTestNotification)
+            Button("Send Test Notification", action: model.sendTestNotification).inlineAction()
                 .disabled(model.testNotification == .sending)
         default:
             EmptyView()
@@ -231,7 +230,7 @@ struct AccountView: View {
                             result = model.readiness.isReady(.password) ? "Keychain access is ready."
                                 : "Available for this run. Choose Always Allow to keep access after reopening the app."
                         } catch { result = error.localizedDescription }
-                    }
+                    }.action()
                 }
                 Divider()
             } else {
@@ -266,7 +265,7 @@ struct AccountView: View {
             }
             HStack {
                 Spacer()
-                Button("Save") { saveAccount() }.keyboardShortcut(.defaultAction)
+                Button("Save") { saveAccount() }.keyboardShortcut(.defaultAction).action()
                     .disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty
                               || changesAccountDuringSMS)
             }

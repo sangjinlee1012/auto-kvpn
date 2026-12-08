@@ -39,7 +39,7 @@ private struct RouteComparisonReading: View {
                 Text("Route comparison").font(.subheadline.weight(.semibold))
                 Spacer()
                 Button(snapshot.display.comparing ? "Comparing…" : "Compare Routes", action: compare)
-                    .disabled(!snapshot.display.actions.contains(.compareRoutes)).controlSize(.small)
+                    .inlineAction().disabled(!snapshot.display.actions.contains(.compareRoutes))
             }
             if let latest = samples.last {
                 routeResult(latest)

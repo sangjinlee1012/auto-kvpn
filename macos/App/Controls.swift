@@ -1,0 +1,65 @@
+// The one owner of the size and style of Auto KVPN's buttons and controls (STA-15). There are two sizes:
+//
+// - An action is a main action of a place, at the regular control size: the connection's action row, the Setup
+//   footer, Account's Save and Allow Keychain Access…, and Activity's footer and Try Again. It is bordered or
+//   prominent.
+// - An inline action is a side action inside a row of text, at the small control size: the readiness line's fix
+//   and Open Setup, Compare Routes, Setup's item fixes, Send Test Notification, and every link-like button, such as
+//   Recent Problems, Activity…, Clear Selection and the panel's Settings… and Help. It is bordered, prominent or
+//   borderless.
+//
+// Each role also resets the font, so a button's title is the system font of its control size whatever `.font` the
+// surrounding text sets. Views give every button one of these roles, and scripts/check-controls.py fails on a
+// control size, a button or menu style, or a font on a button anywhere else.
+import SwiftUI
+
+/// How an action stands out among its neighbours.
+enum ActionStyle {
+    /// The platform's standard push button, which is bordered wherever the app shows it and keeps the emphasis of
+    /// a default-action button, such as Account's Save.
+    case bordered
+    /// The one button a place most expects, filled with the accent color.
+    case prominent
+}
+
+/// How an inline action stands out in its row.
+enum InlineActionStyle {
+    /// The platform's standard push button.
+    case bordered
+    /// The row's one fix, filled with the accent color.
+    case prominent
+    /// A link-like title without a border, for a way to more, such as Recent Problems or Activity….
+    case borderless
+}
+
+extension View {
+    /// A main action of a place, at the regular size.
+    func action(_ style: ActionStyle = .bordered) -> some View {
+        styled(style == .prominent ? .prominent : .bordered).controlSize(.regular).font(nil)
+    }
+
+    /// A side action in a row of text, at the small size. A `Menu` shown as a button takes the borderless style.
+    func inlineAction(_ style: InlineActionStyle = .bordered) -> some View {
+        styled(style).controlSize(.small).font(nil)
+    }
+
+    /// A control that is no button, such as a switch or a progress indicator, in a row of inline actions: the
+    /// inline action's size, so it matches the row's buttons.
+    func inlineControl() -> some View {
+        controlSize(.small)
+    }
+
+    /// A disclosure heading: a whole heading row that opens a section. It is no action, so it draws as its own
+    /// label, with the heading's font, and only its expanded state tells that it is a button.
+    func disclosureHeading() -> some View {
+        buttonStyle(.plain)
+    }
+
+    @ViewBuilder private func styled(_ style: InlineActionStyle) -> some View {
+        switch style {
+        case .bordered: buttonStyle(.automatic)
+        case .prominent: buttonStyle(.borderedProminent)
+        case .borderless: buttonStyle(.borderless).menuStyle(.borderlessButton)
+        }
+    }
+}
