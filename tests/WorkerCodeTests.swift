@@ -17,7 +17,7 @@ struct WorkerCodeTests {
         """
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["python3", "-I", "-c", script, root.path]
+        process.arguments = ["python3", "-I", "-c", script, root.appendingPathComponent("signin").path]
         let output = Pipe()
         process.standardOutput = output
         try process.run()

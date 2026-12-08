@@ -147,8 +147,23 @@ def root_folders(root):
                    if "/" in line and not line.startswith(".")})
 
 
+# The tracked files a repository root may hold: what tools and readers look for there by convention.
+ROOT_FILES = {".gitignore", "AGENTS.md", "CHANGELOG.md", "LICENSE", "Package.swift", "README.md"}
+
+
+def root_files(root):
+    """The tracked files directly at the repository's root."""
+    listed = subprocess.run(["git", "-C", str(root), "ls-files"], capture_output=True, text=True, check=True).stdout
+    return sorted(line for line in listed.splitlines() if "/" not in line)
+
+
 def check(root):
     failures = []
+
+    # The root is the project's front page: source and scripts live in a folder named for what they are.
+    for name in root_files(root):
+        if name not in ROOT_FILES:
+            failures.append(f"{root / name}: a file at the repository root that is not one of {', '.join(sorted(ROOT_FILES))}")
     docs = root / "docs"
     requirements = docs / "requirements"
     tests = root / "tests"

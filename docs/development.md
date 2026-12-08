@@ -95,6 +95,7 @@ The views are drawn in an offscreen `NSHostingView` with `cacheDisplay`, because
 - **A test function name in a page**, because the name changes with the test. Pages link the test file.
 - **A page under `docs/` not linked from the README, or a requirement page missing from the index**, because a page nobody can reach is not read. `docs/README.md` is exempt, because it is the folder's own guide, found by opening the folder.
 - **A root folder without `README.md`**, for every top-level folder with tracked files except hidden ones, so that a reader opening a folder learns what it holds and where to start. Hidden folders hold tool configuration, and GitHub would show a `.github/README.md` in place of the repository's README. The links in these READMEs are checked like the pages'.
+- **A tracked file at the repository root other than `.gitignore`, `AGENTS.md`, `CHANGELOG.md`, `LICENSE`, `Package.swift` and `README.md`**, because the root is the project's front page, and source and scripts belong in a folder named for what they are.
 - **A page over 4,000 words**, about 20 minutes of reading, because a longer page should be split by subject.
 
 Whether a page explains the system for its reader, rather than recording history or restating code, is judged in review.

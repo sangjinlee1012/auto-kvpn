@@ -1,8 +1,0 @@
-#!/bin/sh
-# Repository entry point uses the installed app controller.
-client=/Applications/AutoKVPN.app/Contents/MacOS/auto-kvpn
-if [ ! -x "$client" ]; then
-    echo 'Auto KVPN is not installed. Follow README.md and run scripts/install.sh.' >&2
-    exit 1
-fi
-exec "$client" "$@"

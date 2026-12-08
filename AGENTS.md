@@ -11,6 +11,9 @@ root would stop Claude Code from reading nested AGENTS.md files.
   same commit.
 - How it is built: `docs/architecture.md`. How it is checked: `docs/development.md`, which also
   lists the project's tools and the live checks.
+- Source: the app, helper and command in `macos/`, the sign-in worker in `signin/`, tools in
+  `scripts/`, tests in `tests/`. The root holds no source or script, which `scripts/check-docs.py`
+  enforces, so that a reader sees the project's shape at once.
 - Users' guides: `docs/installation.md`, `docs/usage.md`, `docs/recovery.md`.
 - Work in progress: the working-state store (`working-state` skill). The design and plan of a
   change in progress live there, not in `docs/`, because the pages describe only the system as

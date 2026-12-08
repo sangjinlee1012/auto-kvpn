@@ -1,9 +1,10 @@
-"""Make the repository's authentication modules importable by unittest discovery."""
+"""Make the sign-in worker's modules in signin/ importable by unittest discovery."""
 from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+SIGNIN = ROOT / "signin"
+sys.path.insert(0, str(SIGNIN))
 
 
 def string_literals(source, call=None, key=None):
@@ -19,7 +20,7 @@ def string_literals(source, call=None, key=None):
             return strings(node.body) | strings(node.orelse)
         return set()
 
-    for node in ast.walk(ast.parse((ROOT / source).read_text())):
+    for node in ast.walk(ast.parse((SIGNIN / source).read_text())):
         if call and isinstance(node, ast.Call) and getattr(node.func, "id", None) == call and node.args:
             found |= strings(node.args[0])
         if key and isinstance(node, ast.Dict):

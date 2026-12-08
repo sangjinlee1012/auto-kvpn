@@ -112,7 +112,7 @@ compile_helper() {
 }
 
 package_app() {
-    cp auth_worker.py kvpn_gateway.py kvpn_sms.py "$app/Resources/"
+    cp signin/auth_worker.py signin/kvpn_gateway.py signin/kvpn_sms.py "$app/Resources/"
     cp scripts/uninstall-system.sh build/helper/
     command -v python3 > "$app/Resources/python-path"
     ./scripts/build-help.sh "$app/Resources"
