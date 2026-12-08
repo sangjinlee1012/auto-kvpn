@@ -352,7 +352,8 @@ struct NativeTests {
         let requests = logoutRequests
         completionLock.unlock()
         #expect(requests == 1)
-        try #require(complete)(LogoutResult(.succeeded, code: .http(302)))
+        let completeLogout = try #require(complete)
+        completeLogout(LogoutResult(.succeeded, code: .http(302)))
         status = helper.reply(.status).status
         #expect(status?.transport == .stopped)
         #expect(status?.lastStop?.logout == LogoutResult(.succeeded, code: .http(302)))

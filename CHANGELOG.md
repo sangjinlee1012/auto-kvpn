@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Developers: the tests compile with Swift 6.1, the compiler of the CI runner. Four tests called the result of `#require` directly, which crashes that compiler.
+
 ## 1.0.0 — 2026-12-09
 
 The first stable release. It replaces the 0.3 installation candidates. An upgrade from 0.3.17 keeps the account, the session and the saved Activity, and asks once for Keychain access again.
