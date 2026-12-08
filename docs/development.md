@@ -60,7 +60,7 @@ Offline tests show that the transitions and invariants hold against stand-ins. T
 
 ## View pictures
 
-`./scripts/render-views.sh` builds `macos/RenderViews/RenderViews.swift` with the tests' build folder and writes two PNGs per view to `build/views/`, one in the light appearance ending in `-light.png` and one in the dark ending in `-dark.png`, each on the window's background. Each view is the app's own SwiftUI view, fed with fixed values built in that file, such as a machine in one phase or an Activity record in a temporary database. Nothing starts the helper, a sign-in, a network request or a timer, and the preferences are a private suite, so the owner's settings are neither read nor written.
+`./scripts/render-views.sh` builds `macos/RenderViews/RenderViews.swift` with the tests' build folder and writes two PNGs per view to `build/views/`, one in the light appearance ending in `-light.png` and one in the dark ending in `-dark.png`, each on the window's background. Each view is the app's own SwiftUI view, fed with fixed values built in that file, such as a machine in one phase or an Activity record in a temporary database. Nothing starts the helper, a sign-in, a network request or a timer, and the preferences are a private suite, so the developer's own settings are neither read nor written.
 
 Each picture has the size the app gives the view: its content's own size, within the smallest display the windows are laid out for, 800 points of visible height (`ScreenRoom.smallestVisibleHeight`). Scroll bars are drawn as with **Show scroll bars: Always**, set for the render process alone, because an overlay scroller is never drawn offscreen. So a picture of a scrolling view shows where its scroller sits beside the content.
 
@@ -134,7 +134,7 @@ A release is a commit with an annotated tag `vX.Y.Z`. The tag is the version, so
 5. Build from the tag with `./scripts/build.sh`, so that About and `auto-kvpn --version` show exactly `X.Y.Z`.
 6. Push the commit and the tag, and publish a GitHub release for the tag. Its notes give the changelog section, the checks run on the tagged commit, and each [live check](live-checks.md) as passed or still open. Never move a published tag or attach a locally signed binary as a general download.
 
-A stable release is the owner's declaration that the version is ready for use. Its notes say honestly which live checks are still open, so a user can tell what was observed on a real network from what was only tested offline.
+A stable release is the maintainer's declaration that the version is ready for use. Its notes say honestly which live checks are still open, so a user can tell what was observed on a real network from what was only tested offline.
 
 To update dependencies, read the OpenConnect release notes and the Homebrew packages being copied, rebuild, run the packaged-runtime tests, then install and repeat the live checks. After a macOS upgrade, recheck `sandbox-exec` and the system roots. Keep the installed Python interpreter, or reinstall to record its new path. Build with every available Swift toolchain when qualifying portability, and report which were used.
 

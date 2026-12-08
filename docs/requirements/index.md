@@ -2,7 +2,7 @@
 
 Auto KVPN keeps one KAIST KVPN connection working on this Mac, without a person, from **Connect** until **Disconnect**.
 
-A requirement here is a statement that the owner needs to hold for Auto KVPN to work as intended. If every requirement holds, the program does what the owner wants. The pages hold the current set. Each requirement has a stable number that is never reused, its reason, an example and what checks it.
+A requirement here is a statement that must hold for Auto KVPN to work as its users intend. If every requirement holds, the program does what they need. The pages hold the current set. Each requirement has a stable number that is never reused, its reason, an example and what checks it.
 
 ## How the pages are organized
 
