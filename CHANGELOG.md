@@ -7,7 +7,7 @@
 
 ## 1.0.0 — 2026-12-09
 
-The first stable release. It replaces the 0.3 installation candidates. An upgrade from 0.3.17 keeps the account, the session and the saved Activity, and asks once for Keychain access again.
+The first stable release. It replaces the pre-releases 0.3.1 to 0.3.17. An upgrade from 0.3.17 keeps the account, the session and the saved Activity, and asks once for Keychain access again.
 
 ### Where the app shows
 
@@ -54,7 +54,7 @@ The first stable release. It replaces the 0.3 installation candidates. An upgrad
 - `auto-kvpn status --json` carries `"format": "1.0"`, reports a renewal as `"connection": "renewing"` and gives the code or consent deadline in `"deadline"`. Every earlier field keeps its name and meaning.
 - The version comes from the git tag. A build of a release tag shows `X.Y.Z`, and a build of a later commit adds the commits since, such as `1.0.0+3.g1a2b3c4`, in About, `auto-kvpn --version` and `status --json`. A copy without git history or tags does not build, and says how to fix it.
 - The repository root holds no source or script. The installer links the `auto-kvpn` command into `~/.local/bin`.
-- `./scripts/build.sh`, and so the build stage of the installer, compiles one source file per active core.
+- `./scripts/build.sh`, and so the build stage of the installer, compiles with one job per active core.
 
 ### For developers
 
@@ -67,105 +67,99 @@ The first stable release. It replaces the 0.3 installation candidates. An upgrad
 - `./scripts/check-release.sh` fails unless HEAD is exactly on a tag `vX.Y.Z`, the top released heading of the changelog is exactly `## X.Y.Z — YYYY-MM-DD` for that version, the Unreleased section is empty and the working tree is clean.
 - The offline checks run on every push to `main` and on pull requests.
 
-## 0.3.17 — 2026-12-07 (installation candidate)
+## 0.3.17 — 2026-12-07 (pre-release)
 
 - The VPN server's own route stays on the physical network. Earlier versions skipped it when macOS held a cached copy of the default route for the server, and KAIST's 143.248.0.0/16 route then carried the transport's own packets into the tunnel. Before each reconnection attempt the route now follows the current network, as vpnc-script does.
 - Route decisions and their verification read the kernel routing table once before and once after the changes, instead of launching route(8) three times per route. Setting up KAIST's 46 routes takes about a third of the commands.
 - The helper answers status while a network hook installs routes. A busy helper no longer shows "does not answer. Repair the installation." The app reports an unanswered helper only after three missed status checks in a row.
 - A single lost KAIST DNS reply no longer shows Waiting or records a recovery. Each question is sent up to three times, and an unanswered check is repeated after ten seconds. Two in a row still rebuild the transport.
 - The helper keeps a redacted transport log in `/Library/Logs/auto-kvpn/transport.log`, readable by administrators and limited to two 1 MiB files. It holds OpenConnect's messages and the helper's network steps, without cookies, codes, passwords, user names or phone numbers.
-- A working session is no longer logged out a minute before its expiry. As with the old command-line tool, Auto KVPN waits until KAIST ends the session, then signs in again without a logout. **Renew Session…** still replaces a working session at once.
+- A working session is no longer logged out a minute before its expiry. As Auto KVPN 0.1 did, Auto KVPN waits until KAIST ends the session, then signs in again without a logout. **Renew Session…** still replaces a working session at once.
 - An upgrade or reinstall keeps the VPN session. The installed helper hands it to the new helper through a root-only file instead of logging it out, so the VPN reconnects without an SMS code. Upgrading from 0.3.16 or earlier still signs in once. A restart of the Mac, removal and Disconnect log out as before.
 - After an upgrade or an app restart, the app reads the saved password as soon as it finds the existing session. If Keychain access needs permission, the panel asks then, while the tunnel keeps working, instead of at expiry.
-- The server route and its repair are verified against a simulated routing table only. Renewal at expiry and the session hand-over are verified against a simulated helper and controller. A Mac moving between networks, a renewal at real expiry and a real reinstall still need installed checks.
 
-## 0.3.16 — 2026-12-06 (installation candidate)
+## 0.3.16 — 2026-12-06 (pre-release)
 
 - Renewal no longer treats an old disconnect-hook error as a new setup failure. Cleanup and logout remain ordered, and transient cleanup retries without user intervention.
 - Route ownership is recorded before mutation and retained when lookup, deletion, DNS removal or journal persistence is unconfirmed. Actual route state, including destination and mask, is checked instead of trusting the route command's exit status. Corrupt ownership is preserved.
 - Retry uses a new sign-in after logout instead of trying to resume a missing session. The retry timer retains its elapsed deadline so a persistent failure cannot postpone recovery indefinitely. Renewal records retain fixed network failure codes and hook stage, launch error and exit evidence without raw transport output or secrets.
 - A reachable KVPN server is no longer blocked by the separate Apple connectivity check. New checks do not reuse stale in-flight results. Changed sign-in pages, rejected codes and HTTP service failures have distinct diagnoses. Missing optional expiry metadata no longer discards a valid session.
 - Busy Messages databases cannot hide codes behind a 200-message cutoff. Queries, sign-in pages, cancelled workers and diagnostic replies have explicit resource bounds. Startup lock errors are reported and command startup retries have a time budget. Removal preserves spaces in a user's home path.
-- The failure model distinguishes offline verification from live qualification. This candidate still requires installed renewal and physical-network tests before a stable release.
 
-## 0.3.15 — 2026-12-06 (installation candidate)
+## 0.3.15 — 2026-12-06 (pre-release)
 
 - **Renew Session…** in the connected status panel starts an early renewal after confirmation. Scheduled renewal continues automatically using the new session's expiry.
 - Saved Activity identifies scheduled and requested renewals and records the originating build, first stage times, observed issues, transport termination and available Keychain, HTTP and URL error numbers. It marks an unfinished previous run's result unknown and reclaims free database pages when pruning or clearing rows.
 - Both verified renewal types count under **Completed renewals**. JSON status adds `requested_renewals` alongside the scheduled `expiry_renewals` count.
 
-## 0.3.14 — 2026-12-05 (installation candidate)
+## 0.3.14 — 2026-12-05 (pre-release)
 
 - Renewal checks credential access before closing a working tunnel and reuses the KAIST password only in memory while a connection is requested. Background Keychain reads cannot open permission dialogs. **Account → Allow Keychain Access…** authorizes an existing saved password without re-entry.
 - Logout runs separately after the old transport and its routes close. The fixed HTTPS request has its own timeout, retains no response body and records acceptance, rejection or failure in Activity. It uses only this helper’s session cookie.
 - Saving the same account preserves an unfinished renewal and records user-assisted recovery consistently in History and Activity. Updating its password keeps a healthy tunnel connected. Earlier incomplete records are preserved rather than reconstructed.
-- Live scheduled renewal and upgrade permissions still need installed qualification. The earlier forced-stop record did not retain enough transport detail to identify the exact stall.
 
-## 0.3.13 — 2026-12-05 (installation candidate)
+## 0.3.13 — 2026-12-05 (pre-release)
 
 - **Settings → Setup → Notifications** can send a test through macOS while the VPN stays connected. The row reports whether macOS accepted it and where to look.
 - The automatic SMS readiness check names the two checks it passed: Messages access and recognition of the KVPN sender.
 
-## 0.3.12 — 2026-12-05 (installation candidate)
+## 0.3.12 — 2026-12-05 (pre-release)
 
 - The installer shows completed operations, their percentage within each stage, and elapsed time during a terminal build.
 - The shorter status panel brings History closer to the top. Setup groups prerequisites and optional permissions and keeps Connect or View Status in the footer.
 - Performance leads with the matched route result and groups routine checks separately. Connection Details aligns readings by connection and today.
 
-## 0.3.11 — 2026-12-05 (installation candidate)
+## 0.3.11 — 2026-12-05 (pre-release)
 
 - Every installation opens Setup or the live status panel, with the next action visible for first-time and returning users.
 - The status panel shows automatic SMS and alert settings. Session replacement shows a deadline and the **Sign In Again** action remains available after expiry. Alert clicks open the current status.
 - The menu bar shield uses green for Connected and amber for required actions. **Settings → General → Menu Bar Icon** can switch to **Monochrome**.
 
-## 0.3.10 — 2026-12-05 (installation candidate)
+## 0.3.10 — 2026-12-05 (pre-release)
 
 - History and Activity show **Recovered automatically**, **Recovered after action**, and **Completed renewals** side by side. Both views count new outcomes by completion time in the selected period. Older saved entries keep their original timestamps.
 
-## 0.3.9 — 2026-12-04 (installation candidate)
+## 0.3.9 — 2026-12-04 (pre-release)
 
 - Scheduled renewal starts shortly before the estimated session expiry. The helper sends one logout signal and the app waits for the old tunnel to close before signing in again.
 - **Activity → Renewals** saves attempts from their start, including the logout result, whether action was needed and whether the new tunnel answered. Earlier Activity entries are preserved.
 
-## 0.3.8 — 2026-12-04 (installation candidate)
+## 0.3.8 — 2026-12-04 (pre-release)
 
 - **Replace Other Session…** remains available after the verified exchange expires or is interrupted. It starts a fresh sign-in if needed. If KAIST still reports a conflict, the app asks for confirmation against the new exchange.
 - Removed the separate two-minute replacement timer. Confirmation uses the time left in the bounded sign-in attempt.
 
-## 0.3.7 — 2026-12-04 (installation candidate)
+## 0.3.7 — 2026-12-04 (pre-release)
 
 - Replacement confirmation shows minutes and seconds. A response at or after expiry cannot replace the other session. The panel explains the expiry and offers **Retry Now** for a fresh sign-in.
 - The manual SMS dialog closes when its prompt expires or is interrupted and returns to the current status. An old dialog cannot submit a code to a later attempt. The timeout text gives any relevant permission fix and directs the user to request a new code.
 
-## 0.3.6 — 2026-12-04 (installation candidate)
+## 0.3.6 — 2026-12-04 (pre-release)
 
 - Added saved connection Activity with dated problems, recovery outcomes and verified renewals. Repeated retries belong to one problem. Activity shows period counts, filters and pages. It keeps up to 30 days and 1,000 entries locally, displays the oldest retained event and offers **Clear Activity…**.
 - **Recent Problems** opens the latest three problem entries beside History. **Activity…** opens the full record. Both are accessible while disconnected. The live timeline and recent diagnostic messages remain available.
 
-## 0.3.5 — 2026-12-04 (installation candidate)
+## 0.3.5 — 2026-12-04 (pre-release)
 
 - First launch guides new users through **Set Up Account…**, **Save** and **Connect**. Connect opens the status panel, where the user can respond to a verification request. Automatic SMS and notifications have their own optional section. Notification permission is requested only when chosen.
 - History adds **Clear Selection** beside the selected time. The selected time and the unselected hint share one line. The collapsed status panel uses less vertical space.
 - **First connection observed** and **Last expiry renewal** show the date even on the current day. Other readings include the date when their local day differs. Selected history times retain seconds across midnight.
 
-## 0.3.4 — 2026-12-04 (installation candidate)
+## 0.3.4 — 2026-12-04 (pre-release)
 
 - Fixed Replace Other Session discarding the verified sign-in and starting another SMS attempt. Confirmation now continues the pending gateway exchange. It expires without replacing anything if not confirmed.
 - Removed the arbitrary three-sign-ins-per-hour quota. A failed or interrupted attempt after requesting an SMS pauses automatic sign-in and offers Retry Now immediately. Network/tunnel recovery and successful renewals remain automatic. Retry Now is hidden during pending authentication, and timeouts no longer ask for code entry into an ended attempt.
 - Added shared inner margins to every Settings tab and aligned the Account fields. Setup completion is distinguished from an active connection, and Account explains that a saved password is not displayed.
 - Updated the status/action guide and cancellation behavior. Existing saved account data, permissions, connection intent are preserved by installation.
 
-Focused offline checks and native UI review support reinstalling this candidate. Live gateway replacement and long-running renewal still require installation testing.
-
-## 0.3.3 — 2026-12-04 (installation candidate)
+## 0.3.3 — 2026-12-04 (pre-release)
 
 - Replaced the frozen custom menu with a live native popover. Connection changes and recovery actions appear immediately, including transitions after automatic SMS verification. Removed Update Info.
 - Statistics refresh every five seconds while the panel is visible. Settings → General offers 2, 5, 10 or 30 seconds. Closing stops the display timer. Network probes and authentication keep their independent timing.
 - Grouped actions with the connection message and separated History, Performance and Connection Details. Entire disclosure headings are clickable and retain expansion through updates.
 - Click or drag on history to inspect an exact time and observed state. The selected time remains fixed during automatic updates. Unknown spans remain unknown.
-- Paused automatic GitHub Actions triggers until 1.0.0 preparation. Development uses focused local tests and builds while the interface settles.
 
-## 0.3.2 — 2026-12-04 (installation candidate)
+## 0.3.2 — 2026-12-04 (pre-release)
 
 - Fixed blank menu content by keeping one native hosting view and preparing it before tracking. The menu is a timestamped snapshot with in-place Update Info, scrolling details and reopening at the top. The shield continues updating independently.
 - Controller timers now run during native menu tracking and modal dialogs, including retry and authentication deadlines.
@@ -175,9 +169,9 @@ Focused offline checks and native UI review support reinstalling this candidate.
 - Grouped installer output into four stages, with contextual password guidance, optional terminal color and visible diagnostics on failure. Installation still preserves account data and Connect/Disconnect intent.
 - Updated installation, usage, architecture and verification documentation, including interpretation limits and resource bounds.
 
-This candidate requires reinstallation of app and helper together. Offline and isolated native-menu checks do not establish real ten-hour renewal, physical sleep/network transitions or current-build privileged upgrade/removal behavior.
+This version requires reinstalling the app and the helper together.
 
-## 0.3.1 — 2026-12-04 (installation candidate)
+## 0.3.1 — 2026-12-04 (pre-release)
 
 - Added explicit Replace Other Session for one fresh attempt. Automatic recovery never infers ownership from a saved expiry, and replacement honors the three-per-hour sign-in limit.
 - Fixed stale authentication/probe replies after Stop, account changes, sleep and network moves. Account changes discard a previous account's stopped session. An offline heartbeat cannot restore a Connected indication.
@@ -190,9 +184,7 @@ This candidate requires reinstallation of app and helper together. Offline and i
 - Failed Keychain updates preserve the existing password. Access errors explain unlocking and permissions before suggesting account recovery. Added duplicate-Connect and duplicate-transport coverage.
 - Split the user manual into installation and usage guides. Offline help is generated from the same Markdown. Added repository checks and release/maintenance guidance.
 
-Offline tests and packaged-runtime checks support installation testing. Current-build sleep/movement, real ten-hour renewal and privileged installation/removal qualification remain separate live checks.
-
-## 0.3.0 — 2026-12-04 (pre-release)
+## 0.3.0 — 2026-12-04 (not released)
 
 - Before signing in, the app checks each link of the way to KAIST: the network, the internet, the KVPN server, the sign-in, the tunnel and KAIST. A broken link is named in one sentence with the button that fixes it, such as Open Network Sign-in Page for a captive network or Open Network Settings… for a network without DNS. No SMS code is requested while the internet or the KVPN server cannot be reached.
 - A dock moved to another Mac port is recognized: the menu names the network service that holds the saved settings and its DNS servers.
@@ -206,7 +198,7 @@ Offline tests and packaged-runtime checks support installation testing. Current-
 - Notifications wait for each cause's own delay, and time without any network never counts toward an outage.
 - `auto-kvpn status --json` reports `connection`, `fix`, `path`, `tunnel` and `statistics`. `auto-kvpn activity` replaces `auto-kvpn logs`.
 
-## 0.2.2 — 2026-12-03 (installation candidate)
+## 0.2.2 — 2026-12-03 (not released)
 
 - Builds are signed with a local certificate created once by the installer, so Full Disk Access and Keychain trust survive updates.
 - The menu names the exact reason the SMS code cannot be read and offers the matching button: Open Full Disk Access Settings, Open Messages or Account Settings. `auto-kvpn status --json` reports the same `action`.
@@ -216,7 +208,7 @@ Offline tests and packaged-runtime checks support installation testing. Current-
 - Added macOS notifications for situations that need you and for a connection down five minutes while online.
 - Added About Auto KVPN with version and commit, and an app icon. The installer always builds the checked-out version.
 
-## 0.2.1 — 2026-12-03 (installation candidate)
+## 0.2.1 — 2026-12-03 (not released)
 
 - Fixed a connection that reported Connected but carried no traffic. The transport sandbox blocked the shell that `/bin/sh` hands off to on macOS, so the network hook never configured the tunnel address, routes or DNS.
 - Connected is now reported only after the tunnel is configured. A failed network hook is shown as action needed.
@@ -225,7 +217,7 @@ Offline tests and packaged-runtime checks support installation testing. Current-
 - Installing or removing now also closes an app copy started by `auto-kvpn disconnect`, which previously kept the old version running.
 - `auto-kvpn --version` reports the installed version when started through the `~/.local/bin` link.
 
-## 0.2.0 — 2026-12-03 (installation candidate)
+## 0.2.0 — 2026-12-03 (not released)
 
 - Renamed the project and command to `auto-kvpn`. The Mac app is Auto KVPN.
 - Replaced the terminal supervisor with a native menu bar controller and an installed restricted helper.
@@ -236,8 +228,6 @@ Offline tests and packaged-runtime checks support installation testing. Current-
 - Kept KAIST passwords in Keychain and secrets out of command arguments and returned status.
 - Added local build, installation and removal scripts, native network tests and setup/security documentation.
 - Retired `kvpn auto`, single-session connections and terminal-based credential entry.
-
-Live gateway, renewal, sleep and dock-change qualification remains pending for this candidate.
 
 ## 0.1.0 — 2026-11-28
 
