@@ -221,6 +221,51 @@ struct DisplayTests {
                 + "Keychain Access, then Always Allow. You do not need to re-enter the KAIST password.")
     }
 
+    /// The status view's one action row: the leading buttons in a fixed order, Disconnect alone at the trailing
+    /// edge whenever it is offered, and at most one prominent button, the fix, which leads.
+    /// Checks STA-15.
+    @Test func eachStateShowsOneOrderedActionRow() {
+        let order = ["Enter Verification Code…", "Retry Now", "Renew Session…", "Connect"]
+        let expected: [String: [String]] = [
+            "observing": [],
+            "rechecking a captive portal": ["Open Network Sign-in Page", "Retry Now"],
+            "automatic code": ["Enter Verification Code…"],
+            "automatic code with a late text": ["Enter Verification Code…"],
+            "typed code without Messages access": ["Open Full Disk Access Settings…", "Enter Verification Code…"],
+            "consent": ["Replace Other Session"],
+            "connected": ["Renew Session…"],
+            "waiting for the server": ["Retry Now"],
+            "paused after an expired consent": ["Sign In Again"],
+            "needs Keychain permission": ["Open Account Settings…", "Retry Now"],
+        ]
+        for row in Self.rows {
+            let actions = StatusSnapshot(display: Display(Self.machine(row.phase), at: Self.now)).actionRow
+            let titles = actions.leading.map(\.title)
+            if let leading = expected[row.name] { #expect(titles == leading, "\(row.name)") }
+            #expect(actions.trailing == ConnectionButton(title: "Disconnect", command: .act(.disconnect), prominent: false),
+                    "\(row.name)")
+            let fixShown = row.fix != nil && row.connection != .connected
+            #expect(actions.leading.map(\.prominent) == titles.indices.map { $0 == 0 && fixShown }, "\(row.name)")
+            let positions = titles.dropFirst(fixShown ? 1 : 0).compactMap { order.firstIndex(of: $0) }
+            #expect(positions.count == titles.count - (fixShown ? 1 : 0) && positions == positions.sorted(), "\(row.name)")
+        }
+
+        // Off offers a prominent Connect and no Disconnect. A stop the helper has not confirmed shows Disconnect only.
+        var machine = Self.machine(.observing(Observing(request: nil, reason: .launch)))
+        machine.connection = .off(Off(problem: nil))
+        machine.helper.status = .stopped
+        let off = StatusSnapshot(display: Display(machine, at: Self.now)).actionRow
+        #expect(off == ConnectionActionRow(leading: [ConnectionButton(title: "Connect", command: .act(.connect), prominent: true)]))
+        // Beside a fix, Connect follows it and is not prominent.
+        machine.connection = .off(Off(problem: .settingsUnreadable(path: "settings.json", format: nil)))
+        let unreadable = StatusSnapshot(display: Display(machine, at: Self.now)).actionRow
+        #expect(unreadable.leading.map(\.title) == ["Open Account Settings…", "Connect"])
+        #expect(unreadable.leading.map(\.prominent) == [true, false])
+        machine.connection = .disconnecting(Disconnecting(stop: nil, choiceProblem: nil))
+        let stopping = StatusSnapshot(display: Display(machine, at: Self.now)).actionRow
+        #expect(stopping == ConnectionActionRow(trailing: ConnectionButton(title: "Disconnect", command: .act(.disconnect), prominent: false)))
+    }
+
     /// D4: while the SMS is outstanding, Save of another account is withheld, and Settings says why.
     /// Checks SGN-4.
     @Test func anotherAccountIsWithheldWhileTheSMSIsOutstanding() {

@@ -169,12 +169,8 @@ struct StatusCard: View {
 
     private var connectionSection: some View {
         VStack(alignment: .leading, spacing: 7) {
-            HStack {
-                Label(snapshot.shield.title, systemImage: snapshot.shield.symbol)
-                    .font(.title3.weight(.semibold)).foregroundStyle(snapshot.shield.tint)
-                Spacer()
-                if disconnectInHeader { Button("Disconnect") { perform(.act(.disconnect)) } }
-            }
+            Label(snapshot.shield.title, systemImage: snapshot.shield.symbol)
+                .font(.title3.weight(.semibold)).foregroundStyle(snapshot.shield.tint)
             if snapshot.installationComplete {
                 Text("Installation complete").font(.caption).foregroundStyle(.secondary)
             }
@@ -185,7 +181,7 @@ struct StatusCard: View {
                     // A Keychain warning on the working tunnel is the password item's problem, in the readiness
                     // line below (D2).
                     if let expiry = snapshot.renewsAt {
-                        renewalRow(expiry)
+                        renewalLine(expiry)
                     }
                     Text(snapshot.routes == .full ? "All IPv4 traffic through KVPN"
                          : snapshot.routes == .split ? "KAIST traffic only" : "Routing information unavailable")
@@ -213,66 +209,40 @@ struct StatusCard: View {
                     if !display.links.isEmpty { PathChain(links: display.links) }
                 }
             }
-            if !disconnectInHeader { connectionActions }
+            let row = snapshot.actionRow
+            if !row.isEmpty { actionRow(row).padding(.vertical, 3) }
             if let readiness = snapshot.readiness { readinessLine(readiness) }
         }
     }
 
-    private func renewalRow(_ expiry: Date) -> some View {
-        HStack(spacing: 8) {
-            Text(expiry > snapshot.capturedAt
-                 ? "Renews at \(time(expiry)) · \(ReadingFormat.duration(expiry.timeIntervalSince(snapshot.capturedAt))) left"
-                 : "Session expiry reached. Auto KVPN signs in again when KAIST closes it.")
-                .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
-            if let times = display.renewableSession {
-                Button("Renew Session…") { perform(.act(.renewSession(times))) }
-                    .fixedSize()
-            }
-        }
+    private func renewalLine(_ expiry: Date) -> some View {
+        Text(expiry > snapshot.capturedAt
+             ? "Renews at \(time(expiry)) · \(ReadingFormat.duration(expiry.timeIntervalSince(snapshot.capturedAt))) left"
+             : "Session expiry reached. Auto KVPN signs in again when KAIST closes it.")
+            .font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var display: Display { snapshot.display }
 
-    private var disconnectInHeader: Bool {
-        display.connection == .connected && !snapshot.shield.needsSetup && display.actions.contains(.disconnect)
-    }
-
-    private var connectionActions: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let fix = display.fix, fix == .replaceSession || fix == .restartReplacement {
-                HStack(spacing: 12) {
-                    fixButton(fix)
-                    requestButtons
+    /// STA-15: the one action row, in the order and with the emphasis `StatusSnapshot.actionRow` gives.
+    private func actionRow(_ row: ConnectionActionRow) -> some View {
+        ActionRowLayout(spacing: 10, hasTrailing: row.trailing != nil) {
+            ForEach(row.leading + (row.trailing.map { [$0] } ?? []), id: \.title) { button in
+                if button.prominent {
+                    Button(button.title) { perform(button.command) }.buttonStyle(.borderedProminent)
+                } else {
+                    Button(button.title) { perform(button.command) }
                 }
-            } else {
-                if let fix = display.fix {
-                    fixButton(fix)
-                }
-                // A typed code is offered beside a Messages fix too.
-                if let prompt = display.codePrompt, display.fix != .enterCode {
-                    Button(Fix.enterCode.title) { perform(.act(.enterCode(prompt))) }
-                }
-                HStack(spacing: 12) { requestButtons }
             }
-        }.controlSize(.regular)
-    }
-
-    /// A fix that is a control of the machine sends its action, so it acts on the state the person saw.
-    private func fixButton(_ fix: Fix) -> some View {
-        Button(fix.title) { perform(display.action(for: fix).map(StatusCommand.act) ?? .fix(fix)) }
-            .buttonStyle(.borderedProminent)
-    }
-
-    @ViewBuilder private var requestButtons: some View {
-        if display.actions.contains(.retryNow) && !snapshot.shield.needsSetup { Button("Retry Now") { perform(.act(.retryNow)) } }
-        if display.actions.contains(.disconnect) { Button("Disconnect") { perform(.act(.disconnect)) } }
-        else if display.actions.contains(.connect) && snapshot.readiness?.readyToConnect ?? true {
-            Button("Connect") { perform(.act(.connect)) }.buttonStyle(.borderedProminent)
         }
+        .controlSize(.regular)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Connection actions")
     }
 
     /// RDY-4: one line, "Ready" or the problems, with the one problem's fix or Open Setup. Never a second list.
+    /// Its button is small, as every in-line action of a row (STA-15).
     private func readinessLine(_ readiness: Readiness) -> some View {
         HStack {
             Text(readiness.summary).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -358,6 +328,118 @@ struct StatusCard: View {
 
     private func time(_ date: Date) -> String { ReadingFormat.time(date, relativeTo: snapshot.capturedAt) }
 
+}
+
+/// One button of the connection section's action row: what it says, what a click asks for, and whether it is the
+/// row's one prominent button.
+struct ConnectionButton: Equatable {
+    let title: String
+    let command: StatusCommand
+    let prominent: Bool
+}
+
+/// The connection section's one action row (STA-15). The leading buttons read left to right, and the trailing
+/// one, Disconnect, keeps the right edge in every state that offers it.
+struct ConnectionActionRow: Equatable {
+    var leading: [ConnectionButton] = []
+    var trailing: ConnectionButton?
+
+    var isEmpty: Bool { leading.isEmpty && trailing == nil }
+}
+
+extension StatusSnapshot {
+    /// The one owner of which connection buttons the status view shows, in which order and with which emphasis
+    /// (STA-15): the state's fix, Enter Verification Code… beside another fix, Retry Now, Renew Session… and
+    /// Connect, then Disconnect at the trailing edge. Only the fix, or Connect when there is no fix, is prominent.
+    var actionRow: ConnectionActionRow {
+        var row = ConnectionActionRow()
+        // A Keychain warning on a working tunnel is the password item's problem, with its fix in the readiness
+        // line, so a connected state shows no fix of its own (D2).
+        let fix = display.connection == .connected ? nil : display.fix
+        if let fix {
+            // A fix that is a control of the machine sends its action, so it acts on the state the person saw.
+            row.leading.append(ConnectionButton(title: fix.title, command: display.action(for: fix).map(StatusCommand.act) ?? .fix(fix),
+                                                prominent: true))
+        }
+        // A typed code is offered beside a Messages fix too.
+        if let prompt = display.codePrompt, fix != .enterCode {
+            row.leading.append(ConnectionButton(title: Fix.enterCode.title, command: .act(.enterCode(prompt)), prominent: false))
+        }
+        if display.actions.contains(.retryNow) && !shield.needsSetup {
+            row.leading.append(ConnectionButton(title: "Retry Now", command: .act(.retryNow), prominent: false))
+        }
+        if let times = display.renewableSession {
+            row.leading.append(ConnectionButton(title: "Renew Session…", command: .act(.renewSession(times)), prominent: false))
+        }
+        if display.actions.contains(.disconnect) {
+            row.trailing = ConnectionButton(title: "Disconnect", command: .act(.disconnect), prominent: false)
+        } else if display.actions.contains(.connect) && readiness?.readyToConnect ?? true {
+            row.leading.append(ConnectionButton(title: "Connect", command: .act(.connect), prominent: fix == nil))
+        }
+        return row
+    }
+}
+
+/// Lays out an action row: the leading buttons from the left edge, each at its full size, onto further lines when
+/// they do not fit, and the last subview, when `hasTrailing`, at the right edge of the first line. A title is
+/// never shortened and a button never clipped. Lines are `spacing` apart, as the buttons in a line are.
+struct ActionRowLayout: Layout {
+    let spacing: CGFloat
+    let hasTrailing: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let width = width(proposal, sizes)
+        return CGSize(width: width, height: frames(sizes, width: width).map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        for (subview, frame) in zip(subviews, frames(sizes, width: bounds.width)) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
+        }
+    }
+
+    /// The offered width, or the width of one line when none is offered.
+    private func width(_ proposal: ProposedViewSize, _ sizes: [CGSize]) -> CGFloat {
+        if let offered = proposal.width, offered.isFinite { return offered }
+        return sizes.map(\.width).reduce(0, +) + spacing * CGFloat(max(0, sizes.count - 1))
+    }
+
+    /// Each subview's frame within `width`, every line's buttons centred on the line's middle.
+    private func frames(_ sizes: [CGSize], width: CGFloat) -> [CGRect] {
+        let leading = hasTrailing ? Array(sizes.dropLast()) : sizes
+        let trailing = hasTrailing ? sizes.last : nil
+        // The first line leaves room for the trailing button.
+        let firstLineEnd = width - (trailing.map { $0.width + spacing } ?? 0)
+        var lines: [[Int]] = [[]]
+        var x: CGFloat = 0
+        for (index, size) in leading.enumerated() {
+            let end = lines.count == 1 ? firstLineEnd : width
+            if x > 0 && x + size.width > end {
+                lines.append([])
+                x = 0
+            }
+            lines[lines.count - 1].append(index)
+            x += size.width + spacing
+        }
+        var frames = [CGRect](repeating: .zero, count: sizes.count)
+        var y: CGFloat = 0
+        for (number, line) in lines.enumerated() {
+            let height = (line.map { sizes[$0].height } + (number == 0 ? [trailing?.height ?? 0] : [])).max() ?? 0
+            var x: CGFloat = 0
+            for index in line {
+                frames[index] = CGRect(x: x, y: y + (height - sizes[index].height) / 2, width: sizes[index].width, height: sizes[index].height)
+                x += sizes[index].width + spacing
+            }
+            if number == 0, let trailing {
+                frames[sizes.count - 1] = CGRect(x: width - trailing.width, y: (height - trailing.height) / 2,
+                                                 width: trailing.width, height: trailing.height)
+            }
+            y += height + spacing
+        }
+        return frames
+    }
 }
 
 /// The complete heading is a button, not just the small chevron. Expansion survives live updates.
