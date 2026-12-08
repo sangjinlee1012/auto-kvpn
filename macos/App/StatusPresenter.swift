@@ -72,8 +72,8 @@ struct StatusView: View {
     var body: some View {
         let shown = model.snapshot
         let content = VStack(spacing: 0) {
-            // Each opening of the panel starts at the top.
-            ScrollArea(margin: StatusLayout.margin, topRequest: model.opening) {
+            // Each opening of the panel starts at the top. The window keeps its place when the panel opens.
+            ScrollArea(margin: StatusLayout.margin, topRequest: layout == .panel ? model.opening : 0) {
                 StatusCard(snapshot: shown, period: $model.period, showsRecentProblems: $model.showsRecentProblems,
                            openSections: $model.openSections, selectedTime: $model.selectedTime, perform: { perform($0, shown) })
             }
