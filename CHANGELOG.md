@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The installer's last lines name the status panel and window and the Dock, not "Connection Status" and the shield alone, and its OpenConnect message names "a `kvpn` command-line tool" instead of "the old terminal tool".
 - An unexpected sign-in failure reads "Sign-in stopped on an unexpected error (ValueError)." instead of "…on an unexpected ValueError.", so the Python class name is only a detail.
 - A sign-in or network failure that the app cannot diagnose says where to report it, github.com/sangjinlee1012/auto-kvpn/issues, and names the alternative as KAIST's official client, Ivanti Secure Access.
 - A sentence about a KVPN text that reached neither this Mac nor the iPhone ends "KAIST did not send it or it has not arrived yet." instead of blaming KAIST alone, in the panel, the code prompt and Setup's **SMS code delivery**.

@@ -48,7 +48,7 @@ main() {
     build_local >>"$log" 2>&1
     # Two VPN clients would fight over routes and DNS. Auto KVPN's own OpenConnect is replaced below.
     if ps -axo comm= | grep -E '(^|/)openconnect$' | grep -vqx /Library/PrivilegedHelperTools/local.auto-kvpn/runtime/openconnect; then
-        echo 'Another OpenConnect is running, for example the old terminal tool. Stop it, then run this again.' >&2
+        echo 'Another OpenConnect is running, for example a `kvpn` command-line tool. Stop it, then run this again.' >&2
         exit 1
     fi
     printf '\n[3/4] Installing app and helper\n'
@@ -145,9 +145,9 @@ PLIST
     printf '  Command:  ~/.local/bin/auto-kvpn\n'
     printf '  Log:      %s\n\n' "$log"
     if [[ -n $installation_notice ]]; then
-        printf 'Auto KVPN opens Setup or Connection Status. Check the shield for any action it needs.\n'
+        printf 'Auto KVPN opens Setup or its status. Check the shield or the status window for any action it needs.\n'
     else
-        printf 'Open the Auto KVPN shield to see Setup or Connection Status.\n'
+        printf 'Open Auto KVPN from the menu bar shield or the Dock to see Setup or its status.\n'
     fi
 }
 
