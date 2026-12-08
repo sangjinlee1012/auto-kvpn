@@ -56,20 +56,21 @@ Offline tests show that the transitions and invariants hold against stand-ins. T
 
 ## View pictures
 
-`./scripts/render-views.sh` builds `macos/RenderViews/RenderViews.swift` with the tests' build folder and writes one PNG per view to `build/views/`, in the light appearance. Each view is the app's own SwiftUI view, fed with values built in that file: a machine in a fixed phase, a readiness list, an hour of history. Nothing starts the helper, a sign-in, a network request or a timer, and the preferences are a private suite, so the owner's settings are neither read nor written.
+`./scripts/render-views.sh` builds `macos/RenderViews/RenderViews.swift` with the tests' build folder and writes two PNGs per view to `build/views/`, one in the light appearance ending in `-light.png` and one in the dark ending in `-dark.png`, each on the window's background. Each view is the app's own SwiftUI view, fed with values built in that file: a machine in a fixed phase, a readiness list, an hour of history. Nothing starts the helper, a sign-in, a network request or a timer, and the preferences are a private suite, so the owner's settings are neither read nor written.
 
 | Picture | Shows |
 | --- | --- |
-| `status-off.png` | The panel when no connection is requested |
-| `status-action-required-late-text.png` | Action required when the KVPN text is late, with **Enter Verification Code…** and the deadline |
-| `status-renewing.png` | Renewing during a renewal's sign-in |
-| `status-connected-readiness-problem.png` | Connected with one readiness problem and its fix in the readiness line |
-| `status-connected-history.png` | Connected and ready, with an hour of history, a recovery and event ticks |
-| `window-connected-history-720.png` | The same status in the window at 720 points, with the wider history bar |
-| `settings-setup.png`, `settings-general.png` | Setup with mixed readiness states, and General with **Show Auto KVPN in** |
-| `dock-*.png` | The Dock icon's state badge in color and monochrome |
+| `status-off-*.png` | The panel when no connection is requested |
+| `status-action-required-late-text-*.png` | Action required when the KVPN text is late, with **Enter Verification Code…** and the deadline |
+| `status-renewing-*.png` | Renewing during a renewal's sign-in |
+| `status-connected-readiness-problem-*.png` | Connected with one readiness problem and its fix in the readiness line |
+| `status-connected-history-*.png` | Connected and ready, with an hour of history, a recovery and event ticks |
+| `window-connected-history-720-*.png` | The same status in the window at 720 points, with the wider history bar |
+| `settings-setup-*.png`, `settings-general-*.png` | Setup with mixed readiness states, and General with **Show Auto KVPN in** and **Appearance** |
+| `menu-bar-shields-*.png` | The menu bar shield of every state, in color and monochrome, as a light or a dark menu bar draws it |
+| `dock-*.png` | The Dock icon's state badge in color and monochrome, which looks the same in both appearances |
 
-The views are drawn in an offscreen `NSHostingView` with `cacheDisplay`, because SwiftUI's `ImageRenderer` draws no AppKit-backed controls on macOS, such as buttons, pop-up menus, segmented pickers, switches and tab views. An offscreen window is never key, so prominent buttons draw in their inactive gray, and the Settings tab bar draws without its labels. The pictures are evidence for review. They do not show that the installed app runs.
+The views are drawn in an offscreen `NSHostingView` with `cacheDisplay`, because SwiftUI's `ImageRenderer` draws no AppKit-backed controls on macOS, such as buttons, pop-up menus, segmented pickers, switches and tab views. An offscreen window is never key, so prominent buttons draw in their inactive gray, and the Settings tab bar draws as a blank light bar without its labels, also in the dark pictures. The pictures are evidence for review. They do not show that the installed app runs.
 
 ## Documentation check
 

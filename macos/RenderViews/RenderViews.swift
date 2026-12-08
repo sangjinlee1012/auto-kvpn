@@ -1,6 +1,6 @@
 // Renders the app's real views offscreen to PNG files from fixed example values, for review without running the
-// app. Nothing here starts the helper, the network, a sign-in or a timer: every view reads a value built here.
-// Run it through scripts/render-views.sh, which names the output folder.
+// app, each in the light and the dark appearance. Nothing here starts the helper, the network, a sign-in or a
+// timer: every view reads a value built here. Run it through scripts/render-views.sh, which names the output folder.
 //
 // The views are hosted in an offscreen NSHostingView and drawn with cacheDisplay, not SwiftUI's ImageRenderer,
 // because ImageRenderer draws no AppKit-backed controls on macOS (buttons, menus, segmented pickers, switches and
@@ -107,11 +107,22 @@ func snapshot(_ machine: Machine, readiness: Readiness = readiness(), statistics
     return snapshot
 }
 
-/// Draws `view` at `size` in an offscreen window, in the light appearance, and writes it as a PNG.
-func render<Content: View>(_ view: Content, size: NSSize, to url: URL) throws {
-    let host = NSHostingView(rootView: view)
+/// The appearances every picture is drawn in, with the suffix of its file name.
+let appearances: [(suffix: String, name: NSAppearance.Name)] = [("light", .aqua), ("dark", .darkAqua)]
+
+/// Draws `view` at `size` on a window's background in an offscreen window, once in each appearance, and writes
+/// each as a PNG named `name-light.png` or `name-dark.png` in `folder`.
+func render<Content: View>(_ view: Content, size: NSSize, named name: String, in folder: URL) throws {
+    for (suffix, appearance) in appearances {
+        try render(view, size: size, appearance: appearance, to: folder.appendingPathComponent("\(name)-\(suffix).png"))
+    }
+}
+
+private func render<Content: View>(_ view: Content, size: NSSize, appearance: NSAppearance.Name, to url: URL) throws {
+    // A window draws its background behind its views. The picture draws the view alone, so it draws the background too.
+    let host = NSHostingView(rootView: view.background(Palette.windowBackground))
     let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
-    window.appearance = NSAppearance(named: .aqua)
+    window.appearance = NSAppearance(named: appearance)
     window.contentView = host
     host.frame = NSRect(origin: .zero, size: size)
     host.layoutSubtreeIfNeeded()
@@ -166,11 +177,10 @@ struct RenderViews {
         ]
         for (name, shown) in panels {
             let view = statusView(shown, layout: .panel, preferences: preferences)
-            try render(view, size: NSSize(width: StatusLayout.width, height: view.model.height),
-                       to: folder.appendingPathComponent(name + ".png"))
+            try render(view, size: NSSize(width: StatusLayout.width, height: view.model.height), named: name, in: folder)
         }
         try render(statusView(snapshot(machine(connected), statistics: history()), layout: .window, preferences: preferences),
-                   size: NSSize(width: 720, height: 640), to: folder.appendingPathComponent("window-connected-history-720.png"))
+                   size: NSSize(width: 720, height: 640), named: "window-connected-history-720", in: folder)
 
         // Setup with mixed states: the helper still checking, Messages access a problem, KAIST texts not known
         // while Messages cannot be read, and the rest ready. The controller observes nothing and is never run.
@@ -187,17 +197,32 @@ struct RenderViews {
         for tab in ["setup", "general"] {
             setup.tab = tab
             try render(SettingsView(model: setup, preferences: preferences, activityStore: store),
-                       size: NSSize(width: 520, height: 460), to: folder.appendingPathComponent("settings-\(tab).png"))
+                       size: NSSize(width: 520, height: 460), named: "settings-\(tab)", in: folder)
         }
 
-        // The Dock icon's state badge on the app icon, in color and monochrome.
+        // The menu bar shield of every state, in color and monochrome, as the menu bar draws it in each appearance.
+        let states: [Connection] = [.off, .connecting, .renewing, .waiting, .actionRequired, .connected]
+        let shields = VStack(alignment: .leading, spacing: 12) {
+            ForEach([StatusIconStyle.color, .monochrome]) { style in
+                HStack(spacing: 16) {
+                    ForEach(states, id: \.self) { connection in
+                        if let image = ShieldStatus(connection: connection, missingSetup: false).menuBarImage(style: style) {
+                            Image(nsImage: image)
+                        }
+                    }
+                }
+            }
+        }.padding(12)
+        try render(shields, size: NSSize(width: 200, height: 70), named: "menu-bar-shields", in: folder)
+
+        // The Dock icon's state badge on the app icon, in color and monochrome. The badge ignores the appearance.
         let icon = NSImage(contentsOfFile: "macos/App/AppIcon.icns") ?? NSImage(size: NSSize(width: 512, height: 512))
         for (name, connection, style) in [("dock-connected-color", Connection.connected, StatusIconStyle.color),
                                           ("dock-action-required-color", .actionRequired, .color),
                                           ("dock-action-required-monochrome", .actionRequired, .monochrome)] {
             let image = ShieldStatus(connection: connection, missingSetup: false).dockImage(base: icon, style: style)
             try render(Image(nsImage: image).resizable().frame(width: 256, height: 256), size: NSSize(width: 256, height: 256),
-                       to: folder.appendingPathComponent(name + ".png"))
+                       named: name, in: folder)
         }
     }
 }
