@@ -4,9 +4,10 @@ import Testing
 @testable import KVPNCore
 
 /// KAIST's split tunnel as observed: 46 pushed routes, one of which (143.248.0.0/16) covers the VPN server.
-/// The other addresses are from benchmark ranges, not KAIST's.
+/// The server sits inside that route on purpose. The tunnel address is a documentation address, the other routes
+/// are from benchmark ranges, and 168.126.63.1 is a public resolver, none of them KAIST's.
 func kaistSplitTunnel(server: String = RoutingTests.server, pid: Int32? = nil, reason: String = "connect") -> [String: String] {
-    var values = ["reason": reason, "TUNDEV": "utun7", "INTERNAL_IP4_ADDRESS": "172.16.25.204", "VPNGATEWAY": server,
+    var values = ["reason": reason, "TUNDEV": "utun7", "INTERNAL_IP4_ADDRESS": "198.51.100.204", "VPNGATEWAY": server,
                   "INTERNAL_IP4_DNS": "143.248.1.177 168.126.63.1", "CISCO_SPLIT_INC": "46",
                   "CISCO_SPLIT_INC_0_ADDR": "143.248.0.0", "CISCO_SPLIT_INC_0_MASKLEN": "16"]
     for index in 1..<46 {

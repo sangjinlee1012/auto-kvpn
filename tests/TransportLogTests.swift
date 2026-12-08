@@ -32,10 +32,10 @@ struct TransportLogTests {
 
     /// OpenConnect's ordinary diagnostics, which the log exists to keep.
     @Test(arguments: [
-        "Connected to 143.248.117.165:443",
+        "Connected to 192.0.2.80:443",
         "SSL negotiation with kvpn.kaist.ac.kr",
         "ESP session established with server",
-        "Configured as 172.25.25.204, with SSL connected and ESP established",
+        "Configured as 198.51.100.204, with SSL connected and ESP established",
         "Session authentication will expire at Sun Dec  7 11:22:05 2026",
         "Failed to reconnect to host kvpn.kaist.ac.kr: Operation timed out",
         "Script '/Library/PrivilegedHelperTools/local.auto-kvpn/AutoKVPNHelper --network-hook' returned error 1",
