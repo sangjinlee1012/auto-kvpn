@@ -23,7 +23,7 @@ enum KVPNError: Error, LocalizedError {
     case networkUnavailable
     var errorDescription: String? {
         if case .message(let value) = self { return value }
-        return "The VPN gateway has no usable physical-network route yet."
+        return "The KVPN server has no usable route over the physical network yet."
     }
 }
 

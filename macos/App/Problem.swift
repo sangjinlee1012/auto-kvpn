@@ -392,7 +392,7 @@ extension SignInFailure {
             return cause + " An SMS was already requested. Automatic sign-in is paused to avoid repeated codes. Choose Retry Now to try again."
         case .serviceRejected(let status): return "The sign-in service returned HTTP \(status)."
         case .accountRejected:
-            return "The gateway rejected the sign-in: wrong password, a locked account, or the sign-in took too long."
+            return "The KVPN server rejected the sign-in: wrong password, a locked account, or the sign-in took too long."
         case .codeRequestRefused:
             return "KAIST did not accept the request for an SMS code. Choose Retry Now to request again, or check the KAIST VPN web page."
         case .codeTimedOut(let reason):
@@ -429,11 +429,11 @@ extension SignInFailure {
 extension GatewayStep {
     var sentence: String {
         switch self {
-        case .noticeAmbiguous: return "Ambiguous gateway notice page. Stopped before sign-in."
-        case .noticeDestination: return "Unexpected gateway notice destination. Stopped before sign-in."
-        case .noticeRedirect: return "Unexpected redirect after the gateway notice. Stopped before sign-in."
+        case .noticeAmbiguous: return "The KVPN server showed an ambiguous notice page. Stopped before sign-in."
+        case .noticeDestination: return "The KVPN server's notice led to an unexpected destination. Stopped before sign-in."
+        case .noticeRedirect: return "Unexpected redirect after the KVPN server's notice. Stopped before sign-in."
         case .loginForm:
-            return "The gateway did not show a sign-in form (maintenance, a notice, or a changed page). No code was requested."
+            return "The KVPN server did not show a sign-in form (maintenance, a notice, or a changed page). No code was requested."
         case .loginDestination: return "Unexpected sign-in form destination. Stopped before sign-in."
         case .sessionCookie: return "The sign-in did not return a session cookie. The sign-in page may have changed."
         case .portalCode:
@@ -507,7 +507,7 @@ extension NetworkFailure {
         case .dnsUnavailable:
             return "Temporary VPN DNS could not be configured. Auto KVPN retries automatically."
         case .hookFailed:
-            return "The VPN network hook failed. Auto KVPN cleans up and rebuilds the tunnel automatically."
+            return "Setting up the tunnel's routes and DNS failed. Auto KVPN cleans up and rebuilds the tunnel automatically."
         case .unsupportedConfiguration:
             return "KVPN supplied an unsupported network configuration. Choose Retry Now to try again. If it repeats, report it at \(Problem.reportPlace) or use KAIST's official client, Ivanti Secure Access."
         case .runtimeUnavailable:

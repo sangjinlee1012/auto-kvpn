@@ -392,7 +392,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         if administrator(commands, prompt: "Auto KVPN restarts its system helper.") {
             controller.retryNow()
         } else {
-            show(administratorError + " Install Auto KVPN again with ./scripts/install.sh in its folder if the helper still does not answer.")
+            show(administratorError + " If the helper still does not answer, run ./scripts/install.sh again in the folder you cloned Auto KVPN into.")
         }
     }
 
@@ -409,7 +409,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         // Only the protected installed payload may run with administrator privileges.
         let script = helperRoot + "/uninstall-system.sh"
         guard FileManager.default.fileExists(atPath: script) else {
-            show("The installed removal script is missing. Run ./scripts/uninstall.sh in the project folder in Terminal.")
+            show("The installed removal script is missing. In Terminal, run ./scripts/uninstall.sh in the folder you cloned Auto KVPN into.")
             return
         }
         controller.disconnect()
@@ -507,7 +507,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         guard codeEntry == nil, controller.display.codePrompt == prompt else { return }
         let alert = NSAlert()
         alert.messageText = "Enter the verification code"
-        let instruction = "Type the six-digit code from the SMS that KAIST just sent to your phone."
+        let instruction = "Type the six-digit code from the KVPN text that KAIST just sent to your phone."
         let deadline = controller.display.codeDeadline.map { " " + $0.title(relativeTo: Date()) + "." } ?? ""
         alert.informativeText = instruction + deadline
         let code = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 270, height: 26))
