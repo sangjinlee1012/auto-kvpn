@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.0.1 — 2026-12-09
+
+Fixes found by an audit of 1.0.0 and by its first CI runs. It changes no format and no command.
+
 - The app calls KAIST's VPN server "the KVPN server" in every sentence, not also "the gateway", says "Setting up the tunnel's routes and DNS failed" instead of naming the network hook, asks for the code "from the KVPN text", and names the folder of the clone for `install.sh` and `uninstall.sh`.
 - The installer's last lines name the status panel and window and the Dock, not "Connection Status" and the shield alone, and its OpenConnect message names "a `kvpn` command-line tool" instead of "the old terminal tool".
 - An unexpected sign-in failure reads "Sign-in stopped on an unexpected error (ValueError)." instead of "…on an unexpected ValueError.", so the Python class name is only a detail.
