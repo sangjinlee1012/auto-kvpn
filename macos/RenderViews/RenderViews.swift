@@ -243,7 +243,7 @@ struct RenderViews {
         try render(selected, size: NSSize(width: StatusLayout.width, height: 180), named: "history-selection", in: folder)
 
         // The history bar with the pointer on the renewal's tick, 10 minutes before the end of the 20-point inset
-        // bar: the tick highlighted and its events in the selection line. The tooltip is drawn by macOS, not here.
+        // bar: the tick highlighted and its events in the selection line.
         let barWidth = Double(StatusLayout.width) - 40
         let hovered = ConnectionTimeline(statistics: history(), at: now, period: .hour, pointerX: barWidth * 50 / 60)
             .padding(20).frame(maxHeight: .infinity, alignment: .top)

@@ -211,7 +211,7 @@ struct StatisticsTests {
         #expect(HistoryMark.Sign.allCases.map(\.title) == ["You acted", "Sign-in", "Renewal", "Problem"])
     }
 
-    /// A clicked tick lists its events, newest first with their times, and counts the rest. Its tooltip says the same.
+    /// A clicked or hovered tick lists its events, newest first with their times, and counts the rest.
     /// Checks STA-6.
     @Test func aClickedTickShowsWhatHappenedAndWhen() {
         let renewal = HistoryMark(time: time, kind: .renewal(.scheduled, completedAfter: 58, neededAction: false))
@@ -225,8 +225,6 @@ struct StatisticsTests {
         let tick = HistoryTick(x: 0, marks: marks.sorted { $0.time < $1.time })
         let lines = HistoryTimelineText.lines(for: tick, relativeTo: time)
         #expect(lines.count == HistoryTimelineText.shownEvents + 1)
-        // The tooltip of the tick under the pointer says the same as the selection line, one event per line.
-        #expect(HistoryTimelineText.tooltip(for: tick, relativeTo: time) == lines.joined(separator: "\n"))
         #expect(lines[0] == ReadingFormat.time(time.addingTimeInterval(4), relativeTo: time, seconds: true) + " · You chose Retry Now")
         #expect(lines.last == "and 3 more")
     }

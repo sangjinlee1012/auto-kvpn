@@ -119,18 +119,6 @@ struct ConnectionTimeline: View {
                     .clipShape(RoundedRectangle(cornerRadius: 4))
                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(Palette.outline))
                 }
-                // One hover target per tick, over its symbol and its line, whose system tooltip lists the tick's
-                // events as the selection line does. It has no gesture, so a click or drag on it reaches the bar's.
-                .overlay(alignment: .leading) {
-                    ZStack(alignment: .leading) {
-                        Color.clear
-                        ForEach(Array(ticks.enumerated()), id: \.offset) { _, tick in
-                            Color.clear.frame(width: HistoryTick.spacing).contentShape(Rectangle())
-                                .help(HistoryTimelineText.tooltip(for: tick, relativeTo: at))
-                                .offset(x: tick.x - HistoryTick.spacing / 2)
-                        }
-                    }
-                }
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { value in
                     if dragWindowEnd == nil { dragWindowEnd = at }
@@ -247,10 +235,5 @@ enum HistoryTimelineText {
         var lines = newest.prefix(shownEvents).map { "\(ReadingFormat.time($0.time, relativeTo: now, seconds: true)) · \($0.title)" }
         if newest.count > shownEvents { lines.append("and \(newest.count - shownEvents) more") }
         return lines
-    }
-
-    /// The tooltip of a tick under the pointer: the same lines as the selection line, one per line.
-    static func tooltip(for tick: HistoryTick, relativeTo now: Date) -> String {
-        lines(for: tick, relativeTo: now).joined(separator: "\n")
     }
 }
