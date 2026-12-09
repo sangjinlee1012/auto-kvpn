@@ -238,18 +238,25 @@ struct StatusPresenterTests {
         preferences.iconStyle = .monochrome
         #expect(DisplayPreferences(defaults: defaults).iconStyle == .monochrome)
 
-        let connected = ShieldStatus(connection: .connected, missingSetup: false)
-        let blocked = ShieldStatus(connection: .off, missingSetup: true)
+        let connected = ShieldStatus(look: .connected)
+        let blocked = ShieldStatus(connection: .off, mover: .settled, missingSetup: true)
         #expect(blocked.title == "Setup required")
         #expect(blocked.symbol != connected.symbol)
         #expect(connected.menuBarImage(style: .color)?.isTemplate == false)
         #expect(blocked.menuBarImage(style: .color)?.isTemplate == false)
         #expect(blocked.menuBarImage(style: .monochrome)?.isTemplate == true)
-        #expect(ShieldStatus(connection: .waiting, missingSetup: false).menuBarImage(style: .color)?.isTemplate == true)
-        // Every state has its own symbol. Renewing is not a warning, so it keeps its meaning without color.
-        let all: [Connection] = [.off, .connecting, .renewing, .waiting, .actionRequired, .connected]
-        #expect(Set(all.map(\.symbol)).count == all.count)
-        let renewing = ShieldStatus(connection: .renewing, missingSetup: false)
+        #expect(ShieldStatus(look: .waiting).menuBarImage(style: .color)?.isTemplate == true)
+        // Every look has its own symbol, except the middle kind, which shares Waiting's and differs by color.
+        // Renewing is not a warning, so it keeps its meaning without color.
+        let looks = ShieldLook.allCases.filter { $0 != .helpPossible }
+        #expect(Set(looks.map(\.symbol)).count == looks.count)
+        #expect(ShieldLook.helpPossible.statusColor != ShieldLook.actionRequired.statusColor)
+        #expect(ShieldStatus(look: .helpPossible).menuBarImage(style: .color)?.isTemplate == false)
+        // The look follows the mover, not the connection value alone.
+        #expect(ShieldLook(connection: .waiting, mover: .appOrPerson(.smsCode)) == .helpPossible)
+        #expect(ShieldLook(connection: .waiting, mover: .app) == .waiting)
+        #expect(ShieldLook(connection: .actionRequired, mover: .person(.reinstall)) == .actionRequired)
+        let renewing = ShieldStatus(look: .renewing)
         #expect(renewing.title == "Renewing")
         #expect(renewing.menuBarImage(style: .color)?.isTemplate == true)
         #expect(renewing.menuBarImage(style: .monochrome)?.isTemplate == true)

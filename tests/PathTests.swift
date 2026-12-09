@@ -208,11 +208,11 @@ struct PathTests {
     @Test func theFirstBrokenLinkIsNamed() {
         #expect(PathReport(network: nil).problem == .noNetwork)
         #expect(PathReport(network: wifi, internet: .captivePortal).problem?.fix == .signInPage)
-        #expect(PathReport(network: wifi, internet: .unreachable(.noAnswer(seconds: 5))).problem?.needsPerson == false)
+        #expect(PathReport(network: wifi, internet: .unreachable(.noAnswer(seconds: 5))).problem?.mover == .app)
         let blocked = PathReport(network: wifi, internet: .reachable(milliseconds: 9), server: .unreachable(.rejected(errno: ECONNREFUSED)))
         #expect(blocked.problem == .serverUnreachable)
         #expect(blocked.problem?.link == .server)
-        #expect(blocked.problem?.needsPerson == false)
+        #expect(blocked.problem?.mover == .app)
     }
 
     @Test func aDockOnAnotherPortIsExplainedByTheServiceThatHoldsTheSettings() {
@@ -227,8 +227,8 @@ struct PathTests {
         dock.address = nil
         let moved = PathReport(network: dock).problem
         #expect(moved?.sentence.contains("Its saved settings are on") == true)
-        // Only the person can choose the port, so this is not a wait.
-        #expect(moved?.needsPerson == true)
+        // The person chooses the port or the settings, and the path checks on the retry delays find the fix.
+        #expect(moved?.mover == .appOrPerson(.networkSettings))
     }
 
     /// The phone hotspot as observed, IPv6 only with 464XLAT, a network with IPv6 and no translator, and the

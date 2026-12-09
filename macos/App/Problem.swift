@@ -217,17 +217,26 @@ extension Problem {
         }
     }
 
-    /// Whether only the person can continue (Action required), or Auto KVPN keeps trying (Waiting).
-    var needsPerson: Bool {
+    /// Who moves the connection on while this problem holds it and Auto KVPN still acts on it: Auto KVPN alone,
+    /// Auto KVPN or the person, or only the person. A pause holds every problem for the person, which
+    /// `Machine.mover` decides.
+    var mover: Mover {
         switch self {
-        case .noNetwork, .internetUnreachable, .serverUnreachable, .serverUnconfirmed, .asleep, .kaistSilent: return false
-        case .noAddress(_, let savedOn): return savedOn != nil
-        case .captivePortal, .noDNSServer, .dnsNotAnswering: return true
-        case .network(let failure): return !failure.retryable
-        case .signIn(.serviceUnreachable(_, let afterSMS)): return afterSMS
-        case .noAccount, .keychain, .settingsUnreadable, .choiceNotSaved, .signIn, .helperUnanswered, .helperIncompatible,
-             .helperRefused, .sessionExpiredBeforeStart:
-            return true
+        case .noNetwork, .internetUnreachable, .serverUnreachable, .serverUnconfirmed, .asleep, .kaistSilent: return .app
+        case .noAddress(_, nil): return .app
+        // The path is checked again on the retry delays, so a fix in Network Settings or the portal is found by itself.
+        case .noAddress, .noDNSServer: return .appOrPerson(.networkSettings)
+        case .dnsNotAnswering: return .appOrPerson(.dns)
+        case .captivePortal: return .appOrPerson(.networkSignIn)
+        case .network(let failure): return failure.retryable ? .app : .person(.action)
+        case .signIn(.serviceUnreachable(_, afterSMS: false)): return .app
+        // Messages is still read until the deadline, and a typed code finishes the sign-in as well (SGN-1).
+        case .signIn(.textNotArrived): return .appOrPerson(.smsCode)
+        // The helper is asked every ten seconds, so one that answers again, as after launchd restarts it, is found.
+        case .helperUnanswered: return .appOrPerson(.helper)
+        case .helperIncompatible: return .person(.reinstall)
+        case .noAccount, .keychain, .settingsUnreadable, .choiceNotSaved, .signIn, .helperRefused, .sessionExpiredBeforeStart:
+            return .person(.action)
         }
     }
 

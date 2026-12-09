@@ -441,3 +441,120 @@ struct ExploredControl: Equatable {
         }
     }
 }
+
+// MARK: Who moves a state forward
+
+extension StateExplorer {
+    /// How far a state is along the way to what the person asked for, so that "progress" has one meaning: a move to
+    /// a higher rank. A requested connection ranks by its phase toward Connected. Every state that waits on a
+    /// problem ranks 0, so leaving one for the next attempt is progress. Disconnecting ranks below Off, and a choice
+    /// that could not be saved ranks 0, because the stop does not save it.
+    static func rank(_ machine: Machine) -> Int {
+        switch machine.connection {
+        case .off(let off): return off.problem == nil ? 100 : 0
+        case .disconnecting(let stopping): return stopping.choiceProblem == nil ? 50 : 0
+        case .requested(let request):
+            switch request.phase {
+            case .waiting, .paused, .blocked, .needsKeychainPermission, .asleep: return 0
+            case .closingSession: return 1
+            case .observing: return 2
+            case .checkingPath: return 3
+            case .readingPassword(let read): return read.keeping == nil ? 4 : 12
+            case .signingIn(let signIn):
+                switch signIn.step {
+                case .started: return 5
+                case .requestingSMS: return 6
+                case .awaitingCode: return 7
+                case .awaitingConsent: return 8
+                case .finishing: return 9
+                }
+            case .recovering: return 9
+            case .startingTunnel: return 10
+            case .verifying: return 11
+            case .connected: return 12
+            }
+        }
+    }
+
+    /// Whether an event the exploration applies can happen by itself in this state, as the real worker and helper
+    /// behave. The exploration over-approximates on purpose: it offers every worker message and helper status
+    /// everywhere. A cause that is not the person's counts only when the real component can send it here.
+    static func plausible(_ event: Event, in machine: Machine) -> Bool {
+        switch event {
+        case .worker(_, let message):
+            guard case .signingIn(let signIn)? = machine.requestedPhase else { return true }
+            return plausible(message, after: signIn.step)
+        case .helperReplied(_, .status(let status)):
+            // An incompatible helper answers in this app's version only after a reinstall, which is the person's.
+            if case .incompatible = machine.helper.compatibility { return false }
+            // A failure the helper reports clears only with a stop, except cleanup it retries by itself.
+            guard status.network == .clean, let condition = machine.helper.status?.network else { return true }
+            if condition.clearsByItself || condition == .clean { return true }
+            switch machine.connection {
+            case .disconnecting(let stopping): return stopping.stop != nil
+            case .requested(let request):
+                if case .blocked = request.phase { return false }
+                return true
+            case .off: return true
+            }
+        default:
+            return true
+        }
+    }
+
+    /// The worker's messages in each step: the SMS request before a code wait, a code read only while Messages is
+    /// read, a changed reason only while reading can resume, and a session only after a code or a consent.
+    static func plausible(_ message: WorkerMessage, after step: SignInStep) -> Bool {
+        switch (step, message) {
+        case (.started, .smsRequested), (.started, .failed): return true
+        case (.requestingSMS, .waitingForCode), (.requestingSMS, .failed): return true
+        case (.awaitingCode(let wait), .codeRead): return !isManual(wait.entry)
+        case (.awaitingCode(let wait), .waitingForCode(let automatic, _, _)):
+            switch wait.entry {
+            case .automatic: return !automatic
+            case .manual(let reason?): return reason != .noSender && automatic
+            case .manual(nil): return false
+            }
+        case (.awaitingCode, .failed): return true
+        case (.awaitingConsent, .failed(.consentExpired)): return true
+        case (.finishing, .session), (.finishing, .consentNeeded), (.finishing, .failed), (.finishing, .invalidSession):
+            return true
+        default: return false
+        }
+    }
+
+    private static func isManual(_ entry: CodeEntry) -> Bool {
+        if case .manual = entry { return true }
+        return false
+    }
+
+    /// The causes that are not the person's and move `state` on by the phase's own work: a timer, the path check,
+    /// the sign-in worker, KAIST's check or a helper status, to any other state. A helper that stops answering,
+    /// sleep and a network change are not a way forward.
+    static func automaticMoves(_ state: ExploredState) -> Set<String> {
+        var found: Set<String> = []
+        let key = key(state)
+        for step in steps(state) {
+            let cause = StateDiagram.label(step.cause)
+            guard StateDiagram.automatic.contains(cause), !["sleep", "wake", "network change"].contains(cause),
+                  plausible(step.event, in: state.machine) else { continue }
+            if case .helperReplied(_, let reply) = step.event, reply == .unanswered || reply == .incompatible(found: nil) { continue }
+            for next in apply(step, to: state) where Self.key(next) != key { found.insert(cause) }
+        }
+        // Asleep moves on at wake, which is the Mac's.
+        if case .asleep? = state.machine.requestedPhase { found.insert("wake") }
+        return found
+    }
+
+    /// The causes that are not the person's and lead from `state` to a higher rank, by the diagram's names.
+    static func automaticProgress(_ state: ExploredState) -> Set<String> {
+        let from = rank(state.machine)
+        var found: Set<String> = []
+        for step in steps(state) {
+            let cause = StateDiagram.label(step.cause)
+            guard StateDiagram.automatic.contains(cause), plausible(step.event, in: state.machine) else { continue }
+            for next in apply(step, to: state) where rank(next.machine) > from { found.insert(cause) }
+        }
+        return found
+    }
+}

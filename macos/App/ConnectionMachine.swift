@@ -583,7 +583,7 @@ extension Machine {
             renewal.evidence.networkFailures = (renewal.evidence.networkFailures ?? []) + [failure]
             changed = true
         }
-        if phase.needsPerson, !renewal.neededAction {
+        if case .person = mover, !renewal.neededAction {
             renewal.neededAction = true
             effects.append(.record(.renewalNeedsAction(renewal.row)))
         }
@@ -680,16 +680,6 @@ extension Phase {
         case .blocked(let blocked): return blocked.problem
         case .asleep: return .asleep
         case .observing, .readingPassword, .closingSession, .startingTunnel, .verifying, .connected: return nil
-        }
-    }
-
-    /// Whether only the person can continue (Action required).
-    var needsPerson: Bool {
-        switch self {
-        case .paused, .needsKeychainPermission, .blocked: return true
-        case .signingIn, .waiting, .checkingPath: return problem?.needsPerson ?? false
-        case .observing, .readingPassword, .recovering, .closingSession, .startingTunnel, .verifying, .connected, .asleep:
-            return false
         }
     }
 

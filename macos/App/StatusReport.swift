@@ -12,6 +12,9 @@ struct StatusReport: Codable, Equatable {
     /// Whether the connection is requested.
     var requested: Bool
     var connection: Connection
+    /// Who moves the connection forward (`Mover`): `settled`, `app`, `app-or-person` or `person`. Added in format
+    /// 1.1, so a reader of 1.0 reports finds none.
+    var mover: String?
     var build: Build
     /// The sentence the panel shows.
     var message: String
@@ -117,15 +120,16 @@ struct StatusReport: Codable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case format, version, requested, connection, build, message, fix, deadline, path, tunnel, statistics
+        case format, version, requested, connection, mover, build, message, fix, deadline, path, tunnel, statistics
     }
 
-    init(format: FormatVersion, version: String, requested: Bool, connection: Connection, build: Build, message: String,
-         fix: String?, deadline: Date?, path: [String: String], tunnel: Tunnel, statistics: Measured) {
+    init(format: FormatVersion, version: String, requested: Bool, connection: Connection, mover: String?, build: Build,
+         message: String, fix: String?, deadline: Date?, path: [String: String], tunnel: Tunnel, statistics: Measured) {
         self.format = format
         self.version = version
         self.requested = requested
         self.connection = connection
+        self.mover = mover
         self.build = build
         self.message = message
         self.fix = fix
@@ -143,6 +147,7 @@ struct StatusReport: Codable, Equatable {
         try container.encode(version, forKey: .version)
         try container.encode(requested, forKey: .requested)
         try container.encode(connection, forKey: .connection)
+        try container.encodeIfPresent(mover, forKey: .mover)
         try container.encode(build, forKey: .build)
         try container.encode(message, forKey: .message)
         try container.encode(fix, forKey: .fix)

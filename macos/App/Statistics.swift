@@ -61,6 +61,16 @@ enum ObservedState: String {
     case recovering
     case needsAttention
     case inactive
+
+    /// Whether a requested, awake stretch without a tunnel awaits the person, from the mover. Only the person counts:
+    /// the middle kind may still end by itself, so it draws as recovering, amber like its headline, and a recovery
+    /// from it counts as after your action only when the person acted.
+    static func awaitsPerson(_ mover: Mover) -> Bool {
+        switch mover {
+        case .person: return true
+        case .settled, .app, .appOrPerson: return false
+        }
+    }
 }
 
 /// An observed controller state over wall-clock time. Gaps between intervals remain unobserved.

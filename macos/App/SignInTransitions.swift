@@ -120,7 +120,8 @@ extension Machine {
             guard case .awaitingCode(let wait) = signIn.step, wait.prompt == prompt, now < wait.deadline else { return [] }
             signIn.step = .finishing(after: .code)
             phase = .signingIn(signIn)
-            return [.submitCode(signIn.id, code)]
+            // A typed code is the person's action, also while Messages was still read (RNW-4).
+            return [.submitCode(signIn.id, code)] + renewalNeededAction()
 
         case .replaceOtherSession(let id) where id == signIn.id:
             guard case .awaitingConsent(let consent) = signIn.step, now < consent.deadline else { return [] }
@@ -243,13 +244,21 @@ extension Machine {
             let problem = Problem.signIn(failure)
             // Before the SMS request a failure that no person must fix is retried after a path check. After
             // it every failure pauses, so no automatic attempt sends another text (SGN-5).
-            if !signIn.smsRequested, !problem.needsPerson {
+            if !signIn.smsRequested, problem.mover == .app {
                 phase = .waiting(Waiting(problem: problem, retryAt: now.addingTimeInterval(request.backoff.delayAfterFailure())))
             } else {
                 phase = .paused(Pause(problem: problem, since: now))
             }
             return effects
         }
+    }
+
+    /// Mark the renewal in progress as needing the person, the first time.
+    private mutating func renewalNeededAction() -> [Effect] {
+        guard var renewal = request.renewal, !renewal.neededAction else { return [] }
+        renewal.neededAction = true
+        request.renewal = renewal
+        return [.record(.renewalNeedsAction(renewal.row))]
     }
 
     /// The failure when a code wait reaches the attempt's end, which the person sees and which the SMS code delivery

@@ -17,8 +17,9 @@ enum FormatVersions {
     /// Versions 0 to 4 are upgraded in place. Version 5 holds each row's reply to its sign-in's code request.
     static let activityDatabase = 5
 
-    /// The report of `auto-kvpn status --json` (`StatusReport`), which agents and scripts read.
-    static let statusReport = FormatVersion(major: 1, minor: 0)
+    /// The report of `auto-kvpn status --json` (`StatusReport`), which agents and scripts read. 1.1 adds the
+    /// optional `mover` field.
+    static let statusReport = FormatVersion(major: 1, minor: 1)
 
     // The session hand-over file (`SessionHandoff`) carries no version. Its keys are checked exactly, and an
     // installed helper of an earlier build writes it for the next one, so its format does not change.

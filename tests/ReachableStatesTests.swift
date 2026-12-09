@@ -66,7 +66,24 @@ struct ReachableStatesTests {
             // 1. A way forward: Off offers Connect, a state that needs the person offers more than ending it, and every
             // other state goes on by itself.
             if display.connection == .off && controls.isEmpty { record("1 no way forward", key, "nothing offered") }
-            if display.connection == .actionRequired && forward.isEmpty { record("1 no way forward", key, "only ending offered") }
+            if display.mover.asksPerson && forward.isEmpty { record("1 no way forward", key, "only ending offered") }
+
+            // 7. Who moves it forward, against the causes that leave it. Progress is a move to a higher
+            // `StateExplorer.rank` by a cause that is not the person's and that the real worker or helper can send
+            // there. A way forward is progress or a move by the phase's own work (`StateExplorer.automaticMoves`).
+            let progress = StateExplorer.automaticProgress(state)
+            let wayForward = !progress.isEmpty || !StateExplorer.automaticMoves(state).isEmpty
+            switch display.mover {
+            case .person:
+                if !progress.isEmpty { record("7 only the person, yet moves by itself", key, "by \(progress.sorted())") }
+            case .appOrPerson:
+                if !wayForward { record("7 the app or the person, without an automatic way forward", key, "") }
+                if forward.isEmpty { record("7 the app or the person, without a control", key, "") }
+            case .app:
+                if !wayForward { record("7 the app alone, without an automatic way forward", key, "") }
+            case .settled:
+                break
+            }
 
             // 2. One name per event.
             var names: [String: Set<String>] = [:]
@@ -112,8 +129,9 @@ struct ReachableStatesTests {
     }
 
     /// Every reachable state offers a way forward, one name per event, the end control by what is held and
-    /// outstanding, sentences that name only offered controls, and controls that act.
-    /// Checks STA-3.
+    /// outstanding, sentences that name only offered controls, and controls that act, and its mover matches the
+    /// causes that leave it.
+    /// Checks STA-1 and STA-3.
     @Test func everyReachableStateOffersTheRightControls() {
         let clock = ContinuousClock()
         let started = clock.now

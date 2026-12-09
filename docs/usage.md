@@ -52,8 +52,9 @@ At login, with the Dock icon shown, the window opens only when action is require
 | Filled with a lock | Connected | The tunnel is configured and the latest KAIST DNS check through it succeeded. |
 | Half filled | Connecting | Checking the path, signing in, waiting for an automatic code, starting or checking the tunnel. |
 | Outlined lock | Renewing | The same steps while a renewal replaces the session, after KAIST ended it at expiry or after **Renew Session…**. The VPN is offline for about a minute. |
-| Crossed out | Waiting | A path check failed or an automatic retry is scheduled. The menu names the cause. |
-| Exclamation mark | Action required | The menu explains what needs attention and offers the relevant action. |
+| Crossed out | Waiting | A path check failed or an automatic retry is scheduled. Waiting is enough. |
+| Crossed out, amber | Waiting for the SMS code, Helper stopped, … | It may end by itself, and you can help: the panel says how. |
+| Exclamation mark, red | Action required, Reinstall needed | Nothing moves without you. The panel offers the action. |
 | Outline | Off | No connection is requested. While the helper confirms a stop, the headline says **Disconnecting…**. |
 
 The panel shows the path to KAIST as **Network › Internet › KVPN server › Sign-in › Tunnel › KAIST**, with the observed links and the first one that is broken. Apple's separate connectivity check is supporting evidence, not proof that every internet service works.
@@ -76,9 +77,9 @@ The panel shows the path to KAIST as **Network › Internet › KVPN server › 
 
 While a code is awaited, saving the same account or choosing **Allow Keychain Access** leaves the attempt and its code dialog as they are, and no control requests another text.
 
-There is no hourly sign-in quota. Network and tunnel recovery stay automatic, with retries at most 30 seconds apart. Once an SMS has been requested, a failed or interrupted sign-in pauses instead, and **Request New Code** starts a new attempt at once. Its name says that it sends another text, which invalidates the earlier code. Elsewhere the same button is **Retry Now**, which tries the failed step again. The pause lasts through network changes and sleep while the app runs. Connect, an account change or restarting the app also start a new attempt. KAIST can still reject or limit requests itself.
+There is no hourly sign-in quota. Network and tunnel recovery stay automatic, with retries at most 30 seconds apart. Once an SMS has been requested, a failed or interrupted sign-in pauses instead, and **Request New Code** starts a new attempt at once, which invalidates the earlier code. Elsewhere the same button is **Retry Now**. The pause lasts through network changes and sleep while the app runs. Connect, an account change or restarting the app also start a new attempt. KAIST can still reject or limit requests itself.
 
-Click the shield to open the live status panel, or open the status window. Connected is green, and Action required is amber with an exclamation mark. Choose **Settings → General → Status Icon → Monochrome** for the system appearance, which keeps the exclamation mark. **Settings → General → Appearance** makes the windows, the status panel and alerts **Light** or **Dark**, or follows macOS with **System**, the default. The menu bar shield always follows the menu bar, and the Dock badge stays white. Connection changes appear at once while the panel or window is open. Statistics, connection duration and the history axis refresh every five seconds by default. Choose **Settings → General → Statistics refresh** for 2, 5, 10 or 30 seconds. This changes only the display, not how often the network is checked.
+Click the shield to open the live status panel, or open the status window. Connected is green, a state you can help with amber, and one only you can move on red. Choose **Settings → General → Status Icon → Monochrome** for the system appearance, which keeps the exclamation mark. **Settings → General → Appearance** makes the windows, the status panel and alerts **Light** or **Dark**, or follows macOS with **System**, the default. The menu bar shield always follows the menu bar, and the Dock badge stays white. Connection changes appear at once. Statistics refresh every five seconds, or 2, 10 or 30 under **Settings → General → Statistics refresh**, which changes only the display.
 
 The connection's buttons sit in one row below the status text, in the same place in every state. The action for a problem comes first on the left, then **Enter Verification Code…**, **Retry Now**, **Renew Session…** or **Connect** when offered. The button that ends the request is at the right of that row, named by what ending costs:
 
@@ -127,7 +128,7 @@ While connecting or connected, repeated Connect requests keep the same attempt o
 | `format` | The report's format, `"1.0"`. A new minor number only adds fields. A script should refuse another major number. |
 | `version`, `build` | Running app version, plus app, helper and OpenConnect identities. |
 | `requested` | Whether the connection is requested. |
-| `connection` | `off`, `connecting`, `renewing`, `waiting`, `needs-you` (shown as Action required) or `connected`. |
+| `connection`, `mover` | `off`, `connecting`, `renewing`, `waiting`, `needs-you` (only you) or `connected`. `mover`: `settled`, `app`, `app-or-person` or `person`. |
 | `message`, `fix` | Explanation and offered action, or null for no action. |
 | `deadline` | Until when a typed code or a consent to replace another session is accepted, or null. |
 | `path` | Each link as `ok`, `broken` or `unknown`. |

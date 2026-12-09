@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The headline says who moves the connection on. **Action required**, now red, appears only when nothing moves without you. A state that may end by itself while you can help names what it waits for, in amber, such as **Waiting for the SMS code**, **Helper stopped** or **Waiting for network sign-in**, and shows its automatic retry. The menu bar shield, the Dock badge, the history and notifications follow. `status --json` adds `mover` (`settled`, `app`, `app-or-person`, `person`) in format 1.1, and `connection` keeps its values: such a state reports `waiting`. A renewal finished by a typed code counts as after your action.
 - The status's last row shows **About** and the quit control directly, in place of the **…** menu. The quit control is named by what quitting ends, **Quit and Disconnect**, **Quit and Cancel Sign-in** or **Quit**, and a quit that ends something asks first.
 - The status no longer shows "Updated …" and "Statistics refresh every … s" above its last row. Its values are current while it shows, the refresh interval is in **Settings → General**, and a helper that does not answer is a state of its own.
 

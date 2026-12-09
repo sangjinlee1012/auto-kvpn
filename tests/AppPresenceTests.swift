@@ -99,17 +99,19 @@ struct AppPresenceTests {
         let ready = Readiness(states: Dictionary(uniqueKeysWithValues: Readiness.Item.allCases.map { ($0, .ready("")) }))
         let off = Readiness.Shortfall(label: "Notifications off", detail: "", fix: .allowNotifications)
         let problem = Readiness(states: ready.states.merging([.notifications: .problem(off)]) { $1 })
-        let connections: [Connection] = [.off, .connecting, .renewing, .waiting, .actionRequired, .connected]
+        let movers: [Mover] = [.settled, .app, .appOrPerson(.smsCode), .person(.action), .person(.reinstall)]
         for presence in [AppPresence.dockAndWindow, .both] {
-            for connection in connections {
-                #expect(presence.showsWindowAtLaunch(openedByPerson: false, connection: connection, readiness: ready)
-                        == (connection == .actionRequired), "\(presence), \(connection)")
-                #expect(presence.showsWindowAtLaunch(openedByPerson: false, connection: connection, readiness: problem))
-                #expect(presence.showsWindowAtLaunch(openedByPerson: true, connection: connection, readiness: ready))
+            for mover in movers {
+                var asks = false
+                switch mover { case .appOrPerson, .person: asks = true; case .settled, .app: asks = false }
+                #expect(presence.showsWindowAtLaunch(openedByPerson: false, mover: mover, readiness: ready) == asks,
+                        "\(presence), \(mover)")
+                #expect(presence.showsWindowAtLaunch(openedByPerson: false, mover: mover, readiness: problem))
+                #expect(presence.showsWindowAtLaunch(openedByPerson: true, mover: mover, readiness: ready))
             }
         }
-        for connection in connections {
-            #expect(!AppPresence.menuBar.showsWindowAtLaunch(openedByPerson: true, connection: connection, readiness: problem))
+        for mover in [Mover.settled, .app, .appOrPerson(.smsCode), .person(.action)] {
+            #expect(!AppPresence.menuBar.showsWindowAtLaunch(openedByPerson: true, mover: mover, readiness: problem))
         }
 
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path

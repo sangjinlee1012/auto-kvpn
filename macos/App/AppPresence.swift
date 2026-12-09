@@ -55,9 +55,9 @@ enum AppPresence: String, CaseIterable, Identifiable {
     /// person asked for, from Finder or Spotlight, shows it. A login launch, and launchd's restart after an
     /// exit nobody chose, show it only when action is required or Setup has a problem, so a connection that
     /// simply comes up shows only the Dock icon.
-    func showsWindowAtLaunch(openedByPerson: Bool, connection: Connection, readiness: Readiness) -> Bool {
+    func showsWindowAtLaunch(openedByPerson: Bool, mover: Mover, readiness: Readiness) -> Bool {
         guard showsDock else { return false }
-        return openedByPerson || connection == .actionRequired || !readiness.problems.isEmpty
+        return openedByPerson || mover.asksPerson || !readiness.problems.isEmpty
     }
 
     // MARK: Closing, reopening and quitting (STA-12)

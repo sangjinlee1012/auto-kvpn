@@ -125,7 +125,7 @@ Everything that stops, interrupts or holds a requested connection is one case of
 
 - the **link** of the path it breaks: Network, Internet, KVPN server, Sign-in, Tunnel or KAIST.
 - the one **sentence** the person reads, and the one **fix** the panel offers, such as *Open Network Settings…* or *Replace Other Session*.
-- whether it **needs the person** (Action required) or Auto KVPN keeps trying (Waiting).
+- who moves the connection on while it holds it, the `Mover`: Auto KVPN alone, Auto KVPN or the person, or only the person. `Machine.mover` in [`ConnectionDisplay.swift`](../macos/App/ConnectionDisplay.swift) is its one owner, because a phase such as a pause can hold any problem for the person.
 - how long to wait before a **notification**.
 - the **Activity cause** and **renewal issue** names it is saved under. These names are a stored format, so they stay stable when cases change.
 

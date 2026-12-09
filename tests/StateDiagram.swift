@@ -14,11 +14,22 @@ enum StateDiagram {
         + "Regenerate with ./scripts/generate-state-diagram.sh, never by hand. -->"
     static let end = "<!-- End of the generated diagram. -->"
 
-    /// Each headline's identifier in Mermaid, in the order the diagram lists them.
+    /// Each node's title and identifier in Mermaid, in the order the diagram lists them. A node is a headline, or
+    /// for the two kinds of `Mover` that name what they await or need, the kind: its headlines share one node.
     static let headlines: [(title: String, id: String)] = [
         ("Off", "Off"), ("Disconnecting…", "Disconnecting"), ("Connecting", "Connecting"), ("Renewing", "Renewing"),
-        ("Waiting", "Waiting"), ("Action required", "ActionRequired"), ("Connected", "Connected"),
+        ("Waiting", "Waiting"), ("Waiting for … (you can help)", "WaitingFor"),
+        ("Action required, Reinstall needed", "ActionRequired"), ("Connected", "Connected"),
     ]
+
+    /// The node a display belongs to.
+    static func node(_ display: Display) -> String {
+        switch display.mover {
+        case .appOrPerson: return "Waiting for … (you can help)"
+        case .person: return "Action required, Reinstall needed"
+        case .settled, .app: return display.title
+        }
+    }
 
     /// The causes that are not the person's: where each comes from. Every other cause is a control the person
     /// chooses. `ReachableStatesTests` fails when a cause is in neither set, so a new one is placed on purpose.
@@ -62,8 +73,8 @@ enum StateDiagram {
         for (position, key) in explored.order.enumerated() {
             guard let state = explored.states[key] else { continue }
             let display = Display(state.machine, at: state.now)
-            headline[position] = display.title
-            if let control = display.end { ends[display.title, default: []].insert(control.title) }
+            headline[position] = node(display)
+            if let control = display.end { ends[node(display), default: []].insert(control.title) }
         }
         let id = Dictionary(uniqueKeysWithValues: headlines.map { ($0.title, $0.id) })
         var edges: [String: Set<String>] = [:]

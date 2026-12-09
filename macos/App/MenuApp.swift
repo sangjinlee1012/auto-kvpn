@@ -260,7 +260,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         update()
         guard !checkedOnce else { return }
         checkedOnce = true
-        if displayPreferences.presence.showsWindowAtLaunch(openedByPerson: openedByPerson, connection: controller.display.connection,
+        if displayPreferences.presence.showsWindowAtLaunch(openedByPerson: openedByPerson, mover: controller.display.mover,
                                                            readiness: setup.readiness) {
             status.showWindow()
         }
@@ -564,7 +564,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         guard quitRequested else { return }
         let display = controller.display
         if controller.disconnectConfirmed { NSApp.terminate(nil) }
-        else if display.connection == .actionRequired {
+        else if display.mover.asksPerson {
             quitRequested = false
             let alert = NSAlert()
             alert.messageText = "The tunnel may still be running"

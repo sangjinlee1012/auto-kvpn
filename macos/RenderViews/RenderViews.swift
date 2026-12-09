@@ -391,12 +391,12 @@ struct RenderViews {
         try FileManager.default.removeItem(at: folder.appendingPathComponent("example-activity"))
 
         // The menu bar shield of every state, in color and monochrome, as the menu bar draws it in each appearance.
-        let states: [Connection] = [.off, .connecting, .renewing, .waiting, .actionRequired, .connected]
+        let looks = ShieldLook.allCases
         let shields = VStack(alignment: .leading, spacing: 12) {
             ForEach([StatusIconStyle.color, .monochrome]) { style in
                 HStack(spacing: 16) {
-                    ForEach(states, id: \.self) { connection in
-                        if let image = ShieldStatus(connection: connection, missingSetup: false).menuBarImage(style: style) {
+                    ForEach(looks, id: \.self) { look in
+                        if let image = ShieldStatus(look: look).menuBarImage(style: style) {
                             Image(nsImage: image)
                         }
                     }
@@ -407,10 +407,11 @@ struct RenderViews {
 
         // The Dock icon's state badge on the app icon, in color and monochrome. The badge ignores the appearance.
         let icon = NSImage(contentsOfFile: "macos/App/AppIcon.icns") ?? NSImage(size: NSSize(width: 512, height: 512))
-        for (name, connection, style) in [("dock-connected-color", Connection.connected, StatusIconStyle.color),
-                                          ("dock-action-required-color", .actionRequired, .color),
-                                          ("dock-action-required-monochrome", .actionRequired, .monochrome)] {
-            let image = ShieldStatus(connection: connection, missingSetup: false).dockImage(base: icon, style: style)
+        for (name, look, style) in [("dock-connected-color", ShieldLook.connected, StatusIconStyle.color),
+                                    ("dock-waiting-for-you-color", .helpPossible, .color),
+                                    ("dock-action-required-color", .actionRequired, .color),
+                                    ("dock-action-required-monochrome", .actionRequired, .monochrome)] {
+            let image = ShieldStatus(look: look).dockImage(base: icon, style: style)
             try render(Image(nsImage: image).resizable().frame(width: 256, height: 256), size: NSSize(width: 256, height: 256),
                        named: name, in: folder)
         }

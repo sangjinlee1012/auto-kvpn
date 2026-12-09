@@ -108,7 +108,14 @@ struct NotificationPolicy {
                 return Alert(key: key, title: "KVPN sign-in needs to restart",
                              body: "Open Auto KVPN and choose Sign In Again.")
             }
-            let title = display.connection == .actionRequired ? "Auto KVPN: action required" : "KVPN is not connected"
+            // The title follows the mover: what the person is asked for, by the headline, or an outage Auto KVPN is
+            // working on.
+            let title: String
+            switch display.mover {
+            case .person(.action): title = "Auto KVPN: action required"
+            case .person, .appOrPerson: title = "Auto KVPN: " + display.title
+            case .settled, .app: title = "KVPN is not connected"
+            }
             return Alert(key: key, title: title, body: display.sentence)
         }
         problemSince = nil

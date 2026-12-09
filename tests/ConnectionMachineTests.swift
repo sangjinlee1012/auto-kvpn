@@ -278,7 +278,9 @@ struct ConnectionMachineTests {
         let display = bench.display
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm:ss"
-        #expect(display.connection == .actionRequired)
+        #expect(display.connection == .waiting)
+        #expect(display.mover == .appOrPerson(.smsCode))
+        #expect(display.title == "Waiting for the SMS code")
         #expect(display.problem == .signIn(.textNotArrived(deadline: signIn.deadline)))
         #expect(display.sentence == "The KVPN text has not reached this Mac. If it is on your iPhone, choose Enter "
                 + "Verification Code… and type it by \(formatter.string(from: signIn.deadline)). If the KVPN text is not on "
@@ -387,7 +389,7 @@ struct ConnectionMachineTests {
             Issue.record("not connected"); return
         }
         #expect(request.credential == .unavailable(.denied(-25293)))
-        #expect(bench.phase?.needsPerson == false)
+        #expect(bench.machine.mover == .settled)
     }
 
     /// RNW-3: a requested renewal whose password cannot be read keeps the tunnel, needs the person, and

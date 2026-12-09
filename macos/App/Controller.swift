@@ -282,7 +282,7 @@ final class Controller {
         let recordsRecovery = renewal == nil || renewal?.neededAction == true || problems.hasPendingProblem || cause != nil
         let recoveries = statistics.automaticRecoveries + statistics.recoveriesNeedingAttention
         statistics.update(connected: machine.tunnelUp, requested: requested, awake: awake,
-                          needsAttention: shown.connection == .actionRequired, recordsRecovery: recordsRecovery, at: time)
+                          needsAttention: ObservedState.awaitsPerson(shown.mover), recordsRecovery: recordsRecovery, at: time)
         let recovery = statistics.automaticRecoveries + statistics.recoveriesNeedingAttention > recoveries ? statistics.lastRecovery : nil
         var codeRequest: CodeRequestReply?
         if case .requested(let request) = machine.connection { codeRequest = request.codeRequest }
@@ -484,7 +484,7 @@ final class Controller {
         }
         return StatusReport(
             format: FormatVersions.statusReport, version: applicationVersion, requested: settings.desired,
-            connection: shown.connection,
+            connection: shown.connection, mover: shown.mover.reported,
             build: StatusReport.Build(app: applicationVersion, helper: helperStatus?.build.version ?? "unknown",
                                       openconnect: helperStatus?.build.openConnect ?? "unknown"),
             message: shown.sentence, fix: shown.fix?.rawValue, deadline: shown.deadline?.date, path: path,

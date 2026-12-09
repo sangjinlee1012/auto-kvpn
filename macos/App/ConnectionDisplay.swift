@@ -11,9 +11,10 @@ enum Connection: String, Codable {
     case connecting
     /// The same progress while a renewal replaces the session, at expiry or on request (RNW-2).
     case renewing
-    /// Recovery is pending. Auto KVPN keeps trying without requiring a user action.
+    /// Something stops the connection, and Auto KVPN or the helper keeps acting on it: Auto KVPN alone, or Auto KVPN
+    /// or the person (`Mover`).
     case waiting
-    /// Requested, and only the person can fix what stops it. The panel offers the fix.
+    /// Requested, and only the person can move it on. The panel offers the fix.
     case actionRequired = "needs-you"
     case connected
 
@@ -25,6 +26,72 @@ enum Connection: String, Codable {
         case .waiting: return "Waiting"
         case .actionRequired: return "Action required"
         case .connected: return "Connected"
+        }
+    }
+}
+
+/// Who moves the connection forward from the state it is in. The one classification the headline, its color, the
+/// shield, the history, notifications and `status --json` derive from (STA-1). A state's kind is what the reachable
+/// states show: `ReachableStatesTests` checks each against the causes that leave it.
+enum Mover: Equatable {
+    /// Nothing is to move: Connected, or Off with nothing to fix.
+    case settled
+    /// Auto KVPN, the helper, KAIST or the Mac move it on by themselves. The person can at most hurry it, with Retry
+    /// Now or a typed code.
+    case app
+    /// It may move on by itself, and the person can do something that helps or may become necessary. The headline
+    /// names what is awaited.
+    case appOrPerson(Awaited)
+    /// Nothing moves without the person.
+    case person(Need)
+
+    /// What a state of the middle kind waits for, which its headline names instead of "Action required".
+    enum Awaited: CaseIterable {
+        case smsCode, helper, helperStop, networkSignIn, networkSettings, dns
+
+        var headline: String {
+            switch self {
+            case .smsCode: return "Waiting for the SMS code"
+            case .helper: return "Helper stopped"
+            case .helperStop: return "Waiting for the helper"
+            case .networkSignIn: return "Waiting for network sign-in"
+            case .networkSettings: return "Waiting for network settings"
+            case .dns: return "Waiting for DNS"
+            }
+        }
+    }
+
+    /// What only the person can do, which names the headline.
+    enum Need: CaseIterable {
+        /// The panel offers the action, such as a fix or Request New Code.
+        case action
+        /// No button can do it: the app and the helper must be installed again.
+        case reinstall
+
+        var headline: String {
+            switch self {
+            case .action: return "Action required"
+            case .reinstall: return "Reinstall needed"
+            }
+        }
+    }
+
+    /// The value `status --json` reports in its `mover` field.
+    var reported: String {
+        switch self {
+        case .settled: return "settled"
+        case .app: return "app"
+        case .appOrPerson: return "app-or-person"
+        case .person: return "person"
+        }
+    }
+
+    /// Whether the person is asked for something: the middle kind and only the person. A launch shows the window,
+    /// and a quit that cannot be confirmed asks, for these.
+    var asksPerson: Bool {
+        switch self {
+        case .settled, .app: return false
+        case .appOrPerson, .person: return true
         }
     }
 }
@@ -175,8 +242,12 @@ struct Deadline: Equatable {
 /// Everything the panel, the menu, Settings, notifications and the command show for one machine at one time.
 struct Display: Equatable {
     let connection: Connection
-    /// The state's headline in the panel, the window's title and the shield's label: the connection's title, or
-    /// "Disconnecting…" while the helper has not confirmed a stop and nothing needs the person.
+    /// Who moves the connection forward, from which the headline, its color, the shield, the history and
+    /// notifications derive.
+    let mover: Mover
+    /// The state's headline in the panel, the window's title and the shield's label, from the mover: the connection's
+    /// title, "Disconnecting…" while the helper has not confirmed a stop, what the middle kind awaits, such as
+    /// "Waiting for the SMS code", or what only the person can do, such as "Reinstall needed".
     let title: String
     /// Whether Retry Now starts a sign-in that requests an SMS code: from a pause, whose sign-in waits for the person
     /// so that no text is sent without a click, while no session is held, because a held session is resumed instead.
@@ -203,11 +274,19 @@ struct Display: Equatable {
     let comparisonNote: Feedback?
 
     init(_ machine: Machine, at now: Date) {
-        let shown = Shown(machine, at: now)
+        let mover = machine.mover
+        let shown = Shown(machine, mover: mover, at: now)
         let actions = Self.actions(machine, shown, at: now)
         connection = shown.connection
-        if case .disconnecting = machine.connection, shown.connection == .off { title = "Disconnecting…" }
-        else { title = shown.connection.title }
+        self.mover = mover
+        switch mover {
+        case .settled: title = shown.connection.title
+        case .app:
+            if case .disconnecting = machine.connection, shown.connection == .off { title = "Disconnecting…" }
+            else { title = shown.connection.title }
+        case .appOrPerson(let awaited): title = awaited.headline
+        case .person(let need): title = need.headline
+        }
         if case .paused? = machine.requestedPhase { requestsCode = EndControl(machine) == .stopTrying } else { requestsCode = false }
         problem = shown.problem
         sentence = shown.sentence
@@ -317,16 +396,17 @@ struct Display: Equatable {
     }
 }
 
-/// The state, sentence and problem before the controls are added.
+/// The state, sentence and problem before the controls are added. The connection of a problem follows from
+/// `Machine.mover`, its one owner.
 private struct Shown {
     var connection: Connection
     var sentence: String
     var problem: Problem?
     var warning: String?
 
-    /// A problem with its own sentence: Action required when only the person can continue, else Waiting.
+    /// A problem with its own sentence. Its connection is decided from the mover afterwards.
     init(_ problem: Problem) {
-        self.init(problem.needsPerson ? .actionRequired : .waiting, problem.sentence, problem)
+        self.init(.waiting, problem.sentence, problem)
     }
 
     init(_ connection: Connection, _ sentence: String, _ problem: Problem? = nil) {
@@ -335,11 +415,11 @@ private struct Shown {
         self.problem = problem
     }
 
-    init(_ machine: Machine, at now: Date) {
+    init(_ machine: Machine, mover: Mover, at now: Date) {
         switch machine.connection {
         case .off(let off):
             guard let problem = off.problem else { self.init(.off, "Disconnected."); return }
-            self.init(.actionRequired, problem.sentence, problem)
+            self.init(problem)
         case .disconnecting(let stopping):
             self.init(disconnecting: stopping, machine)
         case .requested(let request):
@@ -347,33 +427,38 @@ private struct Shown {
             // Progress during a renewal is Renewing, so it reads as the planned interruption it is (RNW-2).
             if connection == .connecting, request.renewal != nil { connection = .renewing }
         }
+        // The connection `status --json` reports keeps its values: the middle kind reads as waiting, and only the
+        // person as needs-you.
+        switch mover {
+        case .person: connection = .actionRequired
+        case .appOrPerson: connection = .waiting
+        case .settled, .app: break
+        }
     }
 
     private init(disconnecting stopping: Disconnecting, _ machine: Machine) {
-        if let problem = stopping.choiceProblem { self.init(.actionRequired, problem.sentence, problem); return }
+        if let problem = stopping.choiceProblem { self.init(problem); return }
         // A stop in flight clears a failure the helper reports, so only its answer says whether one remains.
-        if stopping.stop == nil, let condition = machine.helper.status?.network, let failure = condition.failure {
-            // The helper retries cleanup by itself, also after Disconnect.
-            var automatic = false
-            if case .cleanupPending = condition { automatic = failure.retryable }
-            self.init(automatic ? .waiting : .actionRequired, failure.sentence, .network(failure))
+        if let failure = Machine.unfinishedStop(stopping, machine.helper) {
+            self.init(failure.sentence, .network(failure))
             return
         }
         if let problem = machine.helper.problem {
             if case .helperIncompatible = problem {
-                self.init(.actionRequired, "The app and system helper are incompatible, so shutdown cannot be confirmed. "
-                          + "Run the installer to update both together.", problem)
+                self.init(.waiting, problem.sentence + " Until then it is not known whether the tunnel stopped.", problem)
             } else {
-                self.init(.actionRequired, "The system helper does not answer, so it is not known whether the tunnel stopped.", problem)
+                self.init(.waiting, "The system helper does not answer, so it is not known whether the tunnel stopped.", problem)
             }
             return
         }
         if let refusal = stopping.refused {
-            self.init(.actionRequired, Problem.helperRefused(refusal).sentence, .helperRefused(refusal))
+            self.init(Problem.helperRefused(refusal))
             return
         }
         self.init(.off, "Waiting for the system helper to confirm that the tunnel stopped and the session logged out.")
     }
+
+    private init(_ sentence: String, _ problem: Problem) { self.init(.waiting, sentence, problem) }
 
     private init(_ request: Requested, _ machine: Machine, at now: Date) {
         switch request.phase {
@@ -416,10 +501,9 @@ private struct Shown {
         case .waiting(let wait):
             self.init(wait.problem)
         case .paused(let pause):
-            self.init(.actionRequired, pause.problem.sentence, pause.problem)
+            self.init(pause.problem)
         case .needsKeychainPermission(let wait):
-            let problem = Problem.keychain(wait.problem)
-            self.init(.actionRequired, problem.sentence, problem)
+            self.init(Problem.keychain(wait.problem))
         case .blocked(let blocked):
             self.init(blocked.problem)
         case .asleep:
@@ -464,7 +548,7 @@ extension Display {
             // A new request is always possible, and the machine decides from the helper's next status.
             actions.insert(.connect)
             // When the helper did not finish the stop, Retry Now sends it again, as the helper's sentence asks.
-            if stopping.stop == nil, shown.connection == .actionRequired, let problem = shown.problem,
+            if stopping.stop == nil, machine.mover != .app, let problem = shown.problem,
                problem != stopping.choiceProblem {
                 actions.insert(.retryNow)
             }
@@ -547,6 +631,15 @@ extension Display {
     }
 }
 
+extension NetworkCondition {
+    /// Whether the helper clears this condition by itself: cleanup it retries. Any other failure clears only with a
+    /// stop.
+    var clearsByItself: Bool {
+        if case .cleanupPending(let failure) = self { return failure.retryable }
+        return false
+    }
+}
+
 extension TransportPhase {
     /// Whether OpenConnect is starting, running or reconnecting, as opposed to stopped or stopping.
     var runs: Bool {
@@ -565,6 +658,59 @@ extension Credential {
 }
 
 extension Machine {
+    /// Who moves the connection forward from the state it is in: the one owner of the classification (`Mover`).
+    var mover: Mover {
+        switch connection {
+        case .off(let off): return off.problem == nil ? .settled : .person(.action)
+        case .disconnecting(let stopping):
+            if stopping.choiceProblem != nil { return .person(.action) }
+            // Cleanup the helper retries by itself ends by itself. Any other failure needs Retry Now's stop.
+            if let failure = Self.unfinishedStop(stopping, helper) {
+                if case .cleanupPending? = helper.status?.network, failure.retryable { return .app }
+                return .person(.action)
+            }
+            if let problem = helper.problem { return problem.mover }
+            // The next status shows what still runs, and the stop is sent again by itself (`stopIfRunning`).
+            if stopping.refused != nil { return .appOrPerson(.helperStop) }
+            return .app
+        case .requested(let request):
+            switch request.phase {
+            case .connected: return .settled
+            // A requested renewal keeps its working tunnel while the password is read.
+            case .readingPassword(let read) where read.keeping != nil: return .settled
+            // A pause and a refused Keychain read wait for the person whatever the cause, so no text is sent
+            // without a click (SGN-5, SGN-8).
+            case .paused(let pause):
+                if case .person(let need) = pause.problem.mover { return .person(need) }
+                return .person(.action)
+            case .needsKeychainPermission: return .person(.action)
+            case .blocked(let blocked):
+                switch blocked.problem {
+                // The helper answered since, so its next status decides by itself.
+                case .helperUnanswered where helper.problem == nil: return .app
+                case .helperIncompatible where helper.problem == nil: return .app
+                // Cleanup the helper retries by itself ends the block when it is clean.
+                case .network where helper.status?.network.clearsByItself == true: return .app
+                default: return blocked.problem.mover
+                }
+            // A wait or a recheck is Auto KVPN's next attempt. A failure only the person fixes waits here only after
+            // Retry Now sent its stop, which the helper then answers.
+            case .waiting, .checkingPath:
+                guard let problem = request.phase.problem else { return .app }
+                if case .person = problem.mover { return .app }
+                return problem.mover
+            case .signingIn(let signIn): return signIn.problem?.mover ?? .app
+            case .observing, .recovering, .closingSession, .startingTunnel, .verifying, .asleep, .readingPassword: return .app
+            }
+        }
+    }
+
+    /// The network failure a Disconnect left with the helper, while no stop is in flight to clear it.
+    static func unfinishedStop(_ stopping: Disconnecting, _ helper: HelperLink) -> NetworkFailure? {
+        guard stopping.stop == nil else { return nil }
+        return helper.status?.network.failure
+    }
+
     /// The phase while a connection is requested.
     var requestedPhase: Phase? {
         guard case .requested(let request) = connection else { return nil }
