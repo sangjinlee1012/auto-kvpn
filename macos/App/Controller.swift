@@ -428,7 +428,7 @@ final class Controller {
         guard let code = SMSCode(text) else { throw KVPNError.message("Enter the six digits from the current KVPN text.") }
         send(.submitCode(prompt, code))
         guard case .signingIn(let current)? = machine.requestedPhase, current.id == signIn.id else {
-            throw KVPNError.message("This sign-in can no longer accept a code. Choose Retry Now to request a new code.")
+            throw KVPNError.message("This sign-in can no longer accept a code. Choose Request New Code for another text.")
         }
     }
 

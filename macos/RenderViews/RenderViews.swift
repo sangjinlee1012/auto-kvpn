@@ -257,6 +257,8 @@ struct RenderViews {
             ("status-connected-keychain", snapshot(keychainLost, readiness: readiness((.password, .problem(Readiness.Shortfall(
                 label: "KAIST password not readable", detail: "", fix: .allowKeychainAccess)))))),
             ("status-needs-keychain", snapshot(machine(.needsKeychainPermission(KeychainWait(problem: .denied(-25337), then: .signIn))))),
+            // A sign-in that ended after its SMS request: Retry Now is named for the text it sends.
+            ("status-paused", snapshot(machine(.paused(Pause(problem: .signIn(.codeTimedOut(unreadable: nil)), since: now))))),
         ]
         for (name, shown) in panels {
             try render(statusView(shown, layout: .panel, preferences: preferences), named: name, in: folder)
@@ -299,7 +301,7 @@ struct RenderViews {
         // rest, and after choosing it, with every event and the line that folds them again.
         var busy = history()
         let burst = now.addingTimeInterval(-20 * 60)
-        busy.recordMarks((0..<6).map { HistoryMark(time: burst.addingTimeInterval(Double($0)), kind: .action(.retryNow)) }, at: now)
+        busy.recordMarks((0..<6).map { HistoryMark(time: burst.addingTimeInterval(Double($0)), kind: .action(.retry("Retry Now"))) }, at: now)
         for (name, all, height) in [("history-events-folded", false, 180.0), ("history-events-all", true, 240.0)] {
             let view = ConnectionTimeline(statistics: busy, at: now, period: .hour, selectedTime: .constant(burst.addingTimeInterval(5)),
                                           showsAllEvents: all)

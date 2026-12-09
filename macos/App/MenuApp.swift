@@ -512,17 +512,11 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     /// closes when the prompt ends.
     private func enterCode(_ prompt: WorkID<PromptWork>) {
         guard codeEntry == nil, controller.display.codePrompt == prompt else { return }
-        let alert = NSAlert()
-        alert.messageText = "Enter the verification code"
-        let instruction = "Type the six-digit code from the KVPN text that KAIST just sent to your phone."
-        let deadline = controller.display.codeDeadline.map { " " + $0.title(relativeTo: Date()) + "." } ?? ""
-        alert.informativeText = instruction + deadline
-        let code = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 270, height: 26))
-        alert.accessoryView = code
-        alert.addButton(withTitle: "Submit")
-        alert.addButton(withTitle: "Cancel")
+        let dialog = CodeDialog(deadline: controller.display.codeDeadline, now: Date())
+        let alert = dialog.alert
+        let code = dialog.field
+        let deadline = dialog.deadline
         NSApp.activate(ignoringOtherApps: true)
-        alert.window.initialFirstResponder = code
         codeEntry = (prompt, alert)
         var cancelled = false
         while controller.display.codePrompt == prompt {

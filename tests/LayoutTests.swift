@@ -373,7 +373,7 @@ struct LayoutTests {
                 (0..<count).map { now.addingTimeInterval((fraction - 1) * period.seconds + Double($0) * period.seconds / 1e5) }
             }
             var statistics = Statistics(startedAt: now.addingTimeInterval(-period.seconds))
-            statistics.recordMarks(groups.flatMap { $0.map { HistoryMark(time: $0, kind: .action(.retryNow)) } }, at: now)
+            statistics.recordMarks(groups.flatMap { $0.map { HistoryMark(time: $0, kind: .action(.retry("Retry Now"))) } }, at: now)
             func timeline(pointer: Double? = nil, selected: Date? = nil) -> ConnectionTimeline {
                 ConnectionTimeline(statistics: statistics, at: now, period: period, selectedTime: .constant(selected), pointerX: pointer)
             }

@@ -80,6 +80,7 @@ Each picture has the size the app gives the view: its content's own size, within
 | `status-connected-readiness-problem-*.png` | Connected with one readiness problem and its fix in the readiness line |
 | `status-connected-history-*.png` | Connected and ready, with **Renew Session…** and **Disconnect**, an hour of history, a recovery and event ticks |
 | `status-connected-keychain-*.png` | Connected after a reinstall lost Keychain access: the amber line that names the renewal it stops, **Allow Keychain Access…** in the action row, and the readiness line without a second button |
+| `status-paused-*.png` | A sign-in paused after its SMS request, with **Request New Code** and **Stop Trying** |
 | `status-needs-keychain-*.png` | Waiting for Keychain permission, with **Allow Keychain Access…** and no **Retry Now** |
 | `status-connected-history-selected-*.png` | The same panel, same size, with a merged mark selected |
 | `status-performance-scrolling-*.png` | The same status with **Performance** open, taller than the smallest display leaves, so the panel scrolls with its scroller in the panel's margin beside the readings |

@@ -203,7 +203,7 @@ struct StatisticsTests {
     /// key names every symbol a tick can carry and the ticks keep their meaning without color.
     /// Checks STA-6.
     @Test func theSymbolKeyNamesEveryKindOfMark() {
-        let kinds: [HistoryMark.Kind] = [.action(.retryNow), .signInStarted(renewal: false),
+        let kinds: [HistoryMark.Kind] = [.action(.retry("Retry Now")), .signInStarted(renewal: false),
                                          .renewal(.scheduled, completedAfter: 58, neededAction: false), .problem(.kaistSilent)]
         let signs = kinds.map { HistoryMark(time: time, kind: $0).sign }
         #expect(signs == HistoryMark.Sign.allCases)
@@ -221,7 +221,7 @@ struct StatisticsTests {
         #expect(HistoryMark(time: time, kind: .renewal(.scheduled, completedAfter: 75, neededAction: true)).title
                 == "Renewal at expiry · completed in 1 min after your action")
         #expect(HistoryMark(time: time, kind: .problem(.serverUnreachable)).title == "Problem · KVPN server did not answer")
-        let marks = (0..<5).map { HistoryMark(time: time.addingTimeInterval(Double($0)), kind: .action(.retryNow)) } + [renewal]
+        let marks = (0..<5).map { HistoryMark(time: time.addingTimeInterval(Double($0)), kind: .action(.retry("Retry Now"))) } + [renewal]
         let tick = HistoryTick(x: 0, marks: marks.sorted { $0.time < $1.time })
         let lines = HistoryInspection.lines(for: tick, relativeTo: time)
         #expect(lines.count == HistoryInspection.eventLines)
@@ -249,7 +249,7 @@ struct StatisticsTests {
         let lone = time.addingTimeInterval(15 * 60)
         let merged = (0..<3).map { time.addingTimeInterval(45 * 60 + Double($0)) }
         stats.recordMarks([HistoryMark(time: lone, kind: .action(.connect))]
-            + merged.map { HistoryMark(time: $0, kind: .action(.retryNow)) }, at: end)
+            + merged.map { HistoryMark(time: $0, kind: .action(.retry("Retry Now"))) }, at: end)
         let width = 360.0
         let clock = { (date: Date) in ReadingFormat.time(date, relativeTo: end, seconds: true) }
         func lines(pointer: Double?, selected: Date?) -> [String] {
@@ -278,7 +278,7 @@ struct StatisticsTests {
         stats.recordMarks([HistoryMark(time: time, kind: .action(.connect))], at: time)
         let later = time.addingTimeInterval(Statistics.retention + 1)
         let many = (0..<(Statistics.stateLimit + 4)).map {
-            HistoryMark(time: later.addingTimeInterval(Double($0)), kind: .action(.retryNow))
+            HistoryMark(time: later.addingTimeInterval(Double($0)), kind: .action(.retry("Retry Now")))
         }
         stats.recordMarks(many, at: later.addingTimeInterval(Double(many.count)))
         #expect(stats.marks.count == Statistics.stateLimit)
@@ -322,7 +322,7 @@ struct StatisticsTests {
         #expect(marks.count == 1)
         guard case .waiting = bench.phase else { Issue.record("not waiting"); return }
         _ = send(.retryNow)
-        #expect(marks.last?.kind == .action(.retryNow))
+        #expect(marks.last?.kind == .action(.retry("Retry Now")))
         guard case .checkingPath(let recheck)? = bench.phase else { Issue.record("no recheck"); return }
         _ = send(.pathReported(recheck.id, MachineBench.goodPath))
         #expect(marks.last?.kind == .signInStarted(renewal: true))

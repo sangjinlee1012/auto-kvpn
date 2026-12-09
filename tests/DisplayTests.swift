@@ -256,7 +256,7 @@ struct DisplayTests {
     /// edge whenever it is offered, named by what ending costs, and at most one prominent button, the fix, which leads.
     /// Checks STA-15.
     @Test func eachStateShowsOneOrderedActionRow() {
-        let order = ["Enter Verification Code…", "Retry Now", "Renew Session…", "Connect"]
+        let order = ["Enter Verification Code…", "Retry Now", "Request New Code", "Renew Session…", "Connect"]
         let expected: [String: [String]] = [
             "observing": [],
             "rechecking a captive portal": ["Open Network Sign-in Page", "Retry Now"],
@@ -266,6 +266,7 @@ struct DisplayTests {
             "consent": ["Replace Other Session"],
             "connected": ["Renew Session…"],
             "waiting for the server": ["Retry Now"],
+            "paused after the SMS": ["Request New Code"],
             "paused after an expired consent": ["Sign In Again"],
             "needs Keychain permission": ["Allow Keychain Access…"],
         ]

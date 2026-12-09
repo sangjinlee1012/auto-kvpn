@@ -139,6 +139,9 @@ struct Display: Equatable {
     /// The state's headline in the panel, the window's title and the shield's label: the connection's title, or
     /// "Disconnecting…" while the helper has not confirmed a stop and nothing needs the person.
     let title: String
+    /// Whether Retry Now starts a sign-in that requests an SMS code: from a pause, whose sign-in waits for the person
+    /// so that no text is sent without a click, while no session is held, because a held session is resumed instead.
+    private let requestsCode: Bool
     let problem: Problem?
     let sentence: String
     /// The one action the panel offers for the problem. A control of the machine (Enter Code, Replace Other
@@ -166,6 +169,7 @@ struct Display: Equatable {
         connection = shown.connection
         if case .disconnecting = machine.connection, shown.connection == .off { title = "Disconnecting…" }
         else { title = shown.connection.title }
+        if case .paused? = machine.requestedPhase { requestsCode = EndControl(machine) == .stopTrying } else { requestsCode = false }
         problem = shown.problem
         sentence = shown.sentence
         warning = shown.warning
@@ -199,6 +203,14 @@ struct Display: Equatable {
     /// Whether Connect is offered, where `ready` says whether the helper and the password are ready. The panel, the
     /// Dock menu and Setup's footer offer it by this one rule.
     func offersConnect(ready: Bool) -> Bool { actions.contains(.connect) && ready }
+
+    /// Retry Now's name, which says what the click does: "Request New Code" when it starts a sign-in that requests an
+    /// SMS code, which invalidates an earlier one, as from a pause with no session held, and "Retry Now" when it tries
+    /// the failed step again. Nil when Retry Now is not offered.
+    var retryTitle: String? {
+        guard actions.contains(.retryNow) else { return nil }
+        return requestsCode ? "Request New Code" : "Retry Now"
+    }
 
     /// Why Save of another account is disabled while a sign-in waits for its SMS code (SGN-4), with the end control
     /// that would let it through. Nil while another account can be saved.

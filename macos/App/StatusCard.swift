@@ -288,8 +288,8 @@ extension StatusSnapshot {
         if let prompt = display.codePrompt, fix != .enterCode {
             row.leading.append(ConnectionButton(title: Fix.enterCode.title, command: .act(.enterCode(prompt)), prominent: false))
         }
-        if display.actions.contains(.retryNow) && !shield.needsSetup {
-            row.leading.append(ConnectionButton(title: "Retry Now", command: .act(.retryNow), prominent: false))
+        if let retry = display.retryTitle, !shield.needsSetup {
+            row.leading.append(ConnectionButton(title: retry, command: .act(.retryNow), prominent: false))
         }
         if let times = display.renewableSession {
             row.leading.append(ConnectionButton(title: "Renew Session…", command: .act(.renewSession(times)), prominent: false))

@@ -69,7 +69,7 @@ The machine holds the connection in exactly one of three regions:
 | Verifying | The tunnel is configured, and KAIST has not answered through it yet | Connecting, or Renewing during a renewal |
 | Connected | KAIST answered through the tunnel | Connected |
 | Waiting | An automatic retry is due at a known time, or an event such as the network returning ends the wait | Waiting, or Action required when the cause needs the person |
-| Paused | A sign-in failed after its SMS request, so automatic sign-in waits for **Retry Now** | Action required |
+| Paused | A sign-in failed after its SMS request, so automatic sign-in waits for **Request New Code** | Action required |
 | Needs Keychain permission | A sign-in or renewal needs the password, and a silent read was refused | Action required |
 | Blocked | Only the person can fix the cause, or the fix is observed from outside, such as a reinstall | Action required, or Waiting when the cause clears by itself |
 | Asleep | The Mac sleeps, and nothing runs | Waiting |
@@ -93,7 +93,7 @@ stateDiagram-v2
   Connected --> Recovering: network change, or KAIST silent twice
   Connected --> SigningIn: KAIST ended the session at expiry
   Waiting --> CheckingPath: retry time or network returns
-  Paused --> CheckingPath: Retry Now
+  Paused --> CheckingPath: Request New Code
 ```
 
 The diagram shows the main paths only. Reading password, Closing session, Needs Keychain permission, Blocked and Asleep sit beside them, and Disconnect leaves every phase for Disconnecting.

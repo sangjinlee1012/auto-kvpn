@@ -124,6 +124,8 @@ struct StatusPresenterTests {
                                   staleAction: { stale += 1 }, confirmRenewal: { alert in
             confirmations += 1
             #expect(alert.buttons.map(\.title) == ["Cancel", "Renew Session"])
+            // Every sign-in requests a code, so the confirmation says so, not that it may (RNW-3).
+            #expect(alert.informativeText.hasSuffix("The new sign-in requests a new SMS code."))
             // The panel does not close for its own confirmation (STA-19).
             behaviors.append(panelBehavior())
             if replaceWhileConfirming { current = replacement }
@@ -167,6 +169,18 @@ struct StatusPresenterTests {
         }, staleAction: {})
         panel?.activate(.fix(.allowKeychainAccess), from: shown)
         #expect(behaviors == [.applicationDefined] && panel?.popover.behavior == .transient)
+    }
+
+    /// The code dialog shows the code as typed, so a typo is seen before it costs a sign-in, and says until when it
+    /// is accepted.
+    /// Checks SGN-6.
+    @Test @MainActor func theCodeDialogShowsWhatIsTyped() {
+        _ = NSApplication.shared
+        let dialog = CodeDialog(deadline: Deadline(kind: .typedCode, date: DisplayTests.codeDeadline), now: DisplayTests.now)
+        #expect(!(dialog.field is NSSecureTextField))
+        #expect(dialog.alert.accessoryView === dialog.field)
+        #expect(dialog.alert.informativeText.hasSuffix(dialog.deadline) && dialog.deadline.hasPrefix(" Enter by "))
+        #expect(dialog.alert.buttons.map(\.title) == ["Submit", "Cancel"])
     }
 
     /// Checks STA-3.
