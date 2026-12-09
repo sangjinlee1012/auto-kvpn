@@ -8,6 +8,10 @@
 - **Retry Now** is named **Request New Code** when it starts a sign-in that requests an SMS code, as after a paused sign-in, because the new code invalidates the earlier one. The sentences of a paused sign-in name it, and the history's tick says which was chosen.
 - **Renew Session…**'s confirmation says that the new sign-in requests a new SMS code, which every sign-in does, instead of "may request".
 - The code dialog shows the code as you type it. A typo hidden behind dots cost a whole sign-in and its SMS.
+- **Retry Now** while a problem is rechecked starts the check again. It did nothing before.
+- A stop in flight no longer shows the network failure from before it, whose sentence asked for a **Retry Now** that the stop did not offer.
+- A paused sign-in's sentence no longer names its retry control, because the control's own name, **Request New Code** or **Retry Now**, says what it does.
+- Developers: `tests/ReachableStatesTests.swift` explores every state the connection reaches from launch and checks its controls and sentences. On 1.0.1 it found Disconnect offered for every cost, sentences that named controls the state did not offer, Retry Now doing nothing during a recheck, and Setup offering Connect while the panel did not.
 - When a reinstall lost Keychain access while connected, the panel says "The renewal at 07:11 needs Keychain access." in amber under the renewal time, offers **Allow Keychain Access…** in its action row, which shows the macOS dialog at once with the panel kept open, and sends one notification. Before, only the grey Setup line said it. The panel's other outcomes of the dialog are said in an alert where you clicked. `status --json` names this fix `allow-keychain-access`.
 - Waiting for Keychain permission offers **Allow Keychain Access…** and no **Retry Now**, which repeated the silent read that macOS refused. Setup's **KAIST password** offers the same button.
 - Setup's **KAIST password** is no longer ready while the password is only in the app's memory. It says that the copy lasts until Auto KVPN quits.

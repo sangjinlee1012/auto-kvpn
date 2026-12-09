@@ -456,6 +456,11 @@ extension Machine {
     }
 
     private mutating func checkingPath(_ check: PathCheck, _ event: Event, at now: Date) -> [Effect] {
+        // Retry Now while a problem is rechecked starts the check again at once, with delays from two seconds.
+        if event == .retryNow, check.rechecking != nil {
+            request.backoff.networkChanged()
+            return cancelWork() + checkPath(rechecking: check.rechecking)
+        }
         guard case .pathReported(let id, let report) = event, id == check.id else { return [] }
         environment.lastPath = report
         if let problem = report.problem {

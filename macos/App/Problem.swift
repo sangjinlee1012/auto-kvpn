@@ -248,8 +248,8 @@ extension Problem {
         }
     }
 
-    /// The one sentence that names the problem and what happens next. A sentence that names Request New Code belongs to
-    /// a paused sign-in, which offers that control (`Display.retryTitle`).
+    /// The one sentence that names the problem and what happens next. A paused sign-in's sentence names no retry
+    /// control, because the control's own name says what it does there (`Display.retryTitle`).
     var sentence: String {
         switch self {
         case .noNetwork: return "No network. Auto KVPN connects when this Mac joins Wi-Fi or Ethernet."
@@ -315,7 +315,7 @@ extension Problem {
         case .network(let failure): return failure.sentence
         case .kaistSilent:
             return "The tunnel is configured, but KAIST's DNS did not answer through it twice in a row. Auto KVPN keeps checking."
-        case .sessionExpiredBeforeStart: return "The session expired before the tunnel could start. Choose Request New Code."
+        case .sessionExpiredBeforeStart: return "The session expired before the tunnel could start."
         }
     }
 
@@ -392,7 +392,7 @@ extension SignInFailure {
     /// says both (SGN-12).
     static let missingOnIPhoneToo = " If the KVPN text is not on your iPhone either, KAIST did not send it or it has not arrived yet."
     private static let restart = " Start a new sign-in to continue. KAIST may send another text and ask for confirmation again."
-    private static let retry = " Choose Request New Code. If it repeats, report it at \(Problem.reportPlace) or use KAIST's official client, Ivanti Secure Access."
+    private static let retry = " If it repeats, report it at \(Problem.reportPlace) or use KAIST's official client, Ivanti Secure Access."
 
     var sentence: String {
         switch self {
@@ -405,12 +405,12 @@ extension SignInFailure {
         case .serviceUnreachable(let status, let afterSMS):
             let cause = status.map { "The sign-in service returned HTTP \($0)." } ?? "The sign-in service could not be reached."
             guard afterSMS else { return cause }
-            return cause + " An SMS was already requested. Automatic sign-in is paused to avoid repeated codes. Choose Request New Code to try again."
+            return cause + " An SMS was already requested. Automatic sign-in is paused to avoid repeated codes."
         case .serviceRejected(let status): return "The sign-in service returned HTTP \(status)."
         case .accountRejected:
             return "The KVPN server rejected the sign-in: wrong password, a locked account, or the sign-in took too long."
         case .codeRequestRefused:
-            return "KAIST did not accept the request for an SMS code. Choose Request New Code to request again, or check the KAIST VPN web page."
+            return "KAIST did not accept the request for an SMS code. Request a new one, or check the KAIST VPN web page."
         case .codeTimedOut(let reason):
             var sentence = reason == nil
                 ? "No KVPN text reached this Mac, and no code was typed before the sign-in's deadline. This sign-in has ended."
@@ -418,26 +418,26 @@ extension SignInFailure {
             sentence += Self.missingOnIPhoneToo
             if reason == .permission { sentence += " For automatic SMS entry, allow Auto KVPN in Full Disk Access." }
             if reason == .noMessages { sentence += " For automatic SMS entry, enable Text Message Forwarding to this Mac." }
-            return sentence + " Choose Request New Code for another text, which invalidates the earlier code."
-        case .codeNotEntered: return "No verification code was entered. Choose Request New Code for another text."
+            return sentence
+        case .codeNotEntered: return "No verification code was entered before the sign-in's deadline. This sign-in has ended."
         case .otherSessionNotReplaced: return "The other session of this account was not replaced." + Self.restart
         case .consentExpired: return "Confirmation expired." + Self.restart
         case .consentInterrupted: return "Confirmation was interrupted." + Self.restart
         case .interruptedAfterSMS:
-            return "Sign-in was interrupted after an SMS was requested. Choose Request New Code for a new attempt. Automatic sign-in is paused to avoid repeated codes."
+            return "Sign-in was interrupted after an SMS was requested. Automatic sign-in is paused to avoid repeated codes."
         case .certificateRejected:
             return "The sign-in server certificate could not be verified. Check this Mac's date and network. Certificate "
-                + "verification stays enabled. Choose Request New Code after correcting the problem."
+                + "verification stays enabled. Try again after correcting the problem."
         case .unsafeRedirect: return "The sign-in service pointed to an unexpected address. Sign-in was stopped safely."
         case .pageChanged(let step): return step.sentence + Self.retry
         case .unexpected(let type):
             // The Python class name is a detail for a report, so it follows the sentence instead of being its noun.
             let detail = type == "error" ? "" : " (\(type))"
-            return "Sign-in stopped on an unexpected error\(detail). Choose Request New Code. If it repeats, the KAIST sign-in page may have changed."
-        case .timedOut: return "Sign-in timed out after five minutes. Choose Request New Code to start a new sign-in."
-        case .endedWithoutSession: return "Sign-in ended without a session. Choose Request New Code."
-        case .invalidSession: return "Sign-in returned invalid session data. Choose Request New Code."
-        case .couldNotStart: return "The sign-in could not start. Choose Request New Code. If it repeats, reinstall Auto KVPN."
+            return "Sign-in stopped on an unexpected error\(detail). If it repeats, the KAIST sign-in page may have changed."
+        case .timedOut: return "Sign-in timed out after five minutes."
+        case .endedWithoutSession: return "Sign-in ended without a session."
+        case .invalidSession: return "Sign-in returned invalid session data."
+        case .couldNotStart: return "The sign-in could not start. If it repeats, reinstall Auto KVPN."
         }
     }
 }

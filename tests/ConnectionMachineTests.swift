@@ -170,8 +170,9 @@ struct ConnectionMachineTests {
         if automatic {
             #expect(bench.phase?.problem == .signIn(.codeTimedOut(unreadable: nil)))
             #expect(bench.display.sentence == "No KVPN text reached this Mac, and no code was typed before the sign-in's deadline. "
-                    + "This sign-in has ended. If the KVPN text is not on your iPhone either, KAIST did not send it or it has not arrived yet. Choose "
-                    + "Request New Code for another text, which invalidates the earlier code.")
+                    + "This sign-in has ended. If the KVPN text is not on your iPhone either, KAIST did not send it or it has not arrived yet.")
+            // The control's own name says that it sends another text (SGN-9).
+            #expect(bench.display.retryTitle == "Request New Code")
             #expect(bench.machine.requestedText == .missing(since: signIn.deadline))
         } else {
             #expect(bench.phase?.problem == .signIn(.codeNotEntered))
@@ -340,8 +341,8 @@ struct ConnectionMachineTests {
         #expect(bench.display.actions.contains(.retryNow))
         // Retry Now starts a sign-in that requests another code, and its name says so.
         #expect(bench.display.retryTitle == "Request New Code")
-        #expect(bench.display.sentence == "KAIST did not accept the request for an SMS code. Choose Request New Code to request "
-            + "again, or check the KAIST VPN web page.")
+        #expect(bench.display.sentence == "KAIST did not accept the request for an SMS code. Request a new one, or check the "
+            + "KAIST VPN web page.")
         #expect(!bench.advance(to: bench.now.addingTimeInterval(3600)).startsSignIn)
         #expect(!bench.send(.networkChanged(.online)).startsSignIn)
         #expect(bench.phase == .paused(Pause(problem: .signIn(.codeRequestRefused), since: MachineBench.start)))

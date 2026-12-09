@@ -73,9 +73,10 @@ enum EndControl: CaseIterable {
             case .readingPassword(let read) where read.keeping != nil:
                 self = .disconnect
             default:
-                // Before the helper's first status, a session may be held, as after launch or wake.
+                // Before the helper's first status, a session may be held, as after launch or wake. A transport that
+                // is stopping without a session is already logging out.
                 guard let status = machine.helper.status else { self = .disconnect; return }
-                self = status.transport.id != nil || status.session.heldTimes != nil ? .disconnect : .stopTrying
+                self = status.transport.runs || status.session.heldTimes != nil ? .disconnect : .stopTrying
             }
         }
     }
@@ -302,7 +303,8 @@ private struct Shown {
 
     private init(disconnecting stopping: Disconnecting, _ machine: Machine) {
         if let problem = stopping.choiceProblem { self.init(.actionRequired, problem.sentence, problem); return }
-        if let condition = machine.helper.status?.network, let failure = condition.failure {
+        // A stop in flight clears a failure the helper reports, so only its answer says whether one remains.
+        if stopping.stop == nil, let condition = machine.helper.status?.network, let failure = condition.failure {
             // The helper retries cleanup by itself, also after Disconnect.
             var automatic = false
             if case .cleanupPending = condition { automatic = failure.retryable }
@@ -494,6 +496,16 @@ extension Display {
         if case .signingIn(let signIn)? = machine.requestedPhase, case .awaitingConsent = signIn.step { asksConsent = true }
         if let problem, !asksConsent { result[problem.link] = false }
         return result
+    }
+}
+
+extension TransportPhase {
+    /// Whether OpenConnect is starting, running or reconnecting, as opposed to stopped or stopping.
+    var runs: Bool {
+        switch self {
+        case .starting, .connected, .reconnecting: return true
+        case .stopped, .stopping, .loggingOut: return false
+        }
     }
 }
 
