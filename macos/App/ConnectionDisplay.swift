@@ -486,8 +486,9 @@ private struct Shown {
             if let problem = signIn.problem { self.init(problem); return }
             switch signIn.step {
             case .awaitingCode:
-                self.init(.connecting, "Waiting for the KVPN text. You may need to confirm an existing session next.")
-            case .finishing(after: .code): self.init(.connecting, "Verifying the SMS code.")
+                self.init(.connecting, "Waiting for the SMS code from KAIST. Auto KVPN reads it by itself when it reaches "
+                          + "this Mac, usually within \(Int(SignIn.textExpected)) s. You can also type it.")
+            case .finishing(after: .code), .finishing(after: .lateTextTyped): self.init(.connecting, "Verifying the SMS code.")
             case .finishing(after: .consent):
                 self.init(.connecting, "Finishing the verified sign-in and replacing the other session. No new SMS is needed.")
             case .started, .requestingSMS, .awaitingConsent: self.init(.connecting, "Signing in to KAIST.")

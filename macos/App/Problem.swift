@@ -408,8 +408,8 @@ extension SignInFailure {
         case .codeNeeded(let reason): return reason?.sentence ?? "Enter the SMS code sent to your phone."
         case .textNotArrived(let deadline):
             let time = ReadingFormat.time(deadline, relativeTo: deadline, seconds: true)
-            return "The KVPN text has not reached this Mac. If it is on your iPhone, choose Enter Verification Code… and type it by "
-                + "\(time)." + Self.missingOnIPhoneToo
+            return "The code has not reached this Mac yet. Auto KVPN keeps reading until \(time). You can type it from your "
+                + "iPhone at any time."
         case .consentNeeded: return "Your SMS was verified. Replacing the active session ends that connection."
         case .serviceUnreachable(let status, let afterSMS):
             let cause = status.map { "The sign-in service returned HTTP \($0)." } ?? "The sign-in service could not be reached."

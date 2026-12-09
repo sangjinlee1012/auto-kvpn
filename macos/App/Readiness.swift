@@ -309,6 +309,10 @@ struct Readiness: Equatable {
         if case .read(let checked)? = check { lastText = checked }
         if case .arrived(let arrived)? = requested { lastText = max(lastText ?? arrived, arrived) }
         // A text that arrived after the missed one shows that forwarding works again.
+        if case .typedInstead(let since)? = requested, lastText.map({ $0 <= since }) ?? true {
+            return .problem(Shortfall(label: "Requested KVPN text not received",
+                detail: "This Mac did not receive that code. Check Text Message Forwarding on your iPhone.", fix: .messages))
+        }
         if case .missing(let since)? = requested, lastText.map({ $0 <= since }) ?? true {
             return .problem(Shortfall(label: "Requested KVPN text not received",
                 detail: "The last requested KVPN text did not reach this Mac before the sign-in's deadline. If it is on your "

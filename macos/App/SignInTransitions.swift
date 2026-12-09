@@ -118,7 +118,7 @@ extension Machine {
             // A typed code counts during the whole wait, whether Messages or the person was to supply it. Once
             // a code was sent, from either source, another emits nothing.
             guard case .awaitingCode(let wait) = signIn.step, wait.prompt == prompt, now < wait.deadline else { return [] }
-            signIn.step = .finishing(after: .code)
+            signIn.step = .finishing(after: wait.entry == .automatic(late: true) ? .lateTextTyped : .code)
             phase = .signingIn(signIn)
             // A typed code is the person's action, also while Messages was still read (RNW-4).
             return [.submitCode(signIn.id, code)] + renewalNeededAction()
@@ -149,7 +149,7 @@ extension Machine {
             case .finishing(after: .consent):
                 guard now >= signIn.deadline else { return [] }
                 failure = .consentExpired
-            case .started, .requestingSMS, .finishing(after: .code):
+            case .started, .requestingSMS, .finishing(after: .code), .finishing(after: .lateTextTyped):
                 guard now >= signIn.deadline else { return [] }
                 failure = .timedOut
             }
@@ -205,11 +205,13 @@ extension Machine {
             return []
 
         case .consentNeeded(let reported):
+            noteTypedInstead(signIn, at: now)
             signIn.step = .awaitingConsent(Consent(deadline: min(reported, signIn.deadline)))
             phase = .signingIn(signIn)
             return []
 
         case .session(let session):
+            noteTypedInstead(signIn, at: now)
             // The session started at KAIST's authentication, so the time the worker took is already spent.
             let remaining = session.lifetime - max(0, now.timeIntervalSince(session.authenticatedAt))
             guard remaining >= 1 else {
@@ -251,6 +253,12 @@ extension Machine {
             }
             return effects
         }
+    }
+
+    /// KAIST accepted a code typed after the KVPN text was due, so the text reached the iPhone and not this Mac
+    /// (RDY-2).
+    private mutating func noteTypedInstead(_ signIn: SignIn, at now: Date) {
+        if signIn.step == .finishing(after: .lateTextTyped) { requestedText = .typedInstead(since: now) }
     }
 
     /// Mark the renewal in progress as needing the person, the first time.

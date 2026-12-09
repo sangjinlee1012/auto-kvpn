@@ -226,6 +226,13 @@ struct ReadinessTests {
         let later = ReadinessChecks(password: .readable, messages: .read(lastText: Self.now.addingTimeInterval(-10)),
                                     notifications: .enabled)
         #expect(Self.readiness(missed, checks: later).isReady(.codeDelivery))
+        // A typed code KAIST accepted after the text was due shows the text reached the iPhone and not this Mac.
+        var typed = Self.machine()
+        typed.requestedText = .typedInstead(since: Self.now.addingTimeInterval(-60))
+        #expect(Self.readiness(typed).fix(.codeDelivery) == .messages)
+        #expect(Self.readiness(typed).detail(.codeDelivery)
+                == "This Mac did not receive that code. Check Text Message Forwarding on your iPhone.")
+        #expect(Self.readiness(typed, checks: later).isReady(.codeDelivery))
         missed.requestedText = .arrived(Self.now.addingTimeInterval(-30))
         #expect(Self.readiness(missed, checks: ReadinessChecks(password: .readable, messages: .read(lastText: nil),
                                                                notifications: .enabled)).state(.codeDelivery)

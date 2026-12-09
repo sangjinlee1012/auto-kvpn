@@ -282,17 +282,40 @@ struct ConnectionMachineTests {
         #expect(display.mover == .appOrPerson(.smsCode))
         #expect(display.title == "Waiting for the SMS code")
         #expect(display.problem == .signIn(.textNotArrived(deadline: signIn.deadline)))
-        #expect(display.sentence == "The KVPN text has not reached this Mac. If it is on your iPhone, choose Enter "
-                + "Verification Code… and type it by \(formatter.string(from: signIn.deadline)). If the KVPN text is not on "
-                + "your iPhone either, KAIST did not send it or it has not arrived yet.")
+        #expect(display.sentence == "The code has not reached this Mac yet. Auto KVPN keeps reading until "
+                + "\(formatter.string(from: signIn.deadline)). You can type it from your iPhone at any time.")
         #expect(display.fix == .enterCode)
         #expect(display.codePrompt != nil)
         #expect(display.deadline == Deadline(kind: .typedCode, date: signIn.deadline))
         // The one timer next wakes at the attempt's end, not again for the late text.
         #expect(bench.phase?.deadline == signIn.deadline)
         // A text that arrives late is still read.
-        #expect(bench.send(.worker(signIn.id, .codeRead)).isEmpty)
+        var read = bench
+        #expect(read.send(.worker(signIn.id, .codeRead)).isEmpty)
+        #expect(read.signIn?.step == .finishing(after: .code))
+        #expect(read.machine.requestedText == .arrived(read.now))
+
+        // A code typed now that KAIST accepts shows that the text reached the iPhone and not this Mac (RDY-2).
+        let prompt = try #require(display.codePrompt)
+        bench.send(.submitCode(prompt, SMSCode("123456")!))
+        #expect(bench.signIn?.step == .finishing(after: .lateTextTyped))
+        #expect(bench.machine.requestedText == nil)
+        bench.send(.worker(signIn.id, .session(SignInSession(cookie: "synthetic", lifetime: 36_000, authenticatedAt: bench.now))))
+        #expect(bench.machine.requestedText == .typedInstead(since: bench.now))
+    }
+
+    /// A code typed before the text is due proves nothing about forwarding.
+    /// Checks RDY-2.
+    @Test func aCodeTypedBeforeTheTextIsDueLeavesDeliveryUnknown() throws {
+        var bench = MachineBench()
+        bench.startSignIn()
+        let signIn = try #require(bench.signIn)
+        bench.send(.worker(signIn.id, .smsRequested))
+        bench.send(.worker(signIn.id, .waitingForCode(automatic: true, unreadable: nil, deadline: signIn.deadline)))
+        bench.send(.submitCode(try #require(bench.display.codePrompt), SMSCode("123456")!))
         #expect(bench.signIn?.step == .finishing(after: .code))
+        bench.send(.worker(signIn.id, .session(SignInSession(cookie: "synthetic", lifetime: 36_000, authenticatedAt: bench.now))))
+        #expect(bench.machine.requestedText == nil)
     }
 
     /// A reason change keeps the open prompt, so a code typed into it still counts.

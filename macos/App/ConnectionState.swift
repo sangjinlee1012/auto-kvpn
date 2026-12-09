@@ -310,8 +310,14 @@ enum SignInStep: Equatable {
     case finishing(after: Finishing)
 }
 
+/// What a finishing sign-in sent.
 enum Finishing: Equatable {
-    case code, consent
+    /// A code, read from Messages or typed while the KVPN text was not yet due.
+    case code
+    /// A code the person typed after the KVPN text was due and had not reached this Mac, while Messages was read.
+    /// KAIST accepting it shows that the text reached the iPhone and not this Mac (RDY-2).
+    case lateTextTyped
+    case consent
 }
 
 struct CodeWait: Equatable {
@@ -481,6 +487,10 @@ enum RequestedText: Equatable {
 
     /// Messages was read, and the requested text had not arrived when the sign-in's deadline passed.
     case missing(since: Date)
+
+    /// KAIST accepted a code the person typed after the text was due, while Messages was read and had not supplied
+    /// it: the text reached the iPhone, and not this Mac.
+    case typedInstead(since: Date)
 }
 
 /// What a comparison request led to, when no comparison was recorded, and when. The panel shows it as feedback
