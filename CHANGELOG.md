@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Developers: the connection's state diagram is two diagrams of the same states, what the person can do and what happens by itself, because one with every cause on every arrow could not be read. A test fails when a cause is placed in neither.
+
 - **Allow Keychain Access…** ends in lasting access whether you choose **Allow** or **Always Allow** in the macOS dialog. The app saves the password again from this build, and replaces the item when that is not enough, with the password in hand. Account says which outcome happened in one sentence: lasting access, one read only with what to do, not saved again, denied, closed, no password saved, or another Keychain error. "Allow" used to grant one read, after which Account stayed locked and Connect hidden.
 - The button that ends the request is named by what ending costs: **Disconnect** while a session is held, **Cancel Sign-in** while an SMS code is outstanding, **Keep Other Session** when KAIST asks to replace another session, and **Stop Trying** when nothing is held. The panel, the Dock menu, Settings and the sentences that name it agree. `auto-kvpn disconnect` keeps its name.
 - A stop the helper has not confirmed is headed **Disconnecting…** instead of Off, offers **Connect** in the panel as in Setup, and offers **Retry Now** when the helper did not finish the stop, as its sentence asks. When the Disconnect choice cannot be saved, **Disconnect** is offered again, as the sentence says, also once Off.

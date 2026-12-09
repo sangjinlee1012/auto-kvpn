@@ -133,6 +133,9 @@ struct ReachableStatesTests {
         let text = try String(contentsOf: StateDiagram.page, encoding: .utf8)
         let committed = try #require(StateDiagram.committed(in: text), "docs/connection.md has no generated diagram")
         let generated = StateDiagram.block(Self.explored)
+        // Every cause belongs to one of the two diagrams on purpose, so a new one cannot fall out of both.
+        let unplaced = StateDiagram.causes(Self.explored).subtracting(StateDiagram.automatic).subtracting(StateDiagram.chosen)
+        #expect(unplaced.isEmpty, "Causes in neither diagram: \(unplaced.sorted())")
         if ProcessInfo.processInfo.environment["AUTO_KVPN_WRITE_DIAGRAM"] == "1" {
             try text.replacingOccurrences(of: committed, with: generated).write(to: StateDiagram.page, atomically: true, encoding: .utf8)
             return

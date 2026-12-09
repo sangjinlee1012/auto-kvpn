@@ -1,6 +1,8 @@
-// The connection's state diagram for docs/connection.md, generated from the reachable states that `StateExplorer`
-// finds, at the level a reader can hold: the headlines the status shows, the controls or causes that move between
-// them, and the end control each offers. `ReachableStatesTests` checks that the committed diagram is this one.
+// The connection's state diagrams for docs/connection.md, generated from the reachable states that `StateExplorer`
+// finds, at the level a reader can hold: the headlines the status shows and what moves between them. There are two
+// diagrams of the same states, because one with every cause on every arrow is true and unreadable: what the person
+// can do, with the end control each headline offers, and what happens by itself. `ReachableStatesTests` checks that
+// the committed diagrams are these.
 import Foundation
 @testable import KVPNCore
 
@@ -18,6 +20,31 @@ enum StateDiagram {
         ("Waiting", "Waiting"), ("Action required", "ActionRequired"), ("Connected", "Connected"),
     ]
 
+    /// The causes that are not the person's: where each comes from. Every other cause is a control the person
+    /// chooses. `ReachableStatesTests` fails when a cause is in neither set, so a new one is placed on purpose.
+    static let automatic: Set<String> = ["helper", "network change", "path check", "sign-in worker", "sleep", "wake",
+                                         "timer", "KAIST check"]
+    /// The person's causes, by the names the diagram uses.
+    static let chosen: Set<String> = ["Connect", "end control", "Retry Now", "Request New Code", "Sign In Again",
+                                      "Enter Verification Code…", "Replace Other Session", "Renew Session…",
+                                      "Allow Keychain Access…", "Save in Account"]
+
+    /// Which of the two diagrams.
+    enum Part: CaseIterable {
+        case chosen
+        case automatic
+
+        var heading: String {
+            switch self {
+            case .chosen: return "**What you can do.** Each arrow is a control. The note beside a headline names the end controls it offers."
+            case .automatic: return "**What happens by itself.** Each arrow is something Auto KVPN, the helper, KAIST or the Mac does."
+            }
+        }
+    }
+
+    /// Every cause the exploration found, as the diagram names it.
+    static func causes(_ explored: StateExplorer) -> Set<String> { Set(explored.transitions.map { label($0.cause) }) }
+
     /// A cause as the diagram names it: the person's controls by their names, the rest by where they come from.
     static func label(_ cause: String) -> String {
         switch cause {
@@ -28,8 +55,8 @@ enum StateDiagram {
         }
     }
 
-    /// The Mermaid text of the diagram, without the enclosing lines.
-    static func mermaid(_ explored: StateExplorer) -> String {
+    /// The Mermaid text of one diagram, without the enclosing lines.
+    static func mermaid(_ explored: StateExplorer, _ part: Part) -> String {
         var headline: [Int: String] = [:]
         var ends: [String: Set<String>] = [:]
         for (position, key) in explored.order.enumerated() {
@@ -43,7 +70,9 @@ enum StateDiagram {
         for transition in explored.transitions {
             guard let from = headline[transition.from].flatMap({ id[$0] }), let to = headline[transition.to].flatMap({ id[$0] }),
                   from != to else { continue }
-            edges[from + " --> " + to, default: []].insert(label(transition.cause))
+            let cause = label(transition.cause)
+            guard automatic.contains(cause) == (part == .automatic) else { continue }
+            edges[from + " --> " + to, default: []].insert(cause)
         }
         let order = headlines.map(\.id)
         func rank(_ edge: String) -> (Int, Int) {
@@ -52,13 +81,15 @@ enum StateDiagram {
         }
         var lines = ["stateDiagram-v2"]
         for (title, identifier) in headlines where title != identifier { lines.append("  state \"\(title)\" as \(identifier)") }
-        lines.append("  [*] --> Connecting: launch with Connect saved")
-        lines.append("  [*] --> Disconnecting: launch with Disconnect saved")
+        if part == .automatic {
+            lines.append("  [*] --> Connecting: launch with Connect saved")
+            lines.append("  [*] --> Disconnecting: launch with Disconnect saved")
+        }
         for edge in edges.keys.sorted(by: { rank($0) < rank($1) }) {
             lines.append("  \(edge): " + (edges[edge] ?? []).sorted().joined(separator: ", "))
         }
         let names = EndControl.allCases.map(\.title)
-        for (title, identifier) in headlines {
+        for (title, identifier) in headlines where part == .chosen {
             let offered = names.filter { ends[title]?.contains($0) == true }
             let text = offered.isEmpty ? "no end control" : "end control: " + offered.joined(separator: ", ")
             lines.append("  note right of \(identifier): \(text)")
@@ -68,7 +99,8 @@ enum StateDiagram {
 
     /// The diagram as the page holds it, with its enclosing lines.
     static func block(_ explored: StateExplorer) -> String {
-        [begin, "", "```mermaid", mermaid(explored), "```", "", end].joined(separator: "\n")
+        ([begin] + Part.allCases.flatMap { ["", $0.heading, "", "```mermaid", mermaid(explored, $0), "```"] } + ["", end])
+            .joined(separator: "\n")
     }
 
     /// The block the page holds now, nil when the page has none.

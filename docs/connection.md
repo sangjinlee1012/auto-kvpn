@@ -44,48 +44,35 @@ No sentence names a control that its state does not offer. A paused sign-in's se
 
 ## State diagram
 
-The diagram shows the headlines the status shows and what moves between them: the person's controls by their names, and the other causes by where they come from: the helper, the sign-in worker, the path check, the KAIST check, a network change, sleep, wake and the timer. Each note names the end controls a headline can offer. The tests generate it from every state the machine reaches ([Reachable states](development.md#tests)), and `./scripts/test.sh` fails while the committed diagram differs.
+Two diagrams show the same headlines and what moves between them. The first holds what the person can do, each control by its name, with the end controls each headline offers. The second holds what happens by itself, each cause by where it comes from: the helper, the network, the path check, the sign-in worker, KAIST's check through the tunnel, sleep, wake and timers. Both are generated from every state the connection reaches, so they cannot differ from the code.
 
 <!-- Generated from the reachable states by tests/ReachableStatesTests.swift. Regenerate with ./scripts/generate-state-diagram.sh, never by hand. -->
+
+**What you can do.** Each arrow is a control. The note beside a headline names the end controls it offers.
 
 ```mermaid
 stateDiagram-v2
   state "Disconnecting…" as Disconnecting
   state "Action required" as ActionRequired
-  [*] --> Connecting: launch with Connect saved
-  [*] --> Disconnecting: launch with Disconnect saved
-  Off --> Disconnecting: end control, helper
+  Off --> Disconnecting: end control
   Off --> Connecting: Connect
-  Off --> Waiting: helper
-  Off --> ActionRequired: Connect, end control, helper
-  Disconnecting --> Off: helper
+  Off --> ActionRequired: Connect, end control
   Disconnecting --> Connecting: Connect
-  Disconnecting --> Waiting: helper
-  Disconnecting --> ActionRequired: Connect, end control, helper
+  Disconnecting --> ActionRequired: Connect, end control
   Connecting --> Disconnecting: end control
-  Connecting --> Renewing: helper
-  Connecting --> Waiting: helper, network change, path check, sign-in worker, sleep
-  Connecting --> ActionRequired: end control, helper, network change, path check, sign-in worker, timer
-  Connecting --> Connected: KAIST check
+  Connecting --> ActionRequired: end control
   Renewing --> Disconnecting: end control
-  Renewing --> Waiting: helper, network change, path check, sign-in worker, sleep
-  Renewing --> ActionRequired: end control, helper, network change, path check, sign-in worker, timer
-  Renewing --> Connected: KAIST check
-  Waiting --> Off: helper
-  Waiting --> Disconnecting: end control, helper
-  Waiting --> Connecting: Connect, Retry Now, helper, network change, path check, wake
-  Waiting --> Renewing: Retry Now, helper, network change, path check, wake
-  Waiting --> ActionRequired: Connect, end control, helper, path check, wake
-  ActionRequired --> Off: helper
-  ActionRequired --> Disconnecting: Retry Now, end control, helper
-  ActionRequired --> Connecting: Allow Keychain Access…, Connect, Enter Verification Code…, Replace Other Session, Request New Code, Retry Now, Save in Account, Sign In Again, helper, network change, path check, sign-in worker
-  ActionRequired --> Renewing: Allow Keychain Access…, Connect, Enter Verification Code…, Replace Other Session, Request New Code, Retry Now, Save in Account, Sign In Again, helper, network change, path check, sign-in worker
-  ActionRequired --> Waiting: helper, network change, path check, sleep
+  Renewing --> ActionRequired: end control
+  Waiting --> Disconnecting: end control
+  Waiting --> Connecting: Connect, Retry Now
+  Waiting --> Renewing: Retry Now
+  Waiting --> ActionRequired: Connect, end control
+  ActionRequired --> Disconnecting: Retry Now, end control
+  ActionRequired --> Connecting: Allow Keychain Access…, Connect, Enter Verification Code…, Replace Other Session, Request New Code, Retry Now, Save in Account, Sign In Again
+  ActionRequired --> Renewing: Allow Keychain Access…, Connect, Enter Verification Code…, Replace Other Session, Request New Code, Retry Now, Save in Account, Sign In Again
   Connected --> Disconnecting: end control
-  Connected --> Connecting: KAIST check, helper, network change
-  Connected --> Renewing: Allow Keychain Access…, KAIST check, Renew Session…, Save in Account, helper, network change
-  Connected --> Waiting: helper, network change, sleep
-  Connected --> ActionRequired: end control, helper
+  Connected --> Renewing: Allow Keychain Access…, Renew Session…, Save in Account
+  Connected --> ActionRequired: end control
   note right of Off: no end control
   note right of Disconnecting: no end control
   note right of Connecting: end control: Disconnect, Cancel Sign-in, Stop Trying
@@ -93,6 +80,43 @@ stateDiagram-v2
   note right of Waiting: end control: Disconnect, Stop Trying
   note right of ActionRequired: end control: Disconnect, Cancel Sign-in, Keep Other Session, Stop Trying
   note right of Connected: end control: Disconnect
+```
+
+**What happens by itself.** Each arrow is something Auto KVPN, the helper, KAIST or the Mac does.
+
+```mermaid
+stateDiagram-v2
+  state "Disconnecting…" as Disconnecting
+  state "Action required" as ActionRequired
+  [*] --> Connecting: launch with Connect saved
+  [*] --> Disconnecting: launch with Disconnect saved
+  Off --> Disconnecting: helper
+  Off --> Waiting: helper
+  Off --> ActionRequired: helper
+  Disconnecting --> Off: helper
+  Disconnecting --> Waiting: helper
+  Disconnecting --> ActionRequired: helper
+  Connecting --> Renewing: helper
+  Connecting --> Waiting: helper, network change, path check, sign-in worker, sleep
+  Connecting --> ActionRequired: helper, network change, path check, sign-in worker, timer
+  Connecting --> Connected: KAIST check
+  Renewing --> Waiting: helper, network change, path check, sign-in worker, sleep
+  Renewing --> ActionRequired: helper, network change, path check, sign-in worker, timer
+  Renewing --> Connected: KAIST check
+  Waiting --> Off: helper
+  Waiting --> Disconnecting: helper
+  Waiting --> Connecting: helper, network change, path check, wake
+  Waiting --> Renewing: helper, network change, path check, wake
+  Waiting --> ActionRequired: helper, path check, wake
+  ActionRequired --> Off: helper
+  ActionRequired --> Disconnecting: helper
+  ActionRequired --> Connecting: helper, network change, path check, sign-in worker
+  ActionRequired --> Renewing: helper, network change, path check, sign-in worker
+  ActionRequired --> Waiting: helper, network change, path check, sleep
+  Connected --> Connecting: KAIST check, helper, network change
+  Connected --> Renewing: KAIST check, helper, network change
+  Connected --> Waiting: helper, network change, sleep
+  Connected --> ActionRequired: helper
 ```
 
 <!-- End of the generated diagram. -->
