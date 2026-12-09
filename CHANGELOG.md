@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.0.2 — 2026-12-09
+
+The interface carries what a sentence used to: each control is named by what it does or costs, each state says who moves it on, and a test visits every state the connection can reach. It also connects on IPv6-only networks with translation, such as a phone hotspot. `auto-kvpn status --json` is format 1.1, which adds the optional `mover` field.
+
 - The connected status says which traffic uses the VPN in plain words: "Only KAIST sites use the VPN" instead of "KAIST traffic only", and "All internet traffic uses the VPN, except over IPv6" instead of "All IPv4 traffic through KVPN", because the tunnel carries IPv4 only.
 - A system helper that does not answer is headed **Helper stopped** with "Auto KVPN's system helper is not answering, so the connection cannot be changed or checked." Its button is **Restart Helper…**, named for what it does (`status --json` keeps `repair-helper`). A helper of another version is headed **Reinstall needed** and names the command, `./scripts/install.sh`. While the helper is silent or of another version, Connect, **Renew Session…** and the end control are not offered, and the quit control still names what quitting ends.
 - The SMS code wait says what happens: "Waiting for the SMS code from KAIST. Auto KVPN reads it by itself when it reaches this Mac, usually within 20 s. You can also type it." After 20 s the headline is **Waiting for the SMS code** with "The code has not reached this Mac yet. Auto KVPN keeps reading until 14:32:10. You can type it from your iPhone at any time." A code typed after that which KAIST accepts turns Setup's **SMS code delivery** red with "This Mac did not receive that code. Check Text Message Forwarding on your iPhone." until a later text arrives.
