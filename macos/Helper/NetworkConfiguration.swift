@@ -1,11 +1,48 @@
 // Install only connection-owned routes and temporary DNS. Saved service settings are untouched.
 import Foundation
 
+/// The VPN server's address as OpenConnect connected to it, the hook's `VPNGATEWAY`. Its family decides whether a
+/// route of the tunnel could capture the server's own traffic, so it is one explicit type, validated at the hook.
+enum ServerAddress: Equatable {
+    /// A dotted IPv4 address. The tunnel's IPv4 routes can cover it, as KAIST's 143.248.0.0/16 does, so a host
+    /// route keeps it on the physical network (NET-1).
+    case ipv4(String)
+    /// The canonical text of an IPv6 address, such as 64:ff9b::8ff8:75a5, the server's IPv4 address behind the
+    /// NAT64 prefix of an IPv6-only network. The helper installs IPv4 routes only, so none can capture it, and
+    /// the server needs no route of its own (NET-7).
+    case ipv6(String)
+
+    /// Nil for anything but a dotted IPv4 address or an IPv6 address `canonicalIPv6` accepts.
+    init?(_ text: String) {
+        if validIPv4(text) { self = .ipv4(text) }
+        else if let canonical = canonicalIPv6(text) { self = .ipv6(canonical) }
+        else { return nil }
+    }
+
+    /// The address a host route must keep outside the tunnel, or nil when no route this helper installs can
+    /// capture the server's traffic.
+    var routedIPv4: String? {
+        if case .ipv4(let address) = self { return address }
+        return nil
+    }
+}
+
+/// What `NetworkConfiguration.repairServerRoute` found, so the transport log says which case held.
+enum ServerRouteRepair: Equatable {
+    /// The IPv4 server's host route now leads through the current physical network.
+    case followsNetwork
+    /// The server is reached over IPv6, outside every route the helper installs, so it has no route to repair.
+    case notNeeded
+    /// No tunnel is configured, so there is nothing for a server route to stay outside of.
+    case noTunnel
+}
+
 /// The tunnel OpenConnect's network hook describes, validated: its interface, addresses, DNS and routes.
 struct TunnelConfiguration {
     let device: String
     let address: String
-    let gateway: String
+    /// The VPN server, outside the tunnel. Its address family can differ from the tunnel's, which is IPv4.
+    let server: ServerAddress
     let dns: [String]
     let networks: [String]
     /// True when KAIST sends no route list or a default route: then all IPv4 traffic uses the tunnel.
@@ -21,15 +58,18 @@ struct TunnelConfiguration {
     init(_ values: [String: String]) throws {
         device = values["TUNDEV"] ?? ""
         address = values["INTERNAL_IP4_ADDRESS"] ?? ""
-        gateway = values["VPNGATEWAY"] ?? ""
         dns = (values["INTERNAL_IP4_DNS"] ?? "").split(separator: " ").map(String.init)
         mtu = Int(values["INTERNAL_IP4_MTU"] ?? "1400") ?? 0
-        guard validTunnel(device), validIPv4(address), validIPv4(gateway),
+        // The tunnel itself stays IPv4: OpenConnect runs with --disable-ipv6, so an IPv6 address inside the tunnel
+        // would be a gateway reply this helper does not configure.
+        guard let server = ServerAddress(values["VPNGATEWAY"] ?? ""),
+              validTunnel(device), validIPv4(address),
               !dns.isEmpty, dns.count <= 8, dns.allSatisfy(validIPv4), (576...9000).contains(mtu),
               (values["INTERNAL_IP6_ADDRESS"] ?? "").isEmpty,
               Int(values["CISCO_SPLIT_EXC"] ?? "0") == 0 else {
             throw NetworkFailure.unsupportedConfiguration
         }
+        self.server = server
         guard let count = Int(values["CISCO_SPLIT_INC"] ?? "0"), (0...256).contains(count) else {
             throw NetworkFailure.unsupportedConfiguration
         }
@@ -58,7 +98,8 @@ struct TunnelConfiguration {
 }
 
 /// A route this helper installs. It is written to the journal before it is installed and leaves the
-/// journal only when a routing table read shows it gone.
+/// journal only when a routing table read shows it gone. Every route is IPv4: a "net" route into the tunnel, or
+/// the one "host" route that keeps an IPv4 server on the physical network. An IPv6 server has no record.
 private struct OwnedRoute {
     let fields: [String: String]
     let target: String
@@ -181,7 +222,10 @@ final class NetworkConfiguration {
                 tunnel.append(record)
             }
             // The server route goes first, as in vpnc-script, so no covering route can capture the server meanwhile.
-            if let server = try serverRoute(to: configuration.gateway, in: table) { try install([server], in: table) }
+            // An IPv6 server needs none, because every route below is IPv4.
+            if let server = configuration.server.routedIPv4, let route = try serverRoute(to: server, in: table) {
+                try install([route], in: table)
+            }
             do {
                 let configured = try system.run("/sbin/ifconfig", [configuration.device, "inet", configuration.address,
                     configuration.address, "netmask", "255.255.255.255", "mtu", String(configuration.mtu), "up"])
@@ -190,8 +234,7 @@ final class NetworkConfiguration {
             try install(tunnel, in: table)
             let result = try readTable()
             guard routes.allSatisfy({ $0.isPresent(in: result) }),
-                  let path = RoutingTable.route(to: IPv4Network.number(configuration.gateway)!, in: result),
-                  !path.interface.hasPrefix("utun") else { throw NetworkFailure.routeInstallFailed }
+                  Self.serverOutsideTunnel(configuration.server, in: result) else { throw NetworkFailure.routeInstallFailed }
             try system.setDNS(configuration.dns, domains: configuration.full ? [] : configuration.domains)
             applied = configuration
         } catch {
@@ -200,15 +243,27 @@ final class NetworkConfiguration {
         }
     }
 
+    /// Whether ordinary traffic to the server leaves through a physical network after the tunnel's routes are in.
+    /// An IPv6 server is outside every route this helper installs, all of them IPv4, and the IPv6 table is the one
+    /// OpenConnect has just reached the server through, so only an IPv4 server is looked up.
+    private static func serverOutsideTunnel(_ server: ServerAddress, in table: [RouteEntry]) -> Bool {
+        guard let address = server.routedIPv4 else { return true }
+        guard let path = RoutingTable.route(to: IPv4Network.number(address)!, in: table) else { return false }
+        return !path.interface.hasPrefix("utun")
+    }
+
     /// Before OpenConnect reconnects, point the server route at the current physical network, as vpnc-script
     /// does for attempt-reconnect. A network change removes the old route or leaves it at a router that is gone,
     /// and then the covering tunnel route would carry the reconnection attempt into the dead tunnel.
-    func repairServerRoute() throws {
-        guard let applied else { return }
+    /// OpenConnect reconnects to the address it first connected to, so the server's family stays the tunnel's.
+    @discardableResult
+    func repairServerRoute() throws -> ServerRouteRepair {
+        guard let applied else { return .noTunnel }
+        guard let address = applied.server.routedIPv4 else { return .notNeeded }
         let table = try readTable()
         let stale = routes.filter { $0.kind == "host" }
-        let server = try serverRoute(to: applied.gateway, in: table, excluding: stale)
-        if let server, server.isPresent(in: table), stale.contains(where: { $0.fields == server.fields }) { return }
+        let server = try serverRoute(to: address, in: table, excluding: stale)
+        if let server, server.isPresent(in: table), stale.contains(where: { $0.fields == server.fields }) { return .followsNetwork }
         // Record the new route before it exists. Old records stay until a table read shows them gone.
         try persist(routes.filter { $0.fields != server?.fields } + (server.map { [$0] } ?? []))
         for old in stale where old.fields != server?.fields && old.isPresent(in: table) {
@@ -218,6 +273,7 @@ final class NetworkConfiguration {
         let result = try readTable()
         try persist(routes.filter { $0.kind == "net" || $0.isPresent(in: result) })
         guard server?.isPresent(in: result) ?? true else { throw NetworkFailure.routeInstallFailed }
+        return .followsNetwork
     }
 
     /// Retain ownership until both the OS state and the journal commit confirm cleanup.

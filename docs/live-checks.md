@@ -18,6 +18,10 @@ Connect and reach a known authorized KAIST service. `scutil --dns` shows the tun
 
 Unplug and replug the network, switch between Wi-Fi and Ethernet, move the dock to another port, close the lid for two minutes and for an hour, and try a captive network if one is available. Each time the panel names the broken link, the connection returns without a new SMS code while the session is valid, retries stay bounded, and no sign-ins overlap. Once the tunnel is back, repeat the server-route check and find the `attempt-reconnect` steps in `/Library/Logs/auto-kvpn/transport.log`.
 
+## A phone hotspot
+
+Join a phone hotspot whose carrier gives IPv6 only, with NAT64 and 464XLAT, as Korean carriers do: `ifconfig en0` shows `inet 192.0.0.2` and an `inet6` address flagged `clat46`. Connect, or resume a held session, which costs no SMS. The path shows Network, Internet and KVPN server working. The tunnel comes up with KAIST's routes, the transport log names the server's IPv6 address and says that it needs no server route, `netstat -rn -f inet` shows no host route to the server, and a KAIST service answers. Move to an IPv4 Wi-Fi network and back: the connection returns each time without a new code. Disconnect: the transport log records a logout with an HTTP status, not a timeout.
+
 ## Restarts and one instance
 
 Open the app repeatedly and send concurrent Connect requests: one app, one transport and no extra SMS. Kill the app and the helper separately, and quit the app from **Quit & Reopen** in System Settings. launchd restarts each, the app adopts the running tunnel, and after Disconnect no new connection or orphan transport appears.

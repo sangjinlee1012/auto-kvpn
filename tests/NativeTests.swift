@@ -373,6 +373,28 @@ struct NativeTests {
         }
     }
 
+    /// The server address may be IPv4 or IPv6, and the IPv6 form is held as strictly as the IPv4 one: inet_pton
+    /// must take the whole text, which may hold no zone index, bracket, port or other text, and only an address a
+    /// server on the internet can have is taken, in one canonical spelling.
+    /// Checks NET-7.
+    @Test func theServerAddressIsIPv4OrOneCanonicalIPv6Address() throws {
+        #expect(try configuration().server == .ipv4("203.0.113.9"))
+        for (given, canonical) in [("64:ff9b::8ff8:75a5", "64:ff9b::8ff8:75a5"), ("64:FF9B:0:0:0:0:8FF8:75A5", "64:ff9b::8ff8:75a5"),
+                                   ("64:ff9b::143.248.117.165", "64:ff9b::8ff8:75a5"), ("2001:db8:0:0:1::a", "2001:db8::1:0:0:a")] {
+            #expect(try configuration(["VPNGATEWAY": given]).server == .ipv6(canonical))
+        }
+        let refused = ["", "fe80::1%en0", "64:ff9b::8ff8:75a5%en0", "fe80::1", "[64:ff9b::8ff8:75a5]", "[64:ff9b::8ff8:75a5]:443",
+                       "64:ff9b::8ff8:75a5 ", " 64:ff9b::8ff8:75a5", "64:ff9b::8ff8:75a5\n", "64:ff9b::8ff8:75a5;reboot",
+                       "64:ff9b:::75a5", "1:2:3:4:5:6:7:8:9", "g:ff9b::1", "64:ff9b::143.248.117", "::", "::1", "ff02::1",
+                       "::ffff:143.248.117.165", "::143.248.117.165", "kvpn.kaist.ac.kr", String(repeating: "1:", count: 23) + "1",
+                       "00064:ff9b::1"]
+        for gateway in refused {
+            #expect(throws: NetworkFailure.unsupportedConfiguration, "\(gateway.debugDescription)") {
+                try configuration(["VPNGATEWAY": gateway])
+            }
+        }
+    }
+
     /// Checks PRG-4.
     @Test func testDefaultTunnelKeepsPhysicalDefaultAndCleansOnlyItsRoutes() throws {
         let system = SimulatedKernel()

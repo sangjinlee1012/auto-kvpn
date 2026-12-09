@@ -21,11 +21,16 @@ func kaistSplitTunnel(server: String = RoutingTests.server, pid: Int32? = nil, r
 
 struct RoutingTests {
     static let server = "143.248.200.10"
+    /// The server as OpenConnect reached it from the phone hotspot: its IPv4 address 143.248.117.165 behind the
+    /// NAT64 well-known prefix 64:ff9b::/96 (RFC 6052).
+    static let nat64Server = "64:ff9b::8ff8:75a5"
+    /// An address outside KAIST's routes, from a documentation range.
+    static let elsewhere = "203.0.113.5"
 
     /// A helper whose transport is a sleeping child, so hooks with its process id are accepted.
-    func runningHelper(_ kernel: SimulatedKernel) throws -> (Helper, Int32) {
+    func runningHelper(_ kernel: SimulatedKernel, log: TransportLog? = nil) throws -> (Helper, Int32) {
         var pid: Int32 = 0
-        let helper = Helper(network: NetworkConfiguration(system: kernel), stopGrace: 0.1,
+        let helper = Helper(network: NetworkConfiguration(system: kernel), stopGrace: 0.1, log: log,
                             logOut: { _, complete in complete(LogoutResult(.succeeded)) }) { child in
             child.executableURL = URL(fileURLWithPath: "/bin/sleep")
             child.arguments = ["30"]
@@ -117,6 +122,98 @@ struct RoutingTests {
         #expect(kernel.hostRoutes(to: Self.server).isEmpty)
         #expect(kernel.tunnelRoutes.isEmpty)
         #expect(kernel.journal.isEmpty)
+    }
+
+    /// The phone hotspot as observed: IPv6 only, with 464XLAT, and the server reached at a NAT64 address. The
+    /// tunnel's routes are IPv4, so the server needs no route, and KAIST's networks go into the tunnel, not to the
+    /// CLAT, while other IPv4 traffic keeps the CLAT.
+    /// Checks NET-7.
+    @Test func aSplitTunnelOnAnIPv6OnlyNetworkNeedsNoServerRoute() throws {
+        let kernel = SimulatedKernel()
+        kernel.joinIPv6Only()
+        let (helper, pid) = try runningHelper(kernel)
+        defer { _ = helper.reply(.stop) }
+        let connected = helper.reply(.networkHook(kaistSplitTunnel(server: Self.nat64Server, pid: pid)), peer: 0)
+        #expect(connected.status?.transport.name == "connected")
+        #expect(kernel.tunnelRoutes.count == 46)
+        #expect(!kernel.commands.contains { $0.contains("-host") })
+        #expect(kernel.ipv6Commands.isEmpty)
+        #expect(kernel.journal.count == 46 && kernel.journal.allSatisfy { $0["kind"] == "net" })
+        #expect(kernel.dnsDomains == TunnelConfiguration.kaistDomains)
+        #expect(kernel.path(to: "143.248.117.165")?.interface == "utun7")
+        #expect(kernel.path(to: Self.elsewhere) == SimulatedKernel.Path(interface: "en0", gateway: SimulatedKernel.clatRouter))
+        #expect(kernel.ipv6Path(to: Self.nat64Server) == "en0")
+        _ = helper.reply(.networkHook(kaistSplitTunnel(server: Self.nat64Server, pid: pid, reason: "disconnect")), peer: 0)
+        #expect(kernel.tunnelRoutes.isEmpty)
+        #expect(kernel.journal.isEmpty)
+        #expect(kernel.path(to: Self.elsewhere) == SimulatedKernel.Path(interface: "en0", gateway: SimulatedKernel.clatRouter))
+    }
+
+    /// A full tunnel takes all IPv4 traffic, the CLAT's too, with two half-default routes. The IPv4 default route
+    /// to the CLAT stays, and the server stays on the network's IPv6 route.
+    /// Checks NET-7.
+    @Test func aFullTunnelOnAnIPv6OnlyNetworkKeepsTheServerOnIPv6() throws {
+        let kernel = SimulatedKernel()
+        kernel.joinIPv6Only()
+        let (helper, pid) = try runningHelper(kernel)
+        defer { _ = helper.reply(.stop) }
+        var values = kaistSplitTunnel(server: Self.nat64Server, pid: pid)
+        values["CISCO_SPLIT_INC"] = "0"
+        let connected = helper.reply(.networkHook(values), peer: 0)
+        #expect(connected.status?.transport.name == "connected")
+        #expect(connected.status?.tunnel?.routes == .full)
+        #expect(kernel.tunnelRoutes == ["0.0.0.0/1", "128.0.0.0/1"])
+        #expect(kernel.path(to: Self.elsewhere)?.interface == "utun7")
+        #expect(kernel.table.contains { $0.length == 0 && $0.gateway == SimulatedKernel.clatRouter })
+        #expect(kernel.ipv6Path(to: Self.nat64Server) == "en0")
+        #expect(kernel.ipv6Commands.isEmpty)
+        #expect(kernel.dnsDomains.isEmpty)
+    }
+
+    /// Moves between an IPv4 Wi-Fi network and the hotspot while a session is held. OpenConnect reconnects to the
+    /// address it first reached, so a transport started on the hotspot keeps its IPv6 server and needs no route
+    /// anywhere, and a transport started on Wi-Fi keeps its IPv4 server, whose route then follows the CLAT's
+    /// router.
+    /// Checks NET-7.
+    @Test func networkMovesKeepTheServerRouteRightInEitherFamily() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let logPath = folder.appendingPathComponent("transport.log").path
+        let kernel = SimulatedKernel()
+        kernel.joinIPv6Only()
+        let (helper, pid) = try runningHelper(kernel, log: TransportLog(path: logPath))
+        defer { _ = helper.reply(.stop) }
+        func hook(_ reason: String, server: String) -> HelperAnswer {
+            helper.reply(.networkHook(kaistSplitTunnel(server: server, pid: pid, reason: reason)), peer: 0)
+        }
+        try #require(hook("connect", server: Self.nat64Server).status?.transport.name == "connected")
+        for (interface, router, ipv6) in [("en1", "192.168.1.1", false), ("en0", SimulatedKernel.clatRouter, true)] {
+            kernel.join(interface: interface, router: router, link: ipv6 ? 32 : 24, ipv6: ipv6)
+            #expect(hook("attempt-reconnect", server: Self.nat64Server).refusal == nil)
+            #expect(!kernel.commands.contains { $0.contains("-host") })
+            #expect(kernel.journal.allSatisfy { $0["kind"] == "net" })
+            #expect(hook("reconnect", server: Self.nat64Server).status?.transport.name == "connected")
+        }
+        let log = (try? String(contentsOfFile: logPath, encoding: .utf8)) ?? ""
+        #expect(log.contains("The VPN server is reached over IPv6, outside the tunnel's IPv4 routes, so it has no server route."))
+        #expect(log.components(separatedBy: "The VPN server is reached over IPv6 and needs no route.").count == 3)
+        _ = hook("disconnect", server: Self.nat64Server)
+        #expect(kernel.tunnelRoutes.isEmpty && kernel.journal.isEmpty)
+
+        // A new transport on IPv4 Wi-Fi reaches the IPv4 server, then the Mac moves to the hotspot and back.
+        kernel.join(interface: "en1", router: "192.168.1.1")
+        try #require(hook("connect", server: Self.server).status?.transport.name == "connected")
+        #expect(kernel.path(to: Self.server) == SimulatedKernel.Path(interface: "en1", gateway: "192.168.1.1"))
+        kernel.joinIPv6Only()
+        try #require(kernel.path(to: Self.server)?.interface == "utun7")
+        #expect(hook("attempt-reconnect", server: Self.server).refusal == nil)
+        #expect(kernel.path(to: Self.server) == SimulatedKernel.Path(interface: "en0", gateway: SimulatedKernel.clatRouter))
+        kernel.join(interface: "en1", router: "192.168.1.1")
+        #expect(hook("attempt-reconnect", server: Self.server).refusal == nil)
+        #expect(kernel.path(to: Self.server) == SimulatedKernel.Path(interface: "en1", gateway: "192.168.1.1"))
+        _ = hook("disconnect", server: Self.server)
+        #expect(kernel.hostRoutes(to: Self.server).isEmpty && kernel.tunnelRoutes.isEmpty && kernel.journal.isEmpty)
+        #expect(kernel.ipv6Commands.isEmpty)
     }
 
     /// Checks NET-5.

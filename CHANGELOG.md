@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The tunnel comes up on an IPv6-only network with NAT64, such as a phone hotspot of a Korean carrier, where OpenConnect reaches the KVPN server at an IPv6 address such as `64:ff9b::8ff8:75a5`. The helper refused that address with "unsupported network configuration". It now takes the server's address in either family, validated as strictly as before, and installs no server route for a server reached over IPv6, because every route it installs is IPv4 (NET-7).
 - Developers: the connection's state diagram is two diagrams of the same states, what the person can do and what happens by itself, because one with every cause on every arrow could not be read. A test fails when a cause is placed in neither.
 
 - **Allow Keychain Access…** ends in lasting access whether you choose **Allow** or **Always Allow** in the macOS dialog. The app saves the password again from this build, and replaces the item when that is not enough, with the password in hand. Account says which outcome happened in one sentence: lasting access, one read only with what to do, not saved again, denied, closed, no password saved, or another Keychain error. "Allow" used to grant one read, after which Account stayed locked and Connect hidden.

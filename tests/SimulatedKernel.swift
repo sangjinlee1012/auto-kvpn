@@ -9,6 +9,10 @@ import Foundation
 ///   interface-bound copy on the default route's interface answers the lookup instead.
 /// - route(8) can exit zero while it prints an error, and leaves the table unchanged.
 /// - Leaving a network removes every route through that network's interface.
+/// - On an IPv6-only network with 464XLAT, as a phone hotspot was observed, the interface holds the CLAT's address
+///   192.0.0.2/32 and the IPv4 default route leads to 192.0.0.1, whose packets the CLAT translates to IPv6. The
+///   IPv6 table is modelled only by its default route's interface, because the helper never changes it: any
+///   route(8) command for IPv6 is recorded in `ipv6Commands` and changes nothing.
 final class SimulatedKernel: NetworkSystem {
     struct Route: Equatable {
         var address: UInt32
@@ -41,19 +45,44 @@ final class SimulatedKernel: NetworkSystem {
     var failTableRead = false
     var failJournalWrite = false
     var failDNSRemoval = false
+    /// route(8) commands with -inet6, which the helper must never send.
+    var ipv6Commands: [[String]] = []
+    /// The interface of the IPv6 default route, nil on a network without IPv6.
+    var ipv6Default: String?
     private let lock = NSLock()
+
+    /// The IPv4 router a 464XLAT network's CLAT translates through, from the IPv4 Service Continuity Prefix
+    /// 192.0.0.0/29 (RFC 7335). The interface's own address, 192.0.0.2, is not in the routing table.
+    static let clatRouter = "192.0.0.1"
 
     init(interface: String = "en0", router: String = "192.168.1.1") { join(interface: interface, router: router) }
 
-    /// Join a network: a default route through its router and a route onto its link.
-    func join(interface: String, router: String) {
+    /// Join a network: a default route through its router and a route onto its link, `link` bits long. `ipv6`
+    /// says whether the network also has an IPv6 default route.
+    func join(interface: String, router: String, link: Int = 24, ipv6: Bool = false) {
         lock.lock()
         defer { lock.unlock() }
         let physical = table.first { $0.length == 0 && !$0.scoped }?.interface
         table.removeAll { $0.interface == physical }
         let routerAddress = Self.number(router)
+        let linkRoute = Route(address: 0, length: link, gateway: nil, interface: interface)
         table.append(Route(address: 0, length: 0, gateway: router, interface: interface))
-        table.append(Route(address: routerAddress & 0xffff_ff00, length: 24, gateway: nil, interface: interface))
+        table.append(Route(address: routerAddress & linkRoute.mask, length: link, gateway: nil, interface: interface))
+        ipv6Default = ipv6 ? interface : nil
+    }
+
+    /// Join an IPv6-only network with 464XLAT, as the phone hotspot was observed: 192.0.0.2/32 on the interface,
+    /// the IPv4 default route through the CLAT's 192.0.0.1, and an IPv6 default route.
+    func joinIPv6Only(interface: String = "en0") {
+        join(interface: interface, router: Self.clatRouter, link: 32, ipv6: true)
+    }
+
+    /// The interface ordinary traffic to an IPv6 address leaves through. The helper installs no IPv6 route, so it
+    /// is the IPv6 default route's interface.
+    func ipv6Path(to address: String) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return ipv6Default
     }
 
     /// The interface-bound copy of the default route that macOS keeps for an address after a connection.
@@ -98,6 +127,10 @@ final class SimulatedKernel: NetworkSystem {
         defer { lock.unlock() }
         commands.append([path] + arguments)
         guard path == "/sbin/route" else { return (0, "") }
+        if arguments.contains("-inet6") {
+            ipv6Commands.append(arguments)
+            return (0, "")
+        }
         if arguments.contains("add") { return add(arguments) }
         if arguments.contains("delete") { return delete(arguments) }
         return (0, "")

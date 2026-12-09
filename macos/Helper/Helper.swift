@@ -233,6 +233,9 @@ final class Helper {
                     record(String(format: "Configured %@ with %d %@-tunnel routes and DNS in %.2f s.", configuration.device,
                                   configuration.networks.count, configuration.full ? "full" : "split",
                                   ProcessInfo.processInfo.systemUptime - began))
+                    if case .ipv6 = configuration.server {
+                        record("The VPN server is reached over IPv6, outside the tunnel's IPv4 routes, so it has no server route.")
+                    }
                     updateTransport { $0.progress = .connected }
                 case "reconnect":
                     guard !stoppingTransport else { return .success(status()) }
@@ -244,8 +247,11 @@ final class Helper {
                     updateTransport { $0.progress = .reconnecting }
                     // OpenConnect asks again before each attempt, so a missing physical route is not fatal here.
                     do {
-                        try network.repairServerRoute()
-                        record("The VPN server route follows the current network.")
+                        switch try network.repairServerRoute() {
+                        case .followsNetwork: record("The VPN server route follows the current network.")
+                        case .notNeeded: record("The VPN server is reached over IPv6 and needs no route.")
+                        case .noTunnel: record("No tunnel is configured, so the VPN server needs no route yet.")
+                        }
                     } catch {
                         record("The VPN server route could not be repaired: \(Self.name(of: error)).")
                     }
