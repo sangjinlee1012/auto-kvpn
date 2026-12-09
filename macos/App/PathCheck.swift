@@ -35,7 +35,7 @@ enum IPv4Service: Equatable {
 
     /// The best of `addresses`, the IPv4 addresses the System Configuration store lists for the service.
     init(addresses: [String]) {
-        let numbers = addresses.filter(validIPv4).map { $0.split(separator: ".").reduce(UInt32(0)) { ($0 << 8) | UInt32($1)! } }
+        let numbers = addresses.compactMap(ipv4Number)
         let usable = numbers.filter { $0 >> 16 != 0xa9fe }
         if usable.contains(where: { $0 >> 3 != 0xc000_0000 >> 3 }) { self = .native }
         else if !usable.isEmpty { self = .translated }

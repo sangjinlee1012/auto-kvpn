@@ -16,6 +16,12 @@ func validIPv4(_ value: String) -> Bool {
     }
 }
 
+/// The 32-bit number of a dotted IPv4 address, such as 0xc0000002 for 192.0.0.2, or nil when `validIPv4` refuses it.
+func ipv4Number(_ value: String) -> UInt32? {
+    guard validIPv4(value) else { return nil }
+    return value.split(separator: ".").reduce(UInt32(0)) { ($0 << 8) | UInt32($1)! }
+}
+
 /// The canonical text of an IPv6 address that a host on the internet can have, such as "64:ff9b::8ff8:75a5", or
 /// nil. The text may hold only hexadecimal digits, colons and the dots of an embedded IPv4 part, so a zone index
 /// ("%en0"), brackets or any other text is refused, and inet_pton(3) must accept it whole. Addresses that cannot

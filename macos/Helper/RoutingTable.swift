@@ -18,10 +18,7 @@ struct IPv4Network: Equatable, Hashable {
         self.mask = mask
     }
 
-    static func number(_ text: String) -> UInt32? {
-        guard validIPv4(text) else { return nil }
-        return text.split(separator: ".").reduce(UInt32(0)) { ($0 << 8) | UInt32($1)! }
-    }
+    static func number(_ text: String) -> UInt32? { ipv4Number(text) }
 
     static func text(_ number: UInt32) -> String {
         [24, 16, 8, 0].map { String((number >> $0) & 255) }.joined(separator: ".")
