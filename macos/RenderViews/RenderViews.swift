@@ -109,7 +109,7 @@ func snapshot(_ machine: Machine, readiness: Readiness = readiness(), statistics
     if snapshot.display.connection == .connected {
         snapshot.address = network.address
         snapshot.renewsAt = times.expiresAt
-        snapshot.routes = network.routes
+        snapshot.routes = machine.tunnel?.network.routes ?? network.routes
         snapshot.network = "Wi-Fi"
         snapshot.traffic = (received: 48_200_000, sent: 3_100_000)
     }

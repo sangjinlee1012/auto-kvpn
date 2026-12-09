@@ -102,8 +102,7 @@ struct StatusCard: View {
                         Text(warning).textRole(.emphasis).foregroundStyle(Palette.attention)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Text(snapshot.routes == .full ? "All IPv4 traffic through KVPN"
-                         : snapshot.routes == .split ? "KAIST traffic only" : "Routing information unavailable")
+                    Text(RouteScope.trafficLine(snapshot.routes))
                         .textRole(.note).foregroundStyle(.secondary)
                 } else {
                     Text(snapshot.installationComplete && display.connection == .off ? "Choose Connect when you’re ready." : display.sentence)
@@ -252,6 +251,18 @@ struct StatusCard: View {
 
     private func time(_ date: Date) -> String { ReadingFormat.time(date, relativeTo: snapshot.capturedAt) }
 
+}
+
+extension RouteScope {
+    /// The status's line that says which traffic uses the VPN, in what it means for the person. The tunnel carries
+    /// IPv4 only, so with full routing a connection over IPv6 still goes outside it, which the line says.
+    static func trafficLine(_ scope: RouteScope?) -> String {
+        switch scope {
+        case .split?: return "Only KAIST sites use the VPN"
+        case .full?: return "All internet traffic uses the VPN, except over IPv6"
+        case nil: return "Which traffic uses the VPN is not known yet"
+        }
+    }
 }
 
 /// One button of the connection section's action row: what it says, what a click asks for, and whether it is the

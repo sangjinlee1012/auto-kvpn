@@ -238,6 +238,9 @@ struct StatusPresenterTests {
         preferences.iconStyle = .monochrome
         #expect(DisplayPreferences(defaults: defaults).iconStyle == .monochrome)
 
+        // The traffic line says what each routing means for the person.
+        #expect(RouteScope.trafficLine(.split) == "Only KAIST sites use the VPN")
+        #expect(RouteScope.trafficLine(.full) == "All internet traffic uses the VPN, except over IPv6")
         let connected = ShieldStatus(look: .connected)
         let blocked = ShieldStatus(connection: .off, mover: .settled, missingSetup: true)
         #expect(blocked.title == "Setup required")
