@@ -51,52 +51,9 @@ Every decision about the connection is made by one value, `Machine`, and one fun
 
 ### State
 
-The machine holds the connection in exactly one of three regions:
+The machine holds the connection in one of three regions, Off, Disconnecting and Requested, and while requested in one phase, such as Signing in or Connected. [The connection's states and controls](connection.md) explains each region and phase, the controls each state offers, and the diagram of the states that the tests generate from the code.
 
-- **Off**: no connection is requested, and the helper has confirmed that no transport or session remains, that routes and DNS are removed and that the logout finished.
-- **Disconnecting**: no connection is requested, and the helper has not confirmed all of that yet.
-- **Requested**: a connection is requested and saved. A *phase* says what happens now.
-
-| Phase | What happens | Shown as |
-| --- | --- | --- |
-| Observing | Waiting for one helper status before deciding, after launch, Connect, wake, or a helper that answers again | Connecting, or Renewing during a renewal |
-| Checking path | Checking network, internet and the KVPN server before a sign-in or resume | Connecting, or Renewing during a renewal |
-| Reading password | Reading the password from Keychain without a dialog | Connecting, or Renewing during a renewal |
-| Recovering | Rebuilding the transport with the session the helper holds | Connecting, or Renewing during a renewal |
-| Closing session | Stopping the transport, removing routes and DNS and logging out, before a requested renewal or an account change | Connecting, or Renewing during a renewal |
-| Signing in | The worker runs. Its steps are started, SMS requested, awaiting code, awaiting consent, finishing | Connecting or Renewing, or Action required when a code or consent is needed |
-| Starting tunnel | The helper starts OpenConnect with the new session | Connecting, or Renewing during a renewal |
-| Verifying | The tunnel is configured, and KAIST has not answered through it yet | Connecting, or Renewing during a renewal |
-| Connected | KAIST answered through the tunnel | Connected |
-| Waiting | An automatic retry is due at a known time, or an event such as the network returning ends the wait | Waiting, or Action required when the cause needs the person |
-| Paused | A sign-in failed after its SMS request, so automatic sign-in waits for **Request New Code** | Action required |
-| Needs Keychain permission | A sign-in or renewal needs the password, and a silent read was refused | Action required |
-| Blocked | Only the person can fix the cause, or the fix is observed from outside, such as a reinstall | Action required, or Waiting when the cause clears by itself |
-| Asleep | The Mac sleeps, and nothing runs | Waiting |
-
-Data lives only in the state that uses it: a sign-in's deadline only inside Signing in, a retry time only inside Waiting or Recovering, so leaving a state drops them. Beside the connection, the machine keeps facts that every event may update in any state: the helper's last status, its protocol compatibility and how many polls in a row went unanswered, and whether the Mac is awake and online.
-
-Two values outlive phases inside Requested. The *renewal record* follows one renewal until its new tunnel answers KAIST, through pauses, sleep and recovery, so one Activity row describes it. The *credential* says whether the password is in memory, not read yet, or unavailable.
-
-```mermaid
-stateDiagram-v2
-  [*] --> Observing: Connect or launch
-  Observing --> CheckingPath: no usable transport
-  Observing --> Recovering: helper holds a session
-  CheckingPath --> SigningIn: path works, password in memory
-  CheckingPath --> Waiting: a link is broken
-  SigningIn --> StartingTunnel: session received
-  SigningIn --> Paused: failure after the SMS request
-  StartingTunnel --> Verifying: tunnel configured
-  Recovering --> Verifying: tunnel configured
-  Verifying --> Connected: KAIST answers
-  Connected --> Recovering: network change, or KAIST silent twice
-  Connected --> SigningIn: KAIST ended the session at expiry
-  Waiting --> CheckingPath: retry time or network returns
-  Paused --> CheckingPath: Request New Code
-```
-
-The diagram shows the main paths only. Reading password, Closing session, Needs Keychain permission, Blocked and Asleep sit beside them, and Disconnect leaves every phase for Disconnecting.
+Beside the connection, the machine keeps facts that every event may update in any state: the helper's last status, its protocol compatibility and how many polls in a row went unanswered, and whether the Mac is awake and online. Data lives only in the state that uses it: a sign-in's deadline only inside Signing in, a retry time only inside Waiting or Recovering, so leaving a state drops them.
 
 ### Events and effects
 
@@ -121,7 +78,7 @@ Time is data in the state: a retry time, a sign-in deadline, the next KAIST prob
 
 `Controller` owns no decisions. It writes the saved Connect or Disconnect choice before telling the machine, then feeds events one at a time, executes the returned effects in order, and turns each result back into an event. It holds the KAIST password in memory, because the machine must never contain a secret. It also observes macOS: network changes are coalesced into one event per real change, because a dock produces bursts of path updates.
 
-The status panel, the menu bar icon, Settings, notifications and `auto-kvpn status` read the machine through one value, `Display` in `ConnectionDisplay`, a pure function of the machine and the time. It holds the shown state, the sentence, the problem with its fix, the code or consent deadline, and the set of controls that can act now. A control is enabled only when `Display.actions` holds it, and each action carries what the person saw: the session to renew, the sign-in to continue, the code prompt to answer. A click is carried out only while the current display still holds the same action, so a background change cannot turn it into something else. Progress during a renewal is shown as Renewing. Nothing displayed is stored separately, so the display cannot disagree with the state.
+The status panel, the menu bar icon, Settings, notifications and `auto-kvpn status` read the machine through one value, `Display` in `ConnectionDisplay`, a pure function of the machine and the time, which [the connection's states and controls](connection.md#controls) describes. Nothing displayed is stored separately, so the display cannot disagree with the state.
 
 ### Readiness
 
@@ -192,7 +149,7 @@ An unknown cause stays unknown: an unclassified reply becomes an unexpected-erro
 | SMS code | The worker, and the code event in the app, whose description is redacted | Saved anywhere |
 | Mac administrator password | macOS's own prompt during install, repair and removal | Seen by the app |
 
-The app reads Keychain with file-based Keychain interaction turned off, so a background read never opens a dialog. Only **Save** and **Allow Keychain Access** may. A failed read is not a wrong password and never deletes the item. The app is signed locally without an Apple Team ID, so macOS appears to tie Keychain trust to each build, and a reinstall can lose silent access. The app therefore reads the password as soon as it adopts a session after an upgrade, and asks while the tunnel still works.
+The app reads Keychain with file-based Keychain interaction turned off, so a background read never opens a dialog. Only **Save** and **Allow Keychain Access** may. After the one read that macOS's dialog allows, **Allow Keychain Access** saves the item again from the running build, and replaces it when that is not enough, so that Allow and Always Allow both last (`allowPasswordAccess` in [`Credentials.swift`](../macos/App/Credentials.swift)). A failed read is not a wrong password and never deletes the item. The app is signed locally without an Apple Team ID, so macOS appears to tie Keychain trust to each build, and a reinstall can lose silent access. The app therefore reads the password as soon as it adopts a session after an upgrade, and asks while the tunnel still works.
 
 The helper's privilege is narrow. It accepts the fixed requests of the [helper protocol](helper.md#the-helper-protocol) from the installing user's ID only, and the network hook only from a root peer that is its own OpenConnect process. The destination is fixed to `kvpn.kaist.ac.kr`. OpenConnect and its whole library chain are copied into the root-owned `/Library/PrivilegedHelperTools/local.auto-kvpn`, and it runs under the fixed sandbox profile [`Transport.sb`](../macos/Helper/Transport.sb). The profile blocks Homebrew and user configuration, limits executable mappings to the installed runtime and macOS, and limits subprocesses to the network hook started through `/bin/sh` and the system shells it hands to. TLS trusts a root-owned snapshot of the macOS system roots taken at build time.
 

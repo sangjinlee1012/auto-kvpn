@@ -37,6 +37,7 @@ The installer asks once for your Mac administrator password, in Terminal. Auto K
 | Check the installed app on a real network | [Live checks](docs/live-checks.md) |
 | See what the program must do | [Requirements](docs/requirements/index.md) |
 | Understand the processes, privileges and data | [Architecture and security](docs/architecture.md) |
+| See the connection's states and the controls each offers | [The connection's states and controls](docs/connection.md) |
 | Understand the root helper, its protocol and its routes | [The root helper](docs/helper.md) |
 
 [CHANGELOG.md](CHANGELOG.md) lists the changes of each version, and each of the [releases](https://github.com/sangjinlee1012/auto-kvpn/releases) says which live checks it has passed.

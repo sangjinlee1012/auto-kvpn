@@ -125,4 +125,18 @@ struct ReachableStatesTests {
             Issue.record("\(rule): \(states.count) states, such as:\n\(examples)")
         }
     }
+
+    /// The state diagram in docs/connection.md is the one the reachable states give. With AUTO_KVPN_WRITE_DIAGRAM=1 the
+    /// test writes it into the page instead, as ./scripts/generate-state-diagram.sh does.
+    /// Checks STA-3.
+    @Test func theCommittedStateDiagramIsTheGeneratedOne() throws {
+        let text = try String(contentsOf: StateDiagram.page, encoding: .utf8)
+        let committed = try #require(StateDiagram.committed(in: text), "docs/connection.md has no generated diagram")
+        let generated = StateDiagram.block(Self.explored)
+        if ProcessInfo.processInfo.environment["AUTO_KVPN_WRITE_DIAGRAM"] == "1" {
+            try text.replacingOccurrences(of: committed, with: generated).write(to: StateDiagram.page, atomically: true, encoding: .utf8)
+            return
+        }
+        #expect(committed == generated, "The state diagram differs from the code. Run ./scripts/generate-state-diagram.sh.")
+    }
 }

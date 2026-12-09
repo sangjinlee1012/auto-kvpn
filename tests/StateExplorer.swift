@@ -222,8 +222,8 @@ struct StateExplorer {
         }
         let requested: Bool
         if case .requested = machine.connection { requested = true } else { requested = false }
-        add(.accountSaved(account, passwordGiven: requested), "Save")
-        if requested { add(.keychainAccessAllowed, "Allow Keychain Access") }
+        add(.accountSaved(account, passwordGiven: requested), "Save in Account")
+        if requested { add(.keychainAccessAllowed, "Allow Keychain Access…") }
         add(.refresh, "panel opened")
 
         // The helper: a reply to each request the machine waits for, or, when it keeps none, to one it does not keep. The
