@@ -133,7 +133,8 @@ enum KeychainAllowance: Equatable {
     var sentence: String {
         switch self {
         case .lasting:
-            return "Keychain access is ready. Auto KVPN reads the KAIST password without asking, also after it restarts."
+            // Short, because it stands in the one line of the saved account's page (STA-18).
+            return "Keychain access is ready, also after Auto KVPN restarts."
         case .thisRunOnly:
             return "macOS allowed one read, but later reads still ask for permission. Choose Allow Keychain Access… again, "
                 + "and choose Always Allow in the macOS dialog."

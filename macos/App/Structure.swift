@@ -89,6 +89,10 @@ struct Feedback: Equatable {
 
     /// When the sentence ends by itself.
     var ends: Date { since.addingTimeInterval(Self.lifetime) }
+
+    /// The dates a view that shows the sentence draws at: when it appeared and when it ends. A timeline whose only
+    /// date lies ahead draws its first entry at that date, at which the sentence has ended, so it never showed.
+    var dates: [Date] { [since, ends] }
 }
 
 /// A feedback sentence drawn in the place of `resting`, a line that is there anyway, while the feedback is current,
@@ -104,7 +108,7 @@ struct FeedbackSentence: View {
     var tint: Color?
 
     var body: some View {
-        TimelineView(.explicit(feedback.map { [$0.ends] } ?? [])) { context in
+        TimelineView(.explicit(feedback?.dates ?? [])) { context in
             let current = feedback.flatMap { $0.isCurrent(at: context.date) ? $0.text : nil }
             Text(resting).textRole(role).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -129,7 +133,7 @@ struct PageEndFeedback: View {
     let role: TextRole
 
     var body: some View {
-        TimelineView(.explicit(feedback.map { [$0.ends] } ?? [])) { context in
+        TimelineView(.explicit(feedback?.dates ?? [])) { context in
             let current = feedback.flatMap { $0.isCurrent(at: context.date) ? $0.text : nil }
             ReservedSentence(text: current ?? "", capacity: capacity, role: role)
         }

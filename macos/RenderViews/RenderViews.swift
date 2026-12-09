@@ -179,8 +179,14 @@ func standInController(_ settings: AccountSettings) -> Controller {
 /// Setup and Account over `controller` with `checks`, whose Save and Allow Keychain Access never reach the Keychain.
 /// Allow Keychain Access ends in `allowance`.
 func standInSetup(_ controller: Controller, checks: SetupChecks, allowance: KeychainAllowance = .lasting) -> SetupModel {
-    SetupModel(controller: controller, checks: checks, appVersion: applicationVersion, storePassword: { _, _ in },
-               allowAccess: { _, _ in (allowance, nil) })
+    // A password is in hand after every outcome but a refused or failed read, as `allowPasswordAccess` returns it.
+    let inHand: Bool
+    switch allowance {
+    case .lasting, .thisRunOnly, .notSaved: inHand = true
+    case .denied, .cancelled, .missing, .unreadable, .failed: inHand = false
+    }
+    return SetupModel(controller: controller, checks: checks, appVersion: applicationVersion, storePassword: { _, _ in },
+                      allowAccess: { _, _ in (allowance, inHand ? "synthetic-password" : nil) })
 }
 
 /// A saved Activity record of twenty entries over the last week, in a database at `path`, so the Activity tab
@@ -366,8 +372,13 @@ struct RenderViews {
             ("denied", .denied), ("cancelled", .cancelled), ("missing", .missing), ("failed", .failed(errSecNotAvailable)),
         ]
         for (name, outcome) in outcomes {
-            let password: PasswordCheck = outcome == .lasting ? .readable : outcome == .missing ? .missing
-                : .unreadable(.denied(errSecInteractionNotAllowed))
+            // What the silent check finds after each outcome: the item reads, is gone after a failed add, or still asks.
+            let password: PasswordCheck
+            switch outcome {
+            case .lasting: password = .readable
+            case .missing, .notSaved: password = .missing
+            default: password = .unreadable(.denied(errSecInteractionNotAllowed))
+            }
             let allowed = standInSetup(controller, checks: SetupChecks(password: { _ in password }, messages: { $0(.read(lastText: nil)) },
                                                                       notifications: { $0(.enabled) }), allowance: outcome)
             allowed.refresh()

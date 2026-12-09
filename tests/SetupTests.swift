@@ -288,6 +288,8 @@ struct SetupTests {
         let since = fixture.now
         for feedback in model.feedback.values {
             #expect(feedback.since == since)
+            // The view draws the sentence first at a date at which it shows, so it is ever seen.
+            #expect(feedback.isCurrent(at: feedback.dates[0]) && !feedback.isCurrent(at: feedback.dates[1]))
             #expect(feedback.isCurrent(at: since.addingTimeInterval(Feedback.lifetime - 1)))
             #expect(!feedback.isCurrent(at: since.addingTimeInterval(Feedback.lifetime)))
         }
