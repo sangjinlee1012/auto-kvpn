@@ -293,7 +293,9 @@ extension Problem {
             return "Saved settings could not be read. They have not been overwritten. Restore \(path) from a backup, or "
                 + "move it aside and reopen Auto KVPN to set up again. If you installed an older version, reinstall the newer version first."
         case .choiceNotSaved(.connect): return "Could not save the connection request. Free disk space and choose Connect again."
-        case .choiceNotSaved(.disconnect): return "Disconnect could not be saved. Free disk space and choose Disconnect again."
+        case .choiceNotSaved(.disconnect):
+            return "The Disconnect choice could not be saved, so Auto KVPN would connect again after it restarts. Free disk "
+                + "space and choose Disconnect again."
         case .signIn(let failure): return failure.sentence
         case .helperUnanswered:
             return "The Auto KVPN system helper did not answer. If it still does not answer, repair the installation."
@@ -415,7 +417,7 @@ extension SignInFailure {
             sentence += Self.missingOnIPhoneToo
             if reason == .permission { sentence += " For automatic SMS entry, allow Auto KVPN in Full Disk Access." }
             if reason == .noMessages { sentence += " For automatic SMS entry, enable Text Message Forwarding to this Mac." }
-            return sentence + " Choose Retry Now to request a new code, which invalidates the earlier one, or Disconnect to stop."
+            return sentence + " Choose Retry Now to request a new code, which invalidates the earlier one."
         case .codeNotEntered: return "No verification code was entered. Choose Retry Now to request a new code."
         case .otherSessionNotReplaced: return "The other session of this account was not replaced." + Self.restart
         case .consentExpired: return "Confirmation expired." + Self.restart

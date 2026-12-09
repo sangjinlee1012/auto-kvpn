@@ -237,8 +237,12 @@ struct RenderViews {
             request.credential = .unavailable(.denied(-25337))
             keychainLost.connection = .requested(request)
         }
+        var disconnecting = machine(nil)
+        disconnecting.connection = .disconnecting(Disconnecting(stop: WorkID(value: 4), choiceProblem: nil))
         let panels: [(String, StatusSnapshot)] = [
             ("status-off", snapshot(machine(nil))),
+            // A stop the helper has not confirmed: its own headline, and Connect at once.
+            ("status-disconnecting", snapshot(disconnecting)),
             ("status-setup-required", snapshot(machine(nil), readiness: readiness((.password, .problem(passwordMissing))))),
             ("status-connecting", snapshot(machine(signingIn(.started)))),
             ("status-waiting", snapshot(offline)),

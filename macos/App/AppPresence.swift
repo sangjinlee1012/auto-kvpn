@@ -106,14 +106,14 @@ struct DockMenuItem: Equatable {
     /// Nil when the item cannot act now, which disables it.
     let command: StatusCommand?
 
-    /// Connect or Disconnect, Renew Session… and Settings…. Connect needs the readiness the status view's
-    /// Connect needs.
+    /// The end control the status offers, named as there, or else Connect, then Renew Session… and Settings….
+    /// Connect needs the readiness the status view's Connect needs.
     static func items(_ display: Display, readiness: Readiness?) -> [DockMenuItem] {
         let request: DockMenuItem
-        if display.actions.contains(.disconnect) {
-            request = DockMenuItem(title: "Disconnect", command: .act(.disconnect))
+        if let end = display.end {
+            request = DockMenuItem(title: end.title, command: .act(.end(end)))
         } else {
-            let ready = display.actions.contains(.connect) && readiness?.readyToConnect ?? true
+            let ready = display.offersConnect(ready: readiness?.readyToConnect ?? true)
             request = DockMenuItem(title: "Connect", command: ready ? .act(.connect) : nil)
         }
         return [request,

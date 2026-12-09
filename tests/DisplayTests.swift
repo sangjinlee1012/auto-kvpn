@@ -22,7 +22,12 @@ struct DisplayTests {
         let sentence: String?
         let problem: Problem?
         let fix: Fix?
+        /// The controls besides the end control.
         let actions: Set<Action>
+        /// The end control, by what is held and outstanding (STA-3).
+        let end: EndControl
+        /// Whether the helper's last status holds a session, as it does while connected.
+        var held = true
         var testDescription: String { name }
     }
 
@@ -35,75 +40,75 @@ struct DisplayTests {
         .signingIn(SignIn(id: signInID, startedAt: now, deadline: now.addingTimeInterval(SignIn.attemptLength), step: step))
     }
 
-    /// Every requested connection offers Disconnect, and Save of another account unless an SMS is outstanding.
-    static let base: Set<Action> = [.disconnect, .changeAccount]
+    /// Every requested connection offers Save of another account unless an SMS is outstanding, and its end control.
+    static let base: Set<Action> = [.changeAccount]
 
     static let rows: [Row] = [
         Row(name: "observing", phase: .observing, connection: .connecting,
-            sentence: "Checking the network.", problem: nil, fix: nil, actions: base),
+            sentence: "Checking the network.", problem: nil, fix: nil, actions: base, end: .disconnect),
         Row(name: "checking path", phase: .checkingPath(PathCheck(id: WorkID(value: 3), rechecking: nil)), connection: .connecting,
-            sentence: "Checking the network.", problem: nil, fix: nil, actions: base),
+            sentence: "Checking the network.", problem: nil, fix: nil, actions: base, end: .stopTrying, held: false),
         Row(name: "rechecking a captive portal",
             phase: .checkingPath(PathCheck(id: WorkID(value: 3), rechecking: .captivePortal(service: "Wi-Fi"))),
             connection: .actionRequired, sentence: nil, problem: .captivePortal(service: "Wi-Fi"), fix: .signInPage,
-            actions: base.union([.retryNow])),
+            actions: base.union([.retryNow]), end: .stopTrying, held: false),
         Row(name: "reading the password", phase: .readingPassword(PasswordRead(then: .signIn, keeping: nil)),
-            connection: .connecting, sentence: "Signing in to KAIST.", problem: nil, fix: nil, actions: base),
+            connection: .connecting, sentence: "Signing in to KAIST.", problem: nil, fix: nil, actions: base, end: .stopTrying, held: false),
         Row(name: "recovering after KAIST was silent",
             phase: .recovering(Recovery(cause: .kaistSilent, request: nil, since: now, retryAt: nil)), connection: .connecting,
             sentence: "KAIST did not answer through the tunnel twice in a row. Rebuilding it.", problem: .kaistSilent, fix: nil,
-            actions: base),
+            actions: base, end: .disconnect),
         Row(name: "closing the session", phase: .closingSession(Closing(reason: .accountChanged, stop: nil)),
             connection: .connecting, sentence: "Closing the previous session before signing in.", problem: nil, fix: nil,
-            actions: base),
+            actions: base, end: .stopTrying),
         Row(name: "sign-in started", phase: signingIn(.started), connection: .connecting, sentence: "Signing in to KAIST.",
-            problem: nil, fix: nil, actions: base),
+            problem: nil, fix: nil, actions: base, end: .stopTrying, held: false),
         Row(name: "SMS requested", phase: signingIn(.requestingSMS(at: now)), connection: .connecting,
-            sentence: "Signing in to KAIST.", problem: nil, fix: nil, actions: [.disconnect]),
+            sentence: "Signing in to KAIST.", problem: nil, fix: nil, actions: [], end: .cancelSignIn, held: false),
         Row(name: "automatic code", phase: signingIn(.awaitingCode(Self.codeWait(.automatic(late: false)))),
             connection: .connecting, sentence: "Waiting for the KVPN text. You may need to confirm an existing session next.",
-            problem: nil, fix: nil, actions: [.disconnect, .enterCode(promptID)]),
+            problem: nil, fix: nil, actions: [.enterCode(promptID)], end: .cancelSignIn, held: false),
         Row(name: "automatic code with a late text", phase: signingIn(.awaitingCode(Self.codeWait(.automatic(late: true)))),
             connection: .actionRequired, sentence: nil, problem: .signIn(.textNotArrived(deadline: codeDeadline)),
-            fix: .enterCode, actions: [.disconnect, .enterCode(promptID)]),
+            fix: .enterCode, actions: [.enterCode(promptID)], end: .cancelSignIn, held: false),
         Row(name: "typed code", phase: signingIn(.awaitingCode(Self.codeWait(.manual(unreadable: nil)))),
             connection: .actionRequired, sentence: nil, problem: .signIn(.codeNeeded(unreadable: nil)), fix: .enterCode,
-            actions: [.disconnect, .enterCode(promptID)]),
+            actions: [.enterCode(promptID)], end: .cancelSignIn, held: false),
         Row(name: "typed code without Messages access",
             phase: signingIn(.awaitingCode(Self.codeWait(.manual(unreadable: .permission)))),
             connection: .actionRequired, sentence: nil, problem: .signIn(.codeNeeded(unreadable: .permission)),
-            fix: .fullDiskAccess, actions: [.disconnect, .enterCode(promptID)]),
+            fix: .fullDiskAccess, actions: [.enterCode(promptID)], end: .cancelSignIn, held: false),
         Row(name: "consent", phase: signingIn(.awaitingConsent(Consent(deadline: codeDeadline))), connection: .actionRequired,
             sentence: "Your SMS was verified. Replacing the active session ends that connection.",
-            problem: .signIn(.consentNeeded), fix: .replaceSession, actions: [.disconnect, .replaceOtherSession(signInID)]),
+            problem: .signIn(.consentNeeded), fix: .replaceSession, actions: [.replaceOtherSession(signInID)], end: .keepOtherSession, held: false),
         Row(name: "finishing a code", phase: signingIn(.finishing(after: .code)), connection: .connecting,
-            sentence: "Verifying the SMS code.", problem: nil, fix: nil, actions: [.disconnect]),
+            sentence: "Verifying the SMS code.", problem: nil, fix: nil, actions: [], end: .cancelSignIn, held: false),
         Row(name: "finishing a consent", phase: signingIn(.finishing(after: .consent)), connection: .connecting,
             sentence: "Finishing the verified sign-in and replacing the other session. No new SMS is needed.", problem: nil,
-            fix: nil, actions: [.disconnect]),
+            fix: nil, actions: [], end: .cancelSignIn, held: false),
         Row(name: "starting the tunnel", phase: .startingTunnel(TunnelStart(request: nil)), connection: .connecting,
-            sentence: "Starting the tunnel.", problem: nil, fix: nil, actions: base),
+            sentence: "Starting the tunnel.", problem: nil, fix: nil, actions: base, end: .disconnect, held: false),
         Row(name: "verifying", phase: .verifying(Verifying(tunnel: up.tunnel, network: network, probe: KAISTProbe())),
             connection: .connecting, sentence: "Tunnel configured. Checking KAIST through it.", problem: nil, fix: nil,
-            actions: base),
+            actions: base, end: .disconnect),
         Row(name: "connected", phase: .connected(up), connection: .connected, sentence: "Connected. Renews at "
             + Self.clock(times.expiresAt) + ".", problem: nil, fix: nil,
-            actions: base.union([.renewSession(times), .compareRoutes])),
+            actions: base.union([.renewSession(times), .compareRoutes]), end: .disconnect),
         Row(name: "waiting for the server", phase: .waiting(Waiting(problem: .serverUnreachable, retryAt: now.addingTimeInterval(5))),
-            connection: .waiting, sentence: nil, problem: .serverUnreachable, fix: nil, actions: base.union([.retryNow])),
+            connection: .waiting, sentence: nil, problem: .serverUnreachable, fix: nil, actions: base.union([.retryNow]), end: .stopTrying, held: false),
         Row(name: "paused after the SMS", phase: .paused(Pause(problem: .signIn(.interruptedAfterSMS), since: now)),
             connection: .actionRequired, sentence: nil, problem: .signIn(.interruptedAfterSMS), fix: nil,
-            actions: base.union([.retryNow])),
+            actions: base.union([.retryNow]), end: .stopTrying, held: false),
         Row(name: "paused after an expired consent", phase: .paused(Pause(problem: .signIn(.consentExpired), since: now)),
             connection: .actionRequired, sentence: nil, problem: .signIn(.consentExpired), fix: .restartReplacement,
-            actions: base.union([.signInAgain])),
+            actions: base.union([.signInAgain]), end: .stopTrying, held: false),
         Row(name: "needs Keychain permission", phase: .needsKeychainPermission(KeychainWait(problem: .denied(-25293), then: .signIn)),
             connection: .actionRequired, sentence: nil, problem: .keychain(.denied(-25293)), fix: .allowKeychainAccess,
-            actions: base),
+            actions: base, end: .stopTrying, held: false),
         Row(name: "blocked by the helper", phase: .blocked(Blocked(problem: .helperUnanswered)), connection: .actionRequired,
-            sentence: nil, problem: .helperUnanswered, fix: .repairHelper, actions: base.union([.retryNow])),
+            sentence: nil, problem: .helperUnanswered, fix: .repairHelper, actions: base.union([.retryNow]), end: .stopTrying, held: false),
         Row(name: "asleep", phase: .asleep(Asleep(since: now, holding: nil)), connection: .waiting, sentence: nil,
-            problem: .asleep, fix: nil, actions: base),
+            problem: .asleep, fix: nil, actions: base, end: .disconnect),
     ]
 
     static func clock(_ date: Date) -> String {
@@ -112,9 +117,10 @@ struct DisplayTests {
         return formatter.string(from: date)
     }
 
-    /// A requested machine in `phase`, with a helper that holds a session, so a connected phase can renew, and
+    /// A requested machine in `phase`, with a helper that holds a session unless `held` is false, so a connected phase
+    /// can renew, and
     /// the renewal of Activity row `renewal` in progress when one is given.
-    static func machine(_ phase: Phase, renewal: UUID? = nil) -> Machine {
+    static func machine(_ phase: Phase, renewal: UUID? = nil, held: Bool = true) -> Machine {
         var machine = Machine(requested: true, account: MachineBench.account, build: "test", at: now)
         var request = Requested(phase: phase)
         request.credential = .held
@@ -122,7 +128,7 @@ struct DisplayTests {
             request.renewal = RenewalRecord(row: renewal, startedAt: now, evidence: RenewalEvidence(trigger: .scheduled, build: "test"))
         }
         machine.connection = .requested(request)
-        machine.helper.status = .connected(startedAt: times.startedAt, expiresAt: times.expiresAt)
+        machine.helper.status = held ? .connected(startedAt: times.startedAt, expiresAt: times.expiresAt) : .stopped
         return machine
     }
 
@@ -130,36 +136,56 @@ struct DisplayTests {
     /// Checks PRG-3 and STA-3.
     @Test(arguments: rows)
     func eachPhaseShowsItsSentenceFixAndControls(_ row: Row) {
-        let display = Display(Self.machine(row.phase), at: Self.now)
+        let display = Display(Self.machine(row.phase, held: row.held), at: Self.now)
         #expect(display.connection == row.connection)
         #expect(display.problem == row.problem)
         #expect(display.sentence == row.sentence ?? row.problem?.sentence)
         #expect(display.fix == row.fix)
-        #expect(display.actions == row.actions)
+        #expect(display.actions == row.actions.union([.end(row.end)]))
+        #expect(display.end == row.end)
     }
 
-    /// Off offers Connect only, and a stop the helper has not confirmed offers Disconnect too.
+    /// Off and a stop the helper has not confirmed offer Connect and no end control. The stop has its own headline.
+    /// Its controls appear only where one is needed: Disconnect again when that choice could not be saved, and
+    /// Retry Now when the helper did not finish the stop.
     /// Checks STA-3.
     @Test func offAndDisconnectingOfferConnect() {
         var machine = Self.machine(.observing)
         machine.connection = .off(Off(problem: nil))
         machine.helper.status = .stopped
         let off = Display(machine, at: Self.now)
-        #expect(off.connection == .off)
+        #expect(off.connection == .off && off.title == "Off")
         #expect(off.sentence == "Disconnected.")
         #expect(off.actions == [.connect, .changeAccount])
-        machine.connection = .disconnecting(Disconnecting(stop: nil, choiceProblem: nil))
+        machine.connection = .disconnecting(Disconnecting(stop: WorkID(value: 4), choiceProblem: nil))
         let stopping = Display(machine, at: Self.now)
-        #expect(stopping.connection == .off)
-        #expect(stopping.sentence == "Disconnecting.")
-        #expect(stopping.actions == [.connect, .disconnect, .changeAccount])
+        #expect(stopping.connection == .off && stopping.title == "Disconnecting…")
+        #expect(stopping.sentence == "Waiting for the system helper to confirm that the tunnel stopped and the session logged out.")
+        #expect(stopping.actions == [.connect, .changeAccount])
+        // The sentence asks to choose Disconnect again, so Disconnect is offered, in Off as while disconnecting.
+        for connection in [ConnectionState.off(Off(problem: .choiceNotSaved(.disconnect))),
+                           .disconnecting(Disconnecting(stop: nil, choiceProblem: .choiceNotSaved(.disconnect)))] {
+            machine.connection = connection
+            let unsaved = Display(machine, at: Self.now)
+            #expect(unsaved.actions == [.connect, .end(.disconnect), .changeAccount])
+            #expect(unsaved.sentence.contains("choose Disconnect again"))
+        }
+        // A failure the helper does not retry by itself asks for Retry Now, which sends the stop again.
+        machine.connection = .disconnecting(Disconnecting(stop: nil, choiceProblem: nil))
+        machine.helper.status?.network = .failed(.routeConflict)
+        let failed = Display(machine, at: Self.now)
+        #expect(failed.connection == .actionRequired)
+        #expect(failed.actions == [.connect, .retryNow, .changeAccount])
+        var stop = MachineBench(requested: false)
+        stop.machine = machine
+        #expect(stop.send(.retryNow).contains { if case .sendHelper(_, .stop) = $0 { return true }; return false })
     }
 
     /// Progress during a renewal is Renewing. A problem during it keeps its own state.
     /// Checks STA-1 and RNW-2.
     @Test func progressDuringARenewalIsRenewing() {
         for row in Self.rows {
-            let display = Display(Self.machine(row.phase, renewal: UUID()), at: Self.now)
+            let display = Display(Self.machine(row.phase, renewal: UUID(), held: row.held), at: Self.now)
             let expected: Connection = row.connection == .connecting ? .renewing : row.connection
             #expect(display.connection == expected, "\(row.name)")
             #expect(display.renewal != nil)
@@ -173,12 +199,12 @@ struct DisplayTests {
         let typed = Self.machine(Self.signingIn(.awaitingCode(Self.codeWait(.manual(unreadable: nil)))))
         let late = Self.machine(Self.signingIn(.awaitingCode(Self.codeWait(.automatic(late: true)))))
         let consent = Self.machine(Self.signingIn(.awaitingConsent(Consent(deadline: Self.codeDeadline))))
-        for machine in [typed, late, consent] {
+        for (machine, end) in [(typed, EndControl.cancelSignIn), (late, .cancelSignIn), (consent, .keepOtherSession)] {
             let before = Display(machine, at: Self.codeDeadline.addingTimeInterval(-1))
             let after = Display(machine, at: Self.codeDeadline)
             #expect(before.fix != nil)
             #expect(after.fix == nil)
-            #expect(after.actions == [.disconnect])
+            #expect(after.actions == [.end(end)])
         }
     }
 
@@ -226,8 +252,8 @@ struct DisplayTests {
         #expect(row.leading == [ConnectionButton(title: "Allow Keychain Access…", command: .fix(.allowKeychainAccess), prominent: true)])
     }
 
-    /// The status view's one action row: the leading buttons in a fixed order, Disconnect alone at the trailing
-    /// edge whenever it is offered, and at most one prominent button, the fix, which leads.
+    /// The status view's one action row: the leading buttons in a fixed order, the end control alone at the trailing
+    /// edge whenever it is offered, named by what ending costs, and at most one prominent button, the fix, which leads.
     /// Checks STA-15.
     @Test func eachStateShowsOneOrderedActionRow() {
         let order = ["Enter Verification Code…", "Retry Now", "Renew Session…", "Connect"]
@@ -244,10 +270,10 @@ struct DisplayTests {
             "needs Keychain permission": ["Allow Keychain Access…"],
         ]
         for row in Self.rows {
-            let actions = StatusSnapshot(display: Display(Self.machine(row.phase), at: Self.now)).actionRow
+            let actions = StatusSnapshot(display: Display(Self.machine(row.phase, held: row.held), at: Self.now)).actionRow
             let titles = actions.leading.map(\.title)
             if let leading = expected[row.name] { #expect(titles == leading, "\(row.name)") }
-            #expect(actions.trailing == ConnectionButton(title: "Disconnect", command: .act(.disconnect), prominent: false),
+            #expect(actions.trailing == ConnectionButton(title: row.end.title, command: .act(.end(row.end)), prominent: false),
                     "\(row.name)")
             let fixShown = row.fix != nil
             #expect(actions.leading.map(\.prominent) == titles.indices.map { $0 == 0 && fixShown }, "\(row.name)")
@@ -255,7 +281,7 @@ struct DisplayTests {
             #expect(positions.count == titles.count - (fixShown ? 1 : 0) && positions == positions.sorted(), "\(row.name)")
         }
 
-        // Off offers a prominent Connect and no Disconnect. A stop the helper has not confirmed shows Disconnect only.
+        // Off offers a prominent Connect and no end control, and so does a stop the helper has not confirmed.
         var machine = Self.machine(.observing)
         machine.connection = .off(Off(problem: nil))
         machine.helper.status = .stopped
@@ -268,7 +294,8 @@ struct DisplayTests {
         #expect(unreadable.leading.map(\.prominent) == [true, false])
         machine.connection = .disconnecting(Disconnecting(stop: nil, choiceProblem: nil))
         let stopping = StatusSnapshot(display: Display(machine, at: Self.now)).actionRow
-        #expect(stopping == ConnectionActionRow(trailing: ConnectionButton(title: "Disconnect", command: .act(.disconnect), prominent: false)))
+        #expect(stopping == off)
+        #expect(EndControl.allCases.map(\.title) == ["Disconnect", "Cancel Sign-in", "Keep Other Session", "Stop Trying"])
     }
 
     /// While the SMS is outstanding, Save of another account is withheld, and Settings says why.
@@ -276,7 +303,9 @@ struct DisplayTests {
     @Test func anotherAccountIsWithheldWhileTheSMSIsOutstanding() {
         let display = Display(Self.machine(Self.signingIn(.requestingSMS(at: Self.now))), at: Self.now)
         #expect(!display.actions.contains(.changeAccount))
-        #expect(Display.accountChangeRefused
-                == "A sign-in is waiting for its SMS code. Save the new account after it finishes, or choose Disconnect first.")
+        #expect(display.accountChangeRefusal
+                == "A sign-in is waiting for its SMS code. Save the new account after it finishes, or choose Cancel Sign-in first.")
+        let consent = Display(Self.machine(Self.signingIn(.awaitingConsent(Consent(deadline: Self.codeDeadline)))), at: Self.now)
+        #expect(consent.accountChangeRefusal?.hasSuffix(", or choose Keep Other Session first.") == true)
     }
 }

@@ -171,7 +171,7 @@ struct ConnectionMachineTests {
             #expect(bench.phase?.problem == .signIn(.codeTimedOut(unreadable: nil)))
             #expect(bench.display.sentence == "No KVPN text reached this Mac, and no code was typed before the sign-in's deadline. "
                     + "This sign-in has ended. If the KVPN text is not on your iPhone either, KAIST did not send it or it has not arrived yet. Choose "
-                    + "Retry Now to request a new code, which invalidates the earlier one, or Disconnect to stop.")
+                    + "Retry Now to request a new code, which invalidates the earlier one.")
             #expect(bench.machine.requestedText == .missing(since: signIn.deadline))
         } else {
             #expect(bench.phase?.problem == .signIn(.codeNotEntered))

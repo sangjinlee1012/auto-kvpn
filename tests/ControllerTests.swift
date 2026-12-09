@@ -1007,7 +1007,7 @@ struct ControllerTests {
         let stop = fixture.helperReplies[1]
         stop.2(stop.1)
         #expect(fixture.controller.disconnectConfirmed)
-        #expect(!fixture.controller.display.actions.contains(.disconnect))
+        #expect(fixture.controller.display.end == nil)
     }
 
     /// Checks PRG-3.
@@ -1136,7 +1136,8 @@ struct ControllerTests {
             try fixture.controller.updateAccount(username: "other", realm: "KAIST Members", savedPassword: "synthetic")
             Issue.record("Another account was saved during an outstanding SMS request")
         } catch {
-            #expect(error.localizedDescription == Display.accountChangeRefused)
+            #expect(error.localizedDescription == fixture.controller.display.accountChangeRefusal)
+            #expect(error.localizedDescription.hasSuffix("or choose Cancel Sign-in first."))
         }
         #expect(fixture.saved.username == "synthetic")
         #expect(fixture.controller.settings.username == "synthetic")

@@ -29,11 +29,64 @@ enum Connection: String, Codable {
     }
 }
 
+/// The control that ends what the person asked for, named by what ending costs. It is decided once, from the
+/// machine, so that the panel, the Dock menu, Settings and every sentence that names it agree (STA-3). Each sends the
+/// same event, Disconnect, which `auto-kvpn disconnect` also sends and which keeps its name for scripts.
+enum EndControl: CaseIterable {
+    /// The helper holds a session, or may: ending logs it out, and the next Connect signs in with a new SMS code.
+    case disconnect
+    /// The sign-in requested an SMS code and has not finished: ending wastes that code.
+    case cancelSignIn
+    /// KAIST asks whether to replace another session of this account: ending declines and keeps that session.
+    case keepOtherSession
+    /// Nothing is held or requested from KAIST yet: ending stops the attempts and costs nothing.
+    case stopTrying
+
+    var title: String {
+        switch self {
+        case .disconnect: return "Disconnect"
+        case .cancelSignIn: return "Cancel Sign-in"
+        case .keepOtherSession: return "Keep Other Session"
+        case .stopTrying: return "Stop Trying"
+        }
+    }
+
+    /// The end control `machine` offers, by what is held and outstanding. Nil while nothing is requested, except
+    /// that a Disconnect whose choice could not be saved is offered again, as its sentence asks.
+    init?(_ machine: Machine) {
+        switch machine.connection {
+        case .off(let off):
+            guard off.problem == .choiceNotSaved(.disconnect) else { return nil }
+            self = .disconnect
+        case .disconnecting(let stopping):
+            guard stopping.choiceProblem == .choiceNotSaved(.disconnect) else { return nil }
+            self = .disconnect
+        case .requested(let request):
+            switch request.phase {
+            case .signingIn(let signIn) where signIn.smsRequested:
+                if case .awaitingConsent = signIn.step { self = .keepOtherSession } else { self = .cancelSignIn }
+            // The helper is already stopping and logging out the previous session, so ending adds nothing to pay.
+            case .closingSession:
+                self = .stopTrying
+            case .recovering, .startingTunnel, .verifying, .connected:
+                self = .disconnect
+            case .readingPassword(let read) where read.keeping != nil:
+                self = .disconnect
+            default:
+                // Before the helper's first status, a session may be held, as after launch or wake.
+                guard let status = machine.helper.status else { self = .disconnect; return }
+                self = status.transport.id != nil || status.session.heldTimes != nil ? .disconnect : .stopTrying
+            }
+        }
+    }
+}
+
 /// A control that acts on the connection. Each carries what the person saw, so a click acts only on that
 /// (STA-3): the session to renew, the sign-in to continue, the code prompt to answer.
 enum Action: Hashable {
     case connect
-    case disconnect
+    /// The end control, which sends Disconnect whatever its name.
+    case end(EndControl)
     case retryNow
     /// Retry Now after an expired or refused consent, which starts a new sign-in (SGN-7).
     case signInAgain
@@ -83,6 +136,9 @@ struct Deadline: Equatable {
 /// Everything the panel, the menu, Settings, notifications and the command show for one machine at one time.
 struct Display: Equatable {
     let connection: Connection
+    /// The state's headline in the panel, the window's title and the shield's label: the connection's title, or
+    /// "Disconnecting…" while the helper has not confirmed a stop and nothing needs the person.
+    let title: String
     let problem: Problem?
     let sentence: String
     /// The one action the panel offers for the problem. A control of the machine (Enter Code, Replace Other
@@ -104,14 +160,12 @@ struct Display: Equatable {
     let comparing: Bool
     let comparisonNote: Feedback?
 
-    /// Why Save of another account is disabled while a sign-in waits for its SMS code (SGN-4).
-    static let accountChangeRefused =
-        "A sign-in is waiting for its SMS code. Save the new account after it finishes, or choose Disconnect first."
-
     init(_ machine: Machine, at now: Date) {
         let shown = Shown(machine, at: now)
         let actions = Self.actions(machine, shown, at: now)
         connection = shown.connection
+        if case .disconnecting = machine.connection, shown.connection == .off { title = "Disconnecting…" }
+        else { title = shown.connection.title }
         problem = shown.problem
         sentence = shown.sentence
         warning = shown.warning
@@ -135,6 +189,24 @@ struct Display: Equatable {
     }
 
     // MARK: Reading the actions
+
+    /// The end control the state offers, named by what ending costs.
+    var end: EndControl? {
+        for case .end(let control) in actions { return control }
+        return nil
+    }
+
+    /// Whether Connect is offered, where `ready` says whether the helper and the password are ready. The panel, the
+    /// Dock menu and Setup's footer offer it by this one rule.
+    func offersConnect(ready: Bool) -> Bool { actions.contains(.connect) && ready }
+
+    /// Why Save of another account is disabled while a sign-in waits for its SMS code (SGN-4), with the end control
+    /// that would let it through. Nil while another account can be saved.
+    var accountChangeRefusal: String? {
+        guard !actions.contains(.changeAccount) else { return nil }
+        let end = self.end.map { ", or choose \($0.title) first" } ?? ""
+        return "A sign-in is waiting for its SMS code. Save the new account after it finishes\(end)."
+    }
 
     /// The code prompt the person may answer.
     var codePrompt: WorkID<PromptWork>? {
@@ -238,7 +310,7 @@ private struct Shown {
             self.init(.actionRequired, Problem.helperRefused(refusal).sentence, .helperRefused(refusal))
             return
         }
-        self.init(.off, "Disconnecting.")
+        self.init(.off, "Waiting for the system helper to confirm that the tunnel stopped and the session logged out.")
     }
 
     private init(_ request: Requested, _ machine: Machine, at now: Date) {
@@ -322,17 +394,19 @@ extension Display {
     fileprivate static func actions(_ machine: Machine, _ shown: Shown, at now: Date) -> Set<Action> {
         var actions = Set<Action>()
         var phase: Phase?
+        if let end = EndControl(machine) { actions.insert(.end(end)) }
         switch machine.connection {
         case .off:
             actions.insert(.connect)
-            // A transport or a cleanup failure the helper still reports can still be stopped.
-            if machine.helper.status?.transport.id != nil || machine.helper.status?.network.failure != nil {
-                actions.insert(.disconnect)
+        case .disconnecting(let stopping):
+            // A new request is always possible, and the machine decides from the helper's next status.
+            actions.insert(.connect)
+            // When the helper did not finish the stop, Retry Now sends it again, as the helper's sentence asks.
+            if stopping.stop == nil, shown.connection == .actionRequired, let problem = shown.problem,
+               problem != stopping.choiceProblem {
+                actions.insert(.retryNow)
             }
-        case .disconnecting:
-            actions.formUnion([.connect, .disconnect])
         case .requested(let request):
-            actions.insert(.disconnect)
             phase = request.phase
             if case .connected = request.phase, machine.environment.awake, request.renewal == nil,
                case .held(let times)? = machine.helper.status?.session, !request.credential.isUnavailable {

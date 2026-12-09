@@ -278,7 +278,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     private func updateShield(style: StatusIconStyle) {
         let blocker = setup.readiness.connectBlocker
         let display = controller.display
-        let shield = ShieldStatus(connection: display.connection, missingSetup: blocker != nil)
+        let shield = ShieldStatus(display, missingSetup: blocker != nil)
         presence.show(shield, detail: shield.needsSetup ? blocker?.detail ?? "" : display.sentence, style: style)
     }
 
@@ -349,7 +349,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     private func perform(_ action: Action) {
         switch action {
         case .connect: controller.connect()
-        case .disconnect: controller.disconnect()
+        case .end: controller.disconnect()
         case .retryNow: controller.retryNow()
         case .signInAgain: controller.signInAgain()
         case .renewSession(let times): controller.renewSession(times)

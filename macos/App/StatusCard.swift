@@ -24,7 +24,7 @@ struct StatusSnapshot {
         self.capturedAt = capturedAt
     }
 
-    var shield: ShieldStatus { ShieldStatus(connection: display.connection, missingSetup: readiness?.connectBlocker != nil) }
+    var shield: ShieldStatus { ShieldStatus(display, missingSetup: readiness?.connectBlocker != nil) }
 }
 
 extension StatusSnapshot {
@@ -263,7 +263,7 @@ struct ConnectionButton: Equatable {
 }
 
 /// The connection section's one action row (STA-15). The leading buttons read left to right, and the trailing
-/// one, Disconnect, keeps the right edge in every state that offers it.
+/// one, the end control, keeps the right edge in every state that offers it.
 struct ConnectionActionRow: Equatable {
     var leading: [ConnectionButton] = []
     var trailing: ConnectionButton?
@@ -274,7 +274,8 @@ struct ConnectionActionRow: Equatable {
 extension StatusSnapshot {
     /// The one owner of which connection buttons the status view shows, in which order and with which emphasis
     /// (STA-15): the state's fix, Enter Verification Code… beside another fix, Retry Now, Renew Session… and
-    /// Connect, then Disconnect at the trailing edge. Only the fix, or Connect when there is no fix, is prominent.
+    /// Connect, then the end control at the trailing edge, named by what ending costs. Only the fix, or Connect when
+    /// there is no fix, is prominent.
     var actionRow: ConnectionActionRow {
         var row = ConnectionActionRow()
         let fix = display.fix
@@ -293,10 +294,11 @@ extension StatusSnapshot {
         if let times = display.renewableSession {
             row.leading.append(ConnectionButton(title: "Renew Session…", command: .act(.renewSession(times)), prominent: false))
         }
-        if display.actions.contains(.disconnect) {
-            row.trailing = ConnectionButton(title: "Disconnect", command: .act(.disconnect), prominent: false)
-        } else if display.actions.contains(.connect) && readiness?.readyToConnect ?? true {
+        if display.offersConnect(ready: readiness?.readyToConnect ?? true) {
             row.leading.append(ConnectionButton(title: "Connect", command: .act(.connect), prominent: fix == nil))
+        }
+        if let end = display.end {
+            row.trailing = ConnectionButton(title: end.title, command: .act(.end(end)), prominent: false)
         }
         return row
     }

@@ -374,8 +374,9 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
         let current = readSnapshot()
         let allowed: Bool
         switch command {
-        case .act(.connect), .act(.disconnect), .act(.compareRoutes):
-            // Always safe: the person's intent, or a request the machine coalesces.
+        case .act(.connect), .act(.end), .act(.compareRoutes):
+            // Always safe: the person's intent, or a request the machine coalesces. Every end control sends the same
+            // Disconnect, so a name that changed meanwhile still ends what the person asked for.
             allowed = true
         case .act(.retryNow):
             allowed = shown.display.actions.contains(.retryNow) && current.display.actions.contains(.retryNow)

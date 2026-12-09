@@ -389,7 +389,7 @@ final class Controller {
     func updateAccount(username: String, realm: String, savedPassword: String? = nil) throws {
         let account = Account(username: username, realm: realm)
         let differentAccount = account != machine.account
-        if differentAccount, !display.actions.contains(.changeAccount) { throw KVPNError.message(Display.accountChangeRefused) }
+        if differentAccount, let refusal = display.accountChangeRefusal { throw KVPNError.message(refusal) }
         var updated = settings
         updated.username = username
         updated.realm = realm

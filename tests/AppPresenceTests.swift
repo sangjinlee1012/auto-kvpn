@@ -65,18 +65,21 @@ struct AppPresenceTests {
         #expect(question.buttons.map(\.title) == ["Cancel", "Quit and Disconnect"])
     }
 
-    /// The Dock menu offers Connect or Disconnect, Renew Session… and Settings…, enabled only from the display's
-    /// actions and the readiness the status view's Connect needs, each carrying what the menu showed.
+    /// The Dock menu offers the status's end control, named as there, or Connect, then Renew Session… and Settings…,
+    /// enabled only from the display's actions and the readiness the status view's Connect needs, each carrying what
+    /// the menu showed.
     /// Checks STA-12 and STA-3.
     @Test func theDockMenuIsEnabledFromTheDisplay() {
         let times = DisplayTests.times
         let connected = Display(DisplayTests.machine(.connected(DisplayTests.up)), at: DisplayTests.now)
         #expect(DockMenuItem.items(connected, readiness: nil) == [
-            DockMenuItem(title: "Disconnect", command: .act(.disconnect)),
+            DockMenuItem(title: "Disconnect", command: .act(.end(.disconnect))),
             DockMenuItem(title: "Renew Session…", command: .act(.renewSession(times))),
             DockMenuItem(title: "Settings…", command: .settings)])
-        let signingIn = Display(DisplayTests.machine(DisplayTests.signingIn(.started)), at: DisplayTests.now)
-        #expect(DockMenuItem.items(signingIn, readiness: nil).map(\.command) == [.act(.disconnect), nil, .settings])
+        let signingIn = Display(DisplayTests.machine(DisplayTests.signingIn(.requestingSMS(at: DisplayTests.now))), at: DisplayTests.now)
+        #expect(DockMenuItem.items(signingIn, readiness: nil) == [
+            DockMenuItem(title: "Cancel Sign-in", command: .act(.end(.cancelSignIn))),
+            DockMenuItem(title: "Renew Session…", command: nil), DockMenuItem(title: "Settings…", command: .settings)])
         var off = MachineBench(requested: false)
         off.answerPoll(.stopped)
         #expect(DockMenuItem.items(off.display, readiness: nil).map(\.command) == [.act(.connect), nil, .settings])

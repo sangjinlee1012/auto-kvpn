@@ -182,7 +182,7 @@ struct StatisticsTests {
                      HistoryMark(time: time.addingTimeInterval(910), kind: .signInStarted(renewal: false)),
                      HistoryMark(time: time.addingTimeInterval(1800), kind: .problem(.serverUnreachable)),
                      // Outside the period: not drawn.
-                     HistoryMark(time: time.addingTimeInterval(-10), kind: .action(.disconnect))]
+                     HistoryMark(time: time.addingTimeInterval(-10), kind: .action(.end(.stopTrying)))]
         // 360 points for an hour: 10 s a point, so marks 10 s apart are 1 point apart and merge.
         let narrow = HistoryTick.ticks(marks, endingAt: end, period: .hour, width: 360)
         #expect(narrow.map(\.marks.count) == [2, 1])
@@ -345,6 +345,7 @@ struct StatisticsTests {
         #expect(marks.count == 4)
 
         _ = send(.disconnect(.saved))
-        #expect(marks.last?.kind == .action(.disconnect))
+        #expect(marks.last?.kind == .action(.end(.disconnect)))
+        #expect(marks.last?.title == "You chose Disconnect")
     }
 }

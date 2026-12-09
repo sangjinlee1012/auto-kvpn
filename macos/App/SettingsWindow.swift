@@ -177,9 +177,10 @@ struct SetupView: View {
                 }.action()
                 Button("Remove Auto KVPN…") { model.remove() }.action()
                 Spacer()
+                // Connect by the status's own rule, so Setup and the status offer it in the same states.
                 if !model.controller.display.actions.contains(.connect) {
                     Button("View Status", action: model.showStatus).action(.prominent)
-                } else if readiness.readyToConnect {
+                } else if model.controller.display.offersConnect(ready: readiness.readyToConnect) {
                     Button("Connect") {
                         model.controller.connect()
                         model.showStatus()
@@ -355,8 +356,8 @@ struct AccountView: View {
                 if changing { change } else { changeButton }
             }
             if page.showsForm {
-                if changesAccountDuringSMS {
-                    Text(Display.accountChangeRefused).textRole(.note).fixedSize(horizontal: false, vertical: true)
+                if changesAccountDuringSMS, let refusal = model.controller.display.accountChangeRefusal {
+                    Text(refusal).textRole(.note).fixedSize(horizontal: false, vertical: true)
                 }
                 HStack {
                     Spacer()

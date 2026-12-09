@@ -7,11 +7,26 @@ import SwiftUI
 struct ShieldStatus {
     let connection: Connection
     let missingSetup: Bool
+    /// The display's headline, such as "Disconnecting…", which can differ from the connection's title.
+    let headline: String
 
-    /// Only Off can need Setup: a requested connection shows a missing helper or password as its own problem.
-    var needsSetup: Bool { connection == .off && missingSetup }
+    init(connection: Connection, missingSetup: Bool) {
+        self.connection = connection
+        self.missingSetup = missingSetup
+        headline = connection.title
+    }
+
+    init(_ display: Display, missingSetup: Bool) {
+        connection = display.connection
+        self.missingSetup = missingSetup
+        headline = display.title
+    }
+
+    /// Only Off can need Setup: a requested connection shows a missing helper or password as its own problem, and a
+    /// stop that is not confirmed shows Disconnecting….
+    var needsSetup: Bool { connection == .off && missingSetup && headline == Connection.off.title }
     private var displayedConnection: Connection { needsSetup ? .actionRequired : connection }
-    var title: String { needsSetup ? "Setup required" : connection.title }
+    var title: String { needsSetup ? "Setup required" : headline }
     /// "Auto KVPN: Connected": the shield's accessibility label and the status window's title (STA-11).
     var label: String { "Auto KVPN: \(title)" }
     var symbol: String { displayedConnection.symbol }

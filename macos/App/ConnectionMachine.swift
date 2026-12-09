@@ -126,6 +126,10 @@ extension Machine {
             stopping.choiceProblem = problem
         case .disconnect(let save):
             return beginStop(choiceProblem: save.problem)
+        case .retryNow:
+            // The helper did not finish the stop: send it again, which also clears a network failure it reports.
+            guard stopping.stop == nil else { return [] }
+            return beginStop(choiceProblem: stopping.choiceProblem)
         case .accountSaved(let saved, _):
             account = saved
         case .helperReplied(let id, let reply):

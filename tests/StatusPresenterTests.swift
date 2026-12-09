@@ -92,19 +92,19 @@ struct StatusPresenterTests {
     }
 
     /// Checks STA-3.
-    @Test func aDisplayedDisconnectNeverTurnsIntoConnect() {
+    @Test func aDisplayedDisconnectNeverTurnsIntoConnect() throws {
         _ = NSApplication.shared
         var current = snapshot()
         var commands: [StatusCommand] = []
         let panel = StatusPresenter(preferences: preferences(), readSnapshot: { current }, perform: { commands.append($0) }, staleAction: {})
         let shown = panel.snapshot
-        #expect(shown.display.actions.contains(.disconnect))
+        let end = try #require(shown.display.end)
         var off = MachineBench(requested: false)
         off.answerPoll(.stopped)
         current = StatusSnapshot(display: off.display)
-        #expect(!current.display.actions.contains(.disconnect))
-        panel.activate(.act(.disconnect), from: shown)
-        #expect(commands == [.act(.disconnect)])
+        #expect(current.display.end == nil)
+        panel.activate(.act(.end(end)), from: shown)
+        #expect(commands == [.act(.end(end))])
     }
 
     /// Checks RNW-3 and STA-19.

@@ -70,14 +70,17 @@ Each picture has the size the app gives the view: its content's own size, within
 | --- | --- |
 | `status-off-*.png` | The panel when no connection is requested, with **Connect** |
 | `status-setup-required-*.png` | Setup required for a missing account: no action row, and the fix in the readiness line |
-| `status-connecting-*.png` | Connecting during a sign-in, with **Disconnect** alone at the right of the action row |
-| `status-waiting-*.png` | Waiting while the internet does not answer, with **Open Network Settings…**, **Retry Now** and **Disconnect** |
-| `status-action-required-late-text-*.png` | Action required when the KVPN text is late, with **Enter Verification Code…** and the deadline |
-| `status-action-required-widest-row-*.png` | The widest action row, **Open Full Disk Access Settings…** and **Enter Verification Code…** beside **Disconnect**, continued on a second line |
-| `status-replace-session-*.png` | A session confirmation, with **Replace Other Session** and **Disconnect** |
+| `status-disconnecting-*.png` | A stop the helper has not confirmed, headed **Disconnecting…**, with **Connect** |
+| `status-connecting-*.png` | Connecting during a sign-in before its SMS request, with **Stop Trying** alone at the right of the action row |
+| `status-waiting-*.png` | Waiting while the internet does not answer, with **Open Network Settings…**, **Retry Now** and **Stop Trying** |
+| `status-action-required-late-text-*.png` | Action required when the KVPN text is late, with **Enter Verification Code…**, the deadline and **Cancel Sign-in** |
+| `status-action-required-widest-row-*.png` | The widest action row, **Open Full Disk Access Settings…** and **Enter Verification Code…** beside **Cancel Sign-in**, continued on a second line |
+| `status-replace-session-*.png` | A session confirmation, with **Replace Other Session** and **Keep Other Session** |
 | `status-renewing-*.png` | Renewing during a renewal's sign-in |
 | `status-connected-readiness-problem-*.png` | Connected with one readiness problem and its fix in the readiness line |
 | `status-connected-history-*.png` | Connected and ready, with **Renew Session…** and **Disconnect**, an hour of history, a recovery and event ticks |
+| `status-connected-keychain-*.png` | Connected after a reinstall lost Keychain access: the amber line that names the renewal it stops, **Allow Keychain Access…** in the action row, and the readiness line without a second button |
+| `status-needs-keychain-*.png` | Waiting for Keychain permission, with **Allow Keychain Access…** and no **Retry Now** |
 | `status-connected-history-selected-*.png` | The same panel, same size, with a merged mark selected |
 | `status-performance-scrolling-*.png` | The same status with **Performance** open, taller than the smallest display leaves, so the panel scrolls with its scroller in the panel's margin beside the readings |
 | `window-connected-history-720-*.png` | The same status in the window at 720 points and its content's height, with the wider history bar |
@@ -90,6 +93,7 @@ Each picture has the size the app gives the view: its content's own size, within
 | `settings-setup-typed-*.png` | Setup with **Automatic SMS** off: its two checks, **Messages access** and **SMS code delivery**, are not shown |
 | `settings-account-change-*.png` | Account after **Change Account or Password…**: the form under **Change the account or password**, with **Cancel** and **Save** |
 | `settings-account-keychain-*.png` | Account when the saved password needs permission: **Allow Keychain Access…** leads, and **Change Account or Password…** follows |
+| `settings-account-allowed-*.png` | Account after **Allow Keychain Access…**, one picture per outcome (`lasting`, `this-run-only`, `not-saved`, `denied`, `cancelled`, `missing`, `failed`), with its one sentence |
 | `menu-bar-shields-*.png` | The menu bar shield of every state, in color and monochrome, as a light or a dark menu bar draws it |
 | `dock-*.png` | The Dock icon's state badge in color and monochrome, which looks the same in both appearances |
 

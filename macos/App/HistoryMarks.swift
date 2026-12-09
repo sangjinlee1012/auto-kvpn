@@ -72,7 +72,7 @@ struct HistoryMark: Equatable {
     static func marks(for event: Event, from before: Machine, to after: Machine, at now: Date) -> [HistoryMark] {
         var marks: [HistoryMark] = []
         // A control counts only when the machine accepted it.
-        if let action = PersonAction(event), after != before {
+        if let action = PersonAction(event, shown: Display(before, at: now)), after != before {
             marks.append(HistoryMark(time: now, kind: .action(action)))
         }
         if let signIn = after.signIn, signIn.id != before.signIn?.id {
@@ -92,12 +92,16 @@ struct HistoryMark: Equatable {
 
 /// The person's controls that a tick records.
 enum PersonAction: Equatable {
-    case connect, disconnect, retryNow, renewSession, replaceOtherSession, codeEntered, accountSaved, keychainAllowed
+    case connect, retryNow, renewSession, replaceOtherSession, codeEntered, accountSaved, keychainAllowed
+    /// Disconnect, by the end control's name the display showed, such as Cancel Sign-in.
+    case end(EndControl)
 
-    init?(_ event: Event) {
+    /// The action of `event`, named as `shown`, the display before it, named the control.
+    init?(_ event: Event, shown: Display) {
         switch event {
         case .connect: self = .connect
-        case .disconnect: self = .disconnect
+        // `auto-kvpn disconnect` and Disconnect while nothing is requested keep the command's name.
+        case .disconnect: self = .end(shown.end ?? .disconnect)
         case .retryNow: self = .retryNow
         case .renewSession: self = .renewSession
         case .replaceOtherSession: self = .replaceOtherSession
@@ -111,7 +115,7 @@ enum PersonAction: Equatable {
     var title: String {
         switch self {
         case .connect: return "You chose Connect"
-        case .disconnect: return "You chose Disconnect"
+        case .end(let control): return "You chose \(control.title)"
         case .retryNow: return "You chose Retry Now"
         case .renewSession: return "You chose Renew Session"
         case .replaceOtherSession: return "You chose Replace Other Session"
