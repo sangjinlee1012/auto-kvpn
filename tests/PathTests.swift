@@ -231,4 +231,143 @@ struct PathTests {
         #expect(moved?.needsPerson == true)
     }
 
+    /// The phone hotspot as observed, IPv6 only with 464XLAT, a network with IPv6 and no translator, and the
+    /// networks that keep their meaning: one with its own IPv4, and one with only self-assigned addresses.
+    ///
+    /// Checks REC-7.
+    @Test func aNetworkWithoutItsOwnIPv4HasAnAddressAndIsProbedOverIPv6First() {
+        let hotspot = NetworkObservation.usable(ipv4: ["192.0.0.2"], ipv6: ["fe80::1c2b:3a4d:5e6f:7a8b", "2001:db8:4a:1::5"])
+        #expect(hotspot.ipv4 == .translated && hotspot.address == "2001:db8:4a:1::5")
+        #expect(hotspot.ipv4.preferredFamily == .ipv6)
+        let noTranslator = NetworkObservation.usable(ipv4: [], ipv6: ["2001:db8:4a:1::5"])
+        #expect(noTranslator.ipv4 == .absent && noTranslator.address == "2001:db8:4a:1::5")
+        #expect(noTranslator.ipv4.preferredFamily == .ipv6)
+        let translatorOnly = NetworkObservation.usable(ipv4: ["192.0.0.2"], ipv6: [])
+        #expect(translatorOnly.ipv4 == .translated && translatorOnly.address == "192.0.0.2")
+        let dualStack = NetworkObservation.usable(ipv4: ["192.168.1.10"], ipv6: ["2001:db8::5"])
+        #expect(dualStack.ipv4 == .native && dualStack.address == "192.168.1.10")
+        #expect(dualStack.ipv4.preferredFamily == .ipv4)
+        let selfAssigned = NetworkObservation.usable(ipv4: ["169.254.3.4"], ipv6: ["fe80::1"])
+        #expect(selfAssigned.ipv4 == .absent && selfAssigned.address == nil)
+        var phone = NetworkObservation(service: "iPhone", interface: "en0", address: noTranslator.address,
+                                       dnsServers: ["fe80::1%en0"], ipv4: noTranslator.ipv4)
+        #expect(PathReport(network: phone, internet: .reachable(milliseconds: 40), server: .reachable(milliseconds: 60)).problem == nil)
+        phone.address = selfAssigned.address
+        #expect(PathReport(network: phone).problem == .noAddress(service: "iPhone", savedOn: nil))
+    }
+
+    /// The network observer tells two IPv6-only networks apart, whose translator addresses are the same, and does
+    /// not see a move when only a temporary IPv6 address changes. A network with its own IPv4 is identified as
+    /// before, by IPv4 alone.
+    /// Checks REC-7.
+    @Test func networkMovesAreSeenOnNetworksWithoutTheirOwnIPv4() {
+        let clat: [String: Any] = ["PrimaryInterface": "en0", "Router": "192.0.0.1"]
+        func signature(_ ipv4: [String: Any], _ v4: [String], router: String, _ v6: [String]) -> String {
+            NetworkSignature.of(status: "satisfied", ipv4: ipv4, ipv4Addresses: v4, ipv6: ["PrimaryInterface": "en0", "Router": router],
+                                ipv6Addresses: v6)
+        }
+        let hotspot = signature(clat, ["192.0.0.2"], router: "fe80::1", ["2001:db8:4a:1::5", "2001:db8:4a:1:a::9"])
+        #expect(hotspot == signature(clat, ["192.0.0.2"], router: "fe80::1", ["2001:db8:4a:1::77", "2001:db8:4a:1:a::9"]))
+        #expect(hotspot != signature(clat, ["192.0.0.2"], router: "fe80::1", ["2001:db8:77:2::5"]))
+        #expect(hotspot != signature(clat, ["192.0.0.2"], router: "fe80::2", ["2001:db8:4a:1::5"]))
+        let noTranslator = signature([:], [], router: "fe80::1", ["2001:db8:4a:1::5"])
+        #expect(noTranslator != signature([:], [], router: "fe80::1", ["2001:db8:77:2::5"]))
+        let wifi: [String: Any] = ["PrimaryInterface": "en0", "Router": "192.168.1.1"]
+        #expect(signature(wifi, ["192.168.1.10"], router: "fe80::1", ["2001:db8:4a:1::5"])
+            == signature(wifi, ["192.168.1.10"], router: "fe80::2", ["2001:db8:77:2::5"]))
+        #expect(signature(wifi, ["192.168.1.10"], router: "fe80::1", []) != signature(wifi, ["192.168.1.11"], router: "fe80::1", []))
+    }
+
+    /// A probe address on this Mac's loopback interface.
+    func loopback(_ text: String, port: UInt16) -> ProbeAddress {
+        if text.contains(":") {
+            var address = sockaddr_in6()
+            address.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+            address.sin6_family = sa_family_t(AF_INET6)
+            address.sin6_port = port.bigEndian
+            inet_pton(AF_INET6, text, &address.sin6_addr)
+            return withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { ProbeAddress($0, length: socklen_t(MemoryLayout<sockaddr_in6>.size))! }
+            }
+        }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = port.bigEndian
+        inet_pton(AF_INET, text, &address.sin_addr)
+        return withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { ProbeAddress($0, length: socklen_t(MemoryLayout<sockaddr_in>.size))! }
+        }
+    }
+
+    /// A TCP listener on ::1 that answers each connection with `reply`, on a thread of its own, and its port.
+    func ipv6Listener(reply: String) throws -> (Int32, UInt16) {
+        let listener = Darwin.socket(AF_INET6, SOCK_STREAM, 0)
+        try #require(listener >= 0)
+        var address = sockaddr_in6()
+        address.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+        address.sin6_family = sa_family_t(AF_INET6)
+        address.sin6_addr = in6addr_loopback
+        var length = socklen_t(MemoryLayout<sockaddr_in6>.size)
+        let bound = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(listener, $0, length) == 0 && getsockname(listener, $0, &length) == 0
+            }
+        }
+        try #require(bound && listen(listener, 4) == 0)
+        Thread.detachNewThread {
+            while true {
+                let connection = accept(listener, nil, nil)
+                guard connection >= 0 else { return }
+                var buffer = [UInt8](repeating: 0, count: 1024)
+                _ = recv(connection, &buffer, buffer.count, 0)
+                _ = send(connection, reply, reply.utf8.count, 0)
+                close(connection)
+            }
+        }
+        return (listener, UInt16(bigEndian: address.sin6_port))
+    }
+
+    /// On a network that offers IPv6 only, the probes reach a server over IPv6, also when IPv4 is tried first:
+    /// an IPv4 attempt that is refused hands over at once, and one that never answers hands over after the
+    /// Happy Eyeballs delay. Against real sockets on this Mac's loopback interface, where 127.0.0.2 never
+    /// answers.
+    /// Checks REC-7.
+    @Test func aProbeReachesAServerOverIPv6WhenIPv4IsRefusedOrSilent() throws {
+        let success = "HTTP/1.0 200 OK\r\nContent-Type: text/html\r\n\r\n<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>"
+        let (listener, port) = try ipv6Listener(reply: success)
+        defer { close(listener) }
+        let refused = loopback("127.0.0.1", port: 0)
+        let silent = loopback("127.0.0.2", port: 0)
+        let ipv6 = loopback("::1", port: 0)
+        #expect(Probe.connect([ipv6], preferring: .ipv6, port: port, interface: "lo0", timeout: 3).milliseconds != nil)
+        #expect(Probe.connect([refused, ipv6], preferring: .ipv4, port: port, interface: "lo0", timeout: 3).milliseconds != nil)
+        let began = ProcessInfo.processInfo.systemUptime
+        #expect(Probe.captiveCheck([silent, ipv6], preferring: .ipv4, host: PathChecker.captiveHost, interface: "lo0", timeout: 3,
+                                   port: port).isSuccess)
+        #expect(ProcessInfo.processInfo.systemUptime - began >= Probe.attemptDelay)
+        #expect(Probe.attempts([ipv6, refused, silent], preferring: .ipv4).map(\.family) == [.ipv4, .ipv6])
+        #expect(Probe.attempts([refused], preferring: .ipv6).map(\.family) == [.ipv4])
+    }
+
+    /// A network where neither family answers fails, with the reason of the family the network offers.
+    ///
+    /// Checks REC-7.
+    @Test func aProbeFailsWhenNoFamilyAnswersAndNamesTheOfferedFamily() throws {
+        let (listener, port) = try ipv6Listener(reply: "")
+        close(listener)
+        let silent = loopback("127.0.0.2", port: 0)
+        let closed = loopback("::1", port: 0)
+        #expect(Probe.connect([closed, silent], preferring: .ipv4, port: port, interface: "lo0", timeout: 0.6)
+            == .failure(.noAnswer(seconds: 0.6)))
+        #expect(Probe.connect([closed, silent], preferring: .ipv6, port: port, interface: "lo0", timeout: 0.6)
+            == .failure(.rejected(errno: ECONNREFUSED)))
+    }
+}
+
+extension Probe.CaptiveResult {
+    var isSuccess: Bool {
+        if case .success = self { return true }
+        return false
+    }
 }

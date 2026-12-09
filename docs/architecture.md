@@ -112,7 +112,7 @@ Apart from that reply, the worker reports only codes: an error kind and reason, 
 
 ## Recovery and renewal
 
-- **Path check.** Before a sign-in or resume, [`PathCheck.swift`](../macos/App/PathCheck.swift) checks the links Network › Internet › KVPN server in order, bound to the physical interface, and reports the first broken one. No SMS is requested before the server answers. Apple's captive check is supporting evidence only and cannot block a reachable server.
+- **Path check.** Before a sign-in or resume, [`PathCheck.swift`](../macos/App/PathCheck.swift) checks the links Network › Internet › KVPN server in order, bound to the physical interface, and reports the first broken one. It connects in both address families, the network's own first ([REC-7](requirements/recovery.md)). No SMS is requested before the server answers. Apple's captive check is supporting evidence only and cannot block a reachable server.
 - **Resume first.** After wake or a network change, the helper's held session is resumed before any new sign-in is considered, so a move costs no SMS while KAIST accepts the session.
 - **Retries and the KAIST probe** follow the [failure and recovery model](recovery.md#retries-and-the-kaist-check), with the delays in [`Recovery.swift`](../macos/Shared/Recovery.swift).
 - **Renewal at expiry.** A working session is never ended early. Past the session's expiry, the app waits until KAIST ends the session and the transport closes, then signs in again without a logout, because the session is already gone. The helper refuses to restart an expired session, so a tunnel that stops answering after expiry also leads to a sign-in.

@@ -92,11 +92,16 @@ final class Controller {
         monitor.pathUpdateHandler = { [weak self] path in
             DispatchQueue.main.async {
                 guard let self else { return }
-                let primary = self.networkStore.flatMap { SCDynamicStoreCopyValue($0, "State:/Network/Global/IPv4" as CFString) as? [String: Any] } ?? [:]
-                let interface = primary["PrimaryInterface"] as? String ?? ""
-                let router = primary["Router"] as? String ?? ""
-                let addresses = self.networkStore.flatMap { SCDynamicStoreCopyValue($0, "State:/Network/Interface/\(interface)/IPv4" as CFString) as? [String: Any] } ?? [:]
-                let signature = "\(path.status):\(interface):\(router):\(addresses["Addresses"] ?? "")"
+                func value(_ key: String) -> [String: Any] {
+                    self.networkStore.flatMap { SCDynamicStoreCopyValue($0, key as CFString) as? [String: Any] } ?? [:]
+                }
+                let ipv4 = value("State:/Network/Global/IPv4")
+                let ipv6 = value("State:/Network/Global/IPv6")
+                let interface = ipv4["PrimaryInterface"] as? String ?? ipv6["PrimaryInterface"] as? String ?? ""
+                let signature = NetworkSignature.of(
+                    status: "\(path.status)", ipv4: ipv4,
+                    ipv4Addresses: value("State:/Network/Interface/\(interface)/IPv4")["Addresses"] as? [String] ?? [],
+                    ipv6: ipv6, ipv6Addresses: value("State:/Network/Interface/\(interface)/IPv6")["Addresses"] as? [String] ?? [])
                 guard self.networkSignature != signature else { return }
                 // The first report after launch is the network as it is, not a change of it, so a working
                 // tunnel is not rebuilt each time the app starts. Only a missing network is news then.

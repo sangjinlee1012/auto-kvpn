@@ -26,7 +26,7 @@ enum ProbeFailure: Error, Equatable {
     case interfaceUnavailable(String)
     /// No usable server address to ask, such as a tunnel that offered no DNS server.
     case noServer
-    /// The system resolver gave no IPv4 address for the name. `code` is getaddrinfo's.
+    /// The system resolver gave no address for the name. `code` is getaddrinfo's.
     case nameNotResolved(code: Int32)
     /// Two earlier name lookups still hang, so no third is started.
     case resolverBusy
@@ -134,33 +134,77 @@ struct DNSCheck: Equatable {
     }
 }
 
-/// Small bounded network probes with BSD sockets. IPv4 only, like the tunnel. Each returns its time or the
+/// An address family of the physical network. The tunnel and KAIST's DNS are IPv4, but the network the Mac is on
+/// may reach the internet over IPv6 only, such as a phone hotspot with NAT64.
+enum AddressFamily: Equatable {
+    case ipv4, ipv6
+}
+
+/// One address a probe can connect to, in either family, as getaddrinfo(3) returned it.
+struct ProbeAddress {
+    let family: AddressFamily
+    /// A sockaddr_in or sockaddr_in6, with its length.
+    fileprivate var storage: sockaddr_storage
+    fileprivate let length: socklen_t
+
+    /// Nil for any family but IPv4 and IPv6.
+    init?(_ address: UnsafePointer<sockaddr>, length: socklen_t) {
+        switch Int32(address.pointee.sa_family) {
+        case AF_INET where length >= socklen_t(MemoryLayout<sockaddr_in>.size): family = .ipv4
+        case AF_INET6 where length >= socklen_t(MemoryLayout<sockaddr_in6>.size): family = .ipv6
+        default: return nil
+        }
+        storage = sockaddr_storage()
+        self.length = family == .ipv4 ? socklen_t(MemoryLayout<sockaddr_in>.size) : socklen_t(MemoryLayout<sockaddr_in6>.size)
+        withUnsafeMutableBytes(of: &storage) { target in
+            target.copyMemory(from: UnsafeRawBufferPointer(start: address, count: Int(self.length)))
+        }
+    }
+
+    /// The address with `port`, in network byte order where the family keeps it.
+    fileprivate func with(port: UInt16) -> ProbeAddress {
+        var copy = self
+        withUnsafeMutableBytes(of: &copy.storage) { bytes in
+            // sin_port and sin6_port both follow the length and family bytes.
+            bytes.storeBytes(of: port.bigEndian, toByteOffset: 2, as: UInt16.self)
+        }
+        return copy
+    }
+}
+
+/// Small bounded network probes with BSD sockets. The path checks resolve and connect in both families, because
+/// the network may offer only one. KAIST's DNS question is IPv4, like the tunnel. Each returns its time or the
 /// `ProbeFailure` that says why it has none.
 enum Probe {
     enum CaptiveResult: Equatable { case success(Double), portal, failed(ProbeFailure) }
     // getaddrinfo cannot be cancelled. Limit abandoned resolver calls if the system resolver hangs.
     private static let resolverSlots = DispatchSemaphore(value: 2)
+    /// How long the preferred family's connection attempt runs alone before the other family's starts, as in
+    /// Happy Eyeballs (RFC 8305, section 5, which recommends 250 ms). Both then share the rest of the budget.
+    static let attemptDelay: TimeInterval = 0.25
 
-    /// The system resolver's IPv4 addresses for `host`, never empty, abandoned after `timeout` seconds. A resolver
-    /// that hangs finishes on its own thread later. The thread is its own from the start, because a shared queue
-    /// waits while other busy threads fill every CPU, and that wait would count against `timeout`.
-    static func resolve(_ host: String, timeout: TimeInterval) -> Result<[sockaddr_in], ProbeFailure> {
+    /// The system resolver's addresses for `host` in both families, in its order, never empty, abandoned after
+    /// `timeout` seconds. On a network with NAT64 and DNS64 the resolver gives IPv6 addresses for names that have
+    /// only IPv4 ones. A resolver that hangs finishes on its own thread later. The thread is its own from the start,
+    /// because a shared queue waits while other busy threads fill every CPU, and that wait would count against
+    /// `timeout`.
+    static func resolve(_ host: String, timeout: TimeInterval) -> Result<[ProbeAddress], ProbeFailure> {
         guard resolverSlots.wait(timeout: .now()) == .success else { return .failure(.resolverBusy) }
-        final class Answer: @unchecked Sendable { var result: Result<[sockaddr_in], ProbeFailure> = .failure(.resolverBusy) }
+        final class Answer: @unchecked Sendable { var result: Result<[ProbeAddress], ProbeFailure> = .failure(.resolverBusy) }
         let answer = Answer()
         let done = DispatchSemaphore(value: 0)
         Thread.detachNewThread {
             defer { resolverSlots.signal() }
-            var hints = addrinfo(ai_flags: 0, ai_family: AF_INET, ai_socktype: SOCK_STREAM, ai_protocol: 0,
+            var hints = addrinfo(ai_flags: 0, ai_family: AF_UNSPEC, ai_socktype: SOCK_STREAM, ai_protocol: 0,
                                  ai_addrlen: 0, ai_canonname: nil, ai_addr: nil, ai_next: nil)
             var list: UnsafeMutablePointer<addrinfo>?
             let code = getaddrinfo(host, nil, &hints, &list)
             if code == 0 {
-                var found: [sockaddr_in] = []
+                var found: [ProbeAddress] = []
                 var item = list
                 while let current = item {
-                    if let address = current.pointee.ai_addr, current.pointee.ai_family == AF_INET {
-                        found.append(address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee })
+                    if let address = current.pointee.ai_addr, let usable = ProbeAddress(address, length: current.pointee.ai_addrlen) {
+                        found.append(usable)
                     }
                     item = current.pointee.ai_next
                 }
@@ -174,28 +218,35 @@ enum Probe {
         return done.wait(timeout: .now() + timeout) == .success ? answer.result : .failure(.noAnswer(seconds: timeout))
     }
 
-    /// TCP handshake time in milliseconds. `interface` binds the socket, bypassing VPN routes.
-    static func connect(_ address: sockaddr_in, port: UInt16, interface: String?, timeout: TimeInterval) -> ProbeOutcome {
-        openSocket(SOCK_STREAM, interface: interface).flatMap { socket in
-            defer { close(socket) }
-            return handshake(socket, address, port: port, timeout: timeout)
+    /// The addresses a connection tries, in order: the first of the preferred family, then the first of the
+    /// other, as Happy Eyeballs interleaves families (RFC 8305, section 4).
+    static func attempts(_ addresses: [ProbeAddress], preferring family: AddressFamily) -> [ProbeAddress] {
+        let other: AddressFamily = family == .ipv4 ? .ipv6 : .ipv4
+        return [family, other].compactMap { wanted in addresses.first { $0.family == wanted } }
+    }
+
+    /// TCP handshake time in milliseconds to the first of `addresses` that answers. `interface` binds the socket,
+    /// bypassing VPN routes.
+    static func connect(_ addresses: [ProbeAddress], preferring family: AddressFamily, port: UInt16, interface: String?,
+                        timeout: TimeInterval) -> ProbeOutcome {
+        race(attempts(addresses, preferring: family), port: port, interface: interface, timeout: timeout).map { socket, time in
+            close(socket)
+            return time
         }
     }
 
     /// Apple's captive-portal check: a network that answers with anything but "Success" holds a sign-in page.
-    static func captiveCheck(_ address: sockaddr_in, host: String, interface: String?, timeout: TimeInterval) -> CaptiveResult {
+    /// `port` is HTTP's, 80. Tests name another.
+    static func captiveCheck(_ addresses: [ProbeAddress], preferring family: AddressFamily, host: String, interface: String?,
+                             timeout: TimeInterval, port: UInt16 = 80) -> CaptiveResult {
         let deadline = ProcessInfo.processInfo.systemUptime + timeout
         let socket: Int32
-        switch openSocket(SOCK_STREAM, interface: interface) {
-        case .success(let opened): socket = opened
+        let time: Double
+        switch race(attempts(addresses, preferring: family), port: port, interface: interface, timeout: timeout) {
+        case .success(let connected): (socket, time) = connected
         case .failure(let failure): return .failed(failure)
         }
         defer { close(socket) }
-        let time: Double
-        switch handshake(socket, address, port: 80, timeout: timeout) {
-        case .success(let milliseconds): time = milliseconds
-        case .failure(let failure): return .failed(failure)
-        }
         let request = "GET /hotspot-detect.html HTTP/1.0\r\nHost: \(host)\r\nUser-Agent: CaptiveNetworkSupport\r\n\r\n"
         guard send(socket, request, request.utf8.count, 0) == request.utf8.count else { return .failed(.refused(.send, errno: errno)) }
         var response = Data()
@@ -276,7 +327,7 @@ enum Probe {
         address.sin_port = port.bigEndian
         guard inet_pton(AF_INET, server, &address.sin_addr) == 1 else { return .failure(.noServer) }
         let socket: Int32
-        switch openSocket(SOCK_DGRAM, interface: interface) {
+        switch openSocket(SOCK_DGRAM, family: .ipv4, interface: interface) {
         case .success(let opened): socket = opened
         case .failure(let failure): return .failure(failure)
         }
@@ -338,8 +389,9 @@ enum Probe {
         return reply[12..<query.count] == query[12...]
     }
 
-    private static func openSocket(_ type: Int32, interface: String?) -> Result<Int32, ProbeFailure> {
-        let socket = Darwin.socket(AF_INET, type, 0)
+    /// A socket of `family`, bound to `interface` when one is named, so it leaves only through that interface.
+    private static func openSocket(_ type: Int32, family: AddressFamily, interface: String?) -> Result<Int32, ProbeFailure> {
+        let socket = Darwin.socket(family == .ipv4 ? AF_INET : AF_INET6, type, 0)
         guard socket >= 0 else { return .failure(.refused(.open, errno: errno)) }
         var enabled: Int32 = 1
         guard fcntl(socket, F_SETFD, FD_CLOEXEC) == 0,
@@ -354,7 +406,10 @@ enum Probe {
                 close(socket)
                 return .failure(.interfaceUnavailable(interface))
             }
-            guard setsockopt(socket, IPPROTO_IP, IP_BOUND_IF, &index, socklen_t(MemoryLayout<UInt32>.size)) == 0 else {
+            let bound = family == .ipv4
+                ? setsockopt(socket, IPPROTO_IP, IP_BOUND_IF, &index, socklen_t(MemoryLayout<UInt32>.size))
+                : setsockopt(socket, IPPROTO_IPV6, IPV6_BOUND_IF, &index, socklen_t(MemoryLayout<UInt32>.size))
+            guard bound == 0 else {
                 let error = errno
                 close(socket)
                 return .failure(.refused(.bind, errno: error))
@@ -363,35 +418,107 @@ enum Probe {
         return .success(socket)
     }
 
-    /// Nonblocking connect bounded by `timeout` seconds. The socket is left blocking with the same bound for reads.
-    private static func handshake(_ socket: Int32, _ address: sockaddr_in, port: UInt16, timeout: TimeInterval) -> ProbeOutcome {
-        var target = address
-        target.sin_port = port.bigEndian
-        let flags = fcntl(socket, F_GETFL)
-        guard flags >= 0, fcntl(socket, F_SETFL, flags | O_NONBLOCK) == 0 else { return .failure(.refused(.connect, errno: errno)) }
-        let start = DispatchTime.now()
-        let result = withUnsafePointer(to: &target) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.connect(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+    /// Open a nonblocking stream socket and start its handshake to `address` on `port`.
+    private static func startHandshake(_ address: ProbeAddress, port: UInt16, interface: String?) -> Result<Int32, ProbeFailure> {
+        openSocket(SOCK_STREAM, family: address.family, interface: interface).flatMap { socket in
+            let flags = fcntl(socket, F_GETFL)
+            guard flags >= 0, fcntl(socket, F_SETFL, flags | O_NONBLOCK) == 0 else {
+                let error = errno
+                close(socket)
+                return .failure(.refused(.connect, errno: error))
+            }
+            var target = address.with(port: port)
+            let result = withUnsafePointer(to: &target.storage) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(socket, $0, target.length) }
+            }
+            guard result == 0 || errno == EINPROGRESS else {
+                let error = errno
+                close(socket)
+                return .failure(.refused(.connect, errno: error))
+            }
+            return .success(socket)
+        }
+    }
+
+    /// Connect to `attempts` in order within `timeout` seconds, as Happy Eyeballs does (RFC 8305, section 5): each
+    /// attempt starts `attemptDelay` after the one before, or at once when nothing else is still trying, earlier
+    /// attempts keep running, and the first handshake to complete wins. Returns its socket, blocking again with
+    /// `timeout` as its read and write bound, and its own handshake time in milliseconds. When none completes,
+    /// the failure is the first attempt's, which is the family the network offers natively.
+    private static func race(_ attempts: [ProbeAddress], port: UInt16, interface: String?, timeout: TimeInterval)
+        -> Result<(Int32, Double), ProbeFailure> {
+        struct Running {
+            let socket: Int32
+            let index: Int
+            let started: UInt64
+        }
+        let end = DispatchTime.now().uptimeNanoseconds + UInt64(timeout * 1e9)
+        let delay = UInt64(attemptDelay * 1e9)
+        var failures: [ProbeFailure?] = Array(repeating: nil, count: attempts.count)
+        var running: [Running] = []
+        defer { running.forEach { close($0.socket) } }
+        var next = 0
+        var nextStart: UInt64 = 0
+        while true {
+            while next < attempts.count && (DispatchTime.now().uptimeNanoseconds >= nextStart || running.isEmpty) {
+                let index = next
+                next += 1
+                switch startHandshake(attempts[index], port: port, interface: interface) {
+                case .success(let socket):
+                    let now = DispatchTime.now().uptimeNanoseconds
+                    running.append(Running(socket: socket, index: index, started: now))
+                    nextStart = now + delay
+                case .failure(let failure):
+                    failures[index] = failure
+                }
+            }
+            let now = DispatchTime.now().uptimeNanoseconds
+            guard !running.isEmpty, now < end else { break }
+            let wake = next < attempts.count ? min(end, nextStart) : end
+            var descriptors = running.map { pollfd(fd: $0.socket, events: Int16(POLLOUT), revents: 0) }
+            let ready = poll(&descriptors, nfds_t(descriptors.count), Int32(max(1, (wake > now ? wake - now : 0) / 1_000_000)))
+            if ready < 0 {
+                guard errno == EINTR else {
+                    failures[running[0].index] = .refused(.wait, errno: errno)
+                    break
+                }
+                continue
+            }
+            // From the end, so removing one leaves the positions of those not yet seen.
+            for (position, descriptor) in descriptors.enumerated().reversed() where descriptor.revents != 0 {
+                let attempt = running.remove(at: position)
+                var error: Int32 = 0
+                var length = socklen_t(MemoryLayout<Int32>.size)
+                guard getsockopt(attempt.socket, SOL_SOCKET, SO_ERROR, &error, &length) == 0 else {
+                    failures[attempt.index] = .refused(.connect, errno: errno)
+                    close(attempt.socket)
+                    continue
+                }
+                guard error == 0 else {
+                    failures[attempt.index] = .rejected(errno: error)
+                    close(attempt.socket)
+                    continue
+                }
+                let elapsed = Double(DispatchTime.now().uptimeNanoseconds - attempt.started) / 1e6
+                return connected(attempt.socket, timeout: timeout).map { ($0, elapsed) }
             }
         }
-        guard result == 0 || errno == EINPROGRESS else { return .failure(.refused(.connect, errno: errno)) }
-        var descriptor = pollfd(fd: socket, events: Int16(POLLOUT), revents: 0)
-        let ready = poll(&descriptor, 1, Int32(timeout * 1000))
-        guard ready >= 0 else { return .failure(.refused(.wait, errno: errno)) }
-        guard ready == 1 else { return .failure(.noAnswer(seconds: timeout)) }
-        var error: Int32 = 0
-        var length = socklen_t(MemoryLayout<Int32>.size)
-        guard getsockopt(socket, SOL_SOCKET, SO_ERROR, &error, &length) == 0 else { return .failure(.refused(.connect, errno: errno)) }
-        guard error == 0 else { return .failure(.rejected(errno: error)) }
-        let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e6
-        guard fcntl(socket, F_SETFL, flags) == 0 else { return .failure(.refused(.connect, errno: errno)) }
+        for attempt in running where failures[attempt.index] == nil { failures[attempt.index] = .noAnswer(seconds: timeout) }
+        return .failure(failures.compactMap { $0 }.first ?? .noAnswer(seconds: timeout))
+    }
+
+    /// Make a connected socket blocking again, with `timeout` seconds as its read and write bound. Closes it on failure.
+    private static func connected(_ socket: Int32, timeout: TimeInterval) -> Result<Int32, ProbeFailure> {
         var bound = timeval(tv_sec: Int(timeout), tv_usec: 0)
-        guard setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &bound, socklen_t(MemoryLayout<timeval>.size)) == 0,
+        let flags = fcntl(socket, F_GETFL)
+        guard flags >= 0, fcntl(socket, F_SETFL, flags & ~O_NONBLOCK) == 0,
+              setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &bound, socklen_t(MemoryLayout<timeval>.size)) == 0,
               setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &bound, socklen_t(MemoryLayout<timeval>.size)) == 0 else {
-            return .failure(.refused(.connect, errno: errno))
+            let error = errno
+            close(socket)
+            return .failure(.refused(.connect, errno: error))
         }
-        return .success(elapsed)
+        return .success(socket)
     }
 }
 

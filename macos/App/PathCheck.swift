@@ -20,18 +20,54 @@ enum PathLink: String, CaseIterable {
     }
 }
 
+/// How the physical network carries IPv4, one closed set that the path checks and the network observer map from.
+/// It decides which family a probe tries first and what identifies the network.
+enum IPv4Service: Equatable {
+    /// The network gave this Mac an IPv4 address of its own.
+    case native
+    /// The address is macOS's 464XLAT translator's, from the IPv4 Service Continuity Prefix 192.0.0.0/29
+    /// (RFC 7335): the network is IPv6-only, and IPv4 packets leave as IPv6 through the carrier's NAT64.
+    case translated
+    /// No usable IPv4 address: none, or only a self-assigned 169.254 address.
+    case absent
+
+    /// The best of `addresses`, the IPv4 addresses the System Configuration store lists for the service.
+    init(addresses: [String]) {
+        let numbers = addresses.filter(validIPv4).map { $0.split(separator: ".").reduce(UInt32(0)) { ($0 << 8) | UInt32($1)! } }
+        let usable = numbers.filter { $0 >> 16 != 0xa9fe }
+        if usable.contains(where: { $0 >> 3 != 0xc000_0000 >> 3 }) { self = .native }
+        else if !usable.isEmpty { self = .translated }
+        else { self = .absent }
+    }
+
+    /// The family a probe tries first: the network's own IPv4 where it has one, otherwise IPv6, which then
+    /// carries IPv4 through the translator anyway.
+    var preferredFamily: AddressFamily { self == .native ? .ipv4 : .ipv6 }
+}
+
 /// The physical network this Mac uses now, from the System Configuration store.
 struct NetworkObservation: Equatable {
     /// Network service name as System Settings shows it, such as "Wi-Fi".
     var service: String
     var interface: String
-    /// Usable IPv4 address. Nil when the network gave none, or only a self-assigned 169.254 address.
+    /// A usable address: the network's own IPv4 address, otherwise a global IPv6 address, otherwise the
+    /// translator's IPv4 address. Nil when the network gave none, or only self-assigned and link-local ones.
     var address: String?
     var dnsServers: [String] = []
     /// Another service of the same hardware port that holds saved settings this one lacks. A dock
     /// plugged into a different Mac port appears as a new service, without the settings saved earlier.
     var siblingWithSettings: String?
     var siblingDNS: [String] = []
+    var ipv4: IPv4Service = .native
+
+    /// The usable address and IPv4 service of a network service with these IPv4 and IPv6 addresses.
+    static func usable(ipv4 v4: [String], ipv6 v6: [String]) -> (address: String?, ipv4: IPv4Service) {
+        let service = IPv4Service(addresses: v4)
+        let own = v4.first { IPv4Service(addresses: [$0]) == .native }
+        let global = v6.lazy.compactMap(canonicalIPv6).first
+        let translated = v4.first { IPv4Service(addresses: [$0]) == .translated }
+        return (own ?? global ?? translated, service)
+    }
 }
 
 /// What the internet check found on the physical network.
@@ -52,6 +88,8 @@ enum ServerObservation: Equatable {
 }
 
 /// Links 1 to 3, checked before every sign-in so that no SMS code is requested while the server cannot be reached.
+/// Each probe resolves names in both families and connects in the family the network offers first, so a network
+/// without its own IPv4, such as a phone hotspot with NAT64, is checked over IPv6 (REC-7).
 struct PathReport: Equatable {
     var network: NetworkObservation?
     var internet: InternetObservation?
@@ -103,8 +141,8 @@ final class PathChecker {
     private var waiting: [(PathReport) -> Void] = []
     private var checking = false
     private let probeOverride: (() -> PathReport)?
-    /// The last address that answered, to tell a failing DNS from a missing internet.
-    private var knownCaptiveAddress: sockaddr_in?
+    /// The last addresses that answered, to tell a failing DNS from a missing internet.
+    private var knownCaptiveAddresses: [ProbeAddress] = []
 
     init(probe: (() -> PathReport)? = nil) { probeOverride = probe }
 
@@ -136,7 +174,7 @@ final class PathChecker {
         let network = store.flatMap { currentNetwork(store: $0) }
         return Self.probe(network: network, internet: internet, server: { network in
             let outcome = Probe.resolve(Self.gateway, timeout: 5).flatMap {
-                Probe.connect($0[0], port: 443, interface: network.interface, timeout: 5)
+                Probe.connect($0, preferring: network.ipv4.preferredFamily, port: 443, interface: network.interface, timeout: 5)
             }
             switch outcome {
             case .success(let time): return .reachable(milliseconds: time)
@@ -157,21 +195,22 @@ final class PathChecker {
         if network.dnsServers.isEmpty {
             return .noDNSServer
         }
-        let captive: sockaddr_in
+        let family = network.ipv4.preferredFamily
+        let captive: [ProbeAddress]
         switch Probe.resolve(Self.captiveHost, timeout: 5) {
         case .success(let addresses):
-            captive = addresses[0]
+            captive = addresses
         case .failure(let failure):
             // Names fail. A known address that still answers means only DNS is broken.
-            guard let known = knownCaptiveAddress else { return .dnsNotAnswering(failure) }
-            switch Probe.connect(known, port: 80, interface: network.interface, timeout: 3) {
+            guard !knownCaptiveAddresses.isEmpty else { return .dnsNotAnswering(failure) }
+            switch Probe.connect(knownCaptiveAddresses, preferring: family, port: 80, interface: network.interface, timeout: 3) {
             case .success: return .dnsNotAnswering(failure)
             case .failure(let unreachable): return .unreachable(unreachable)
             }
         }
-        switch Probe.captiveCheck(captive, host: Self.captiveHost, interface: network.interface, timeout: 5) {
+        switch Probe.captiveCheck(captive, preferring: family, host: Self.captiveHost, interface: network.interface, timeout: 5) {
         case .success(let milliseconds):
-            knownCaptiveAddress = captive
+            knownCaptiveAddresses = captive
             return .reachable(milliseconds: milliseconds)
         case .portal:
             return .captivePortal
@@ -181,7 +220,8 @@ final class PathChecker {
     }
 }
 
-/// Reads the primary IPv4 network, or the first connected service that has no usable address.
+/// Reads the primary network, IPv4's or, on a network without IPv4, IPv6's, or the first connected service that has
+/// no usable address.
 func currentNetwork(store: SCDynamicStore) -> NetworkObservation? {
     guard let preferences = SCPreferencesCreate(nil, "Auto KVPN path check" as CFString, nil),
           let set = SCNetworkSetCopyCurrent(preferences),
@@ -189,17 +229,19 @@ func currentNetwork(store: SCDynamicStore) -> NetworkObservation? {
     let services = order.compactMap { SCNetworkServiceCopy(preferences, $0 as CFString) }.filter { SCNetworkServiceGetEnabled($0) }
     func value(_ key: String) -> [String: Any] { SCDynamicStoreCopyValue(store, key as CFString) as? [String: Any] ?? [:] }
     let primary = value("State:/Network/Global/IPv4")["PrimaryService"] as? String
+        ?? value("State:/Network/Global/IPv6")["PrimaryService"] as? String
     func describe(_ service: SCNetworkService) -> NetworkObservation? {
         guard let interface = SCNetworkServiceGetInterface(service),
               let device = SCNetworkInterfaceGetBSDName(interface) as String? else { return nil }
         let id = serviceID(service)
-        let addresses = value("State:/Network/Service/\(id)/IPv4")["Addresses"] as? [String] ?? []
-        let usable = addresses.first { validIPv4($0) && !$0.hasPrefix("169.254.") }
+        let usable = NetworkObservation.usable(ipv4: value("State:/Network/Service/\(id)/IPv4")["Addresses"] as? [String] ?? [],
+                                               ipv6: value("State:/Network/Service/\(id)/IPv6")["Addresses"] as? [String] ?? [])
         // Saved DNS servers replace the ones the network offers, as configd merges them.
         let mine = savedSettings(service)
         let offered = value("State:/Network/Service/\(id)/DNS")["ServerAddresses"] as? [String] ?? []
         var observation = NetworkObservation(service: SCNetworkServiceGetName(service) as String? ?? device, interface: device,
-                                             address: usable, dnsServers: mine.dns.isEmpty ? offered : mine.dns)
+                                             address: usable.address, dnsServers: mine.dns.isEmpty ? offered : mine.dns,
+                                             ipv4: usable.ipv4)
         // A sibling: same hardware port, different service, with saved addresses or DNS this one lacks.
         let port = SCNetworkInterfaceGetLocalizedDisplayName(interface) as String?
         for other in services where serviceID(other) != id {
@@ -237,4 +279,26 @@ private func savedSettings(_ service: SCNetworkService) -> (manualAddress: Bool,
     let method = configuration(kSCNetworkProtocolTypeIPv4)[kSCPropNetIPv4ConfigMethod as String] as? String
     let dns = configuration(kSCNetworkProtocolTypeDNS)[kSCPropNetDNSServerAddresses as String] as? [String] ?? []
     return (method == kSCValNetIPv4ConfigMethodManual as String, dns)
+}
+
+/// What identifies the network the Mac is on, so the network observer reports a move between networks and not a
+/// path update within one. IPv4's interface, router and addresses identify a network that has its own IPv4. On a
+/// network without it, the translator's 192.0.0.1 and 192.0.0.2 are the same on every network, so the IPv6 router
+/// and the /64 prefixes of the global IPv6 addresses are added. Only the prefixes count, because macOS replaces its
+/// temporary IPv6 addresses within one network every day.
+enum NetworkSignature {
+    /// `ipv4` and `ipv6` are the System Configuration store's `State:/Network/Global/IPv4` and `IPv6` values, and
+    /// `ipv4Addresses` and `ipv6Addresses` the primary interface's addresses of each family.
+    static func of(status: String, ipv4: [String: Any], ipv4Addresses: [String], ipv6: [String: Any], ipv6Addresses: [String]) -> String {
+        let interface = ipv4["PrimaryInterface"] as? String ?? ipv6["PrimaryInterface"] as? String ?? ""
+        let router = ipv4["Router"] as? String ?? ""
+        let signature = "\(status):\(interface):\(router):\(ipv4Addresses)"
+        guard IPv4Service(addresses: ipv4Addresses) != .native else { return signature }
+        let prefixes = Set(ipv6Addresses.compactMap(canonicalIPv6).compactMap { text -> String? in
+            var address = in6_addr()
+            guard inet_pton(AF_INET6, text, &address) == 1 else { return nil }
+            return withUnsafeBytes(of: address) { $0.prefix(8).map { String(format: "%02x", $0) }.joined() }
+        }).sorted()
+        return signature + ":\(ipv6["Router"] as? String ?? ""):\(prefixes)"
+    }
 }
