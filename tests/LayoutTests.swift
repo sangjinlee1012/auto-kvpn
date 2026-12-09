@@ -217,7 +217,7 @@ struct LayoutTests {
         copy.openSections = model.openSections
         copy.showsRecentProblems = model.showsRecentProblems
         copy.period = model.period
-        let view = StatusView(model: copy, preferences: preferences("AutoKVPN.LayoutTests.Measure"), layout: layout) { _, _ in }
+        let view = StatusView(model: copy, layout: layout) { _, _ in }
         let width = layout == .panel ? StatusLayout.width : StatusLayout.windowWidth
         return NSHostingView(rootView: view.frame(width: width).fixedSize(horizontal: false, vertical: true)).fittingSize.height
     }
@@ -436,7 +436,7 @@ struct LayoutTests {
             let model = StatusModel(snapshot)
             model.maxHeight = .infinity
             model.selectedTime = selected
-            panel[name] = await fittedHeight(StatusView(model: model, preferences: preferences, layout: .panel) { _, _ in },
+            panel[name] = await fittedHeight(StatusView(model: model, layout: .panel) { _, _ in },
                                        width: StatusLayout.width)
         }
         #expect(Set(panel.values).count == 1, "Panel heights: \(panel)")

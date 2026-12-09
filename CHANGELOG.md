@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The status's last row shows **About** and the quit control directly, in place of the **…** menu. The quit control is named by what quitting ends, **Quit and Disconnect**, **Quit and Cancel Sign-in** or **Quit**, and a quit that ends something asks first.
+- The status no longer shows "Updated …" and "Statistics refresh every … s" above its last row. Its values are current while it shows, the refresh interval is in **Settings → General**, and a helper that does not answer is a state of its own.
 
 - The tunnel comes up on an IPv6-only network with NAT64, such as a phone hotspot of a Korean carrier, where OpenConnect reaches the KVPN server at an IPv6 address such as `64:ff9b::8ff8:75a5`. The helper refused that address with "unsupported network configuration". It now takes the server's address in either family, validated as strictly as before, and installs no server route for a server reached over IPv6, because every route it installs is IPv4 (NET-7).
 - The path check works on a network without its own IPv4, such as a phone hotspot with NAT64. It counts the network's IPv6 address as its address, resolves names in both families and connects in the family the network offers first, trying the other 250 ms later as Happy Eyeballs does, so a working hotspot is no longer reported with "No answer from captive.apple.com". A move between two such networks now counts as a network change. A network whose DHCP did not answer is still named "got no address" when the KVPN server does not answer either (REC-7).

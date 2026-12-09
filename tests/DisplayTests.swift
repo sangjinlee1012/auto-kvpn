@@ -144,7 +144,8 @@ struct DisplayTests {
         #expect(display.actions == row.actions.union([.end(row.end)]))
         #expect(display.end == row.end)
         // The quit control is named by the same cost as the end control.
-        let quit: QuitCost = row.end == .disconnect ? .disconnects : row.end == .cancelSignIn ? .cancelsSignIn : .nothing
+        let quit: QuitCost = row.end == .disconnect ? .disconnects
+            : row.end == .cancelSignIn || row.end == .keepOtherSession ? .cancelsSignIn : .nothing
         #expect(display.quit == quit)
     }
 

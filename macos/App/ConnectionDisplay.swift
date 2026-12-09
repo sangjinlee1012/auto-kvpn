@@ -87,7 +87,7 @@ enum EndControl: CaseIterable {
 enum QuitCost: CaseIterable {
     /// A session is held: quitting logs out, and the next Connect signs in with a new SMS code.
     case disconnects
-    /// A sign-in has requested an SMS code: quitting wastes that code.
+    /// A sign-in has requested or used an SMS code and has not finished: quitting wastes that code.
     case cancelsSignIn
     /// Nothing is held or requested: quitting costs nothing.
     case nothing
@@ -237,8 +237,9 @@ struct Display: Equatable {
     var quit: QuitCost {
         switch end {
         case .disconnect?: return .disconnects
-        case .cancelSignIn?: return .cancelsSignIn
-        case .keepOtherSession?, .stopTrying?, nil: return .nothing
+        // At KAIST's question about another session the SMS code is already used, so quitting loses that sign-in.
+        case .cancelSignIn?, .keepOtherSession?: return .cancelsSignIn
+        case .stopTrying?, nil: return .nothing
         }
     }
 

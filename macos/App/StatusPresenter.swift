@@ -66,10 +66,10 @@ final class StatusModel: ObservableObject {
     init(_ snapshot: StatusSnapshot) { self.snapshot = snapshot }
 }
 
-/// The status: the card, then the update time and the Settings, Help, About and quit controls.
+/// The status: the card, then the Settings, Help, About and quit controls. It shows no time of its last update:
+/// what could keep it from being current, a helper that does not answer, is a state of its own with its sentence.
 struct StatusView: View {
     @ObservedObject var model: StatusModel
-    @ObservedObject var preferences: DisplayPreferences
     let layout: StatusLayout
     let perform: (StatusCommand, StatusSnapshot) -> Void
     /// The height of the scroll area's content and the footer's height with its divider, in points, as last laid
@@ -90,11 +90,6 @@ struct StatusView: View {
             VStack(spacing: 0) {
                 Divider()
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Text("Updated \(ReadingFormat.time(shown.capturedAt, relativeTo: shown.capturedAt, seconds: true))")
-                        Spacer()
-                        Text("Statistics refresh every \(preferences.refreshInterval.rawValue) s")
-                    }.textRole(.liveNote).foregroundStyle(.secondary)
                     HStack(spacing: 16) {
                         Button("Settings…") { perform(.settings, shown) }.keyboardShortcut(",").action(.borderless)
                         Button("Help") { perform(.help, shown) }.action(.borderless)
@@ -197,7 +192,7 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
     /// The one status view, framed for `layout`. Both hosts get it from here, with the same model and the same
     /// route for clicks.
     func view(_ layout: StatusLayout) -> StatusView {
-        StatusView(model: model, preferences: preferences, layout: layout) { [weak self] command, snapshot in
+        StatusView(model: model, layout: layout) { [weak self] command, snapshot in
             self?.activate(command, from: snapshot)
         }
     }

@@ -164,7 +164,7 @@ func statusView(_ snapshot: StatusSnapshot, layout: StatusLayout, preferences: D
     model.maxHeight = StatusPresenter.panelMaxHeight(visibleHeight: ScreenRoom.smallestVisibleHeight)
     model.openSections = openSections
     model.selectedTime = selectedTime
-    return StatusView(model: model, preferences: preferences, layout: layout) { _, _ in }
+    return StatusView(model: model, layout: layout) { _, _ in }
 }
 
 /// A controller that is never run, starting from `settings`. Every boundary it could reach is a stand-in that does
