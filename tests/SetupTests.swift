@@ -8,13 +8,15 @@ import Testing
 struct SetupTests {
     /// A Setup model on a fixture whose helper answered one status poll, as the machine's own poll leaves it.
     static func model(_ fixture: ControllerFixture, checks: SetupChecks,
-                      authorizePassword: @escaping (String) throws -> String = { _ in "synthetic" },
+                      allowAccess: @escaping (String, String?) -> (outcome: KeychainAllowance, password: String?) = { _, _ in
+                          (.lasting, "synthetic")
+                      },
                       storePassword: @escaping (String, String) throws -> Void = { _, _ in },
                       sendTestAlert: @escaping (AlertAvailability, @escaping (Bool) -> Void) -> Void = { _, done in done(false) })
         -> SetupModel {
         fixture.controller.refresh()
         return SetupModel(controller: fixture.controller, checks: checks, appVersion: "test", storePassword: storePassword,
-                          authorizePassword: authorizePassword, sendTestAlert: sendTestAlert, handOff: .none)
+                          allowAccess: allowAccess, sendTestAlert: sendTestAlert, handOff: .none)
     }
 
     /// Whether the Account tab of `model` draws a password field.
@@ -81,13 +83,13 @@ struct SetupTests {
         var messages: [(MessagesCheck) -> Void] = []
         let checks = SetupChecks(password: { _ in authorized ? .readable : .unreadable(.denied(errSecInteractionNotAllowed)) }, messages: { messages.append($0) },
                                  notifications: { $0(.enabled) })
-        let model = Self.model(fixture, checks: checks, authorizePassword: { _ in
+        let model = Self.model(fixture, checks: checks, allowAccess: { _, _ in
             authorized = true
-            return "synthetic"
+            return (.lasting, "synthetic")
         })
         model.refresh()
         #expect(!model.readiness.isReady(.password))
-        try model.allowKeychainAccess()
+        model.allowKeychainAccess()
         #expect(model.readiness.isReady(.password))
         #expect(messages.count == 1)
         messages.removeFirst()(.read(lastText: nil))
@@ -121,12 +123,11 @@ struct SetupTests {
                                checks: SetupChecks(password: { _ in .unreadable(.denied(errSecInteractionNotAllowed)) }, messages: { $0(.read(lastText: nil)) },
                                                    notifications: { $0(.enabled) }),
                                appVersion: "test", storePassword: { _, _ in },
-                               authorizePassword: { _ in
+                               allowAccess: { _, _ in
                                    duringDialog.append(broughtBack.count)
-                                   if refuse { throw KVPNError.message("User interaction is not allowed.") }
-                                   return "synthetic"
+                                   return refuse ? (.denied, nil) : (.lasting, "synthetic")
                                }, handOff: handOff)
-        try model.allowKeychainAccess()
+        model.allowKeychainAccess()
         #expect(broughtBack == [settings])
         // Not back after the first request: the return is asked again, once, and no more when the window is back.
         #expect(later.count == HandOff.retryDelays.count)
@@ -134,7 +135,7 @@ struct SetupTests {
         later = []
         #expect(broughtBack == [settings, settings])
         refuse = true
-        #expect(throws: KVPNError.self) { try model.allowKeychainAccess() }
+        #expect(model.allowKeychainAccess() == .denied)
         #expect(broughtBack == [settings, settings, settings])
         later.forEach { $0() }
         later = []
@@ -145,7 +146,7 @@ struct SetupTests {
         #expect(duringDialog == [0, 2])
         // A window that closed meanwhile, such as the panel, stays closed.
         settings.orderOut(nil)
-        try? model.allowKeychainAccess()
+        model.allowKeychainAccess()
         #expect(broughtBack.count == 4)
     }
 
@@ -157,14 +158,14 @@ struct SetupTests {
         var authorized = false
         let checks = SetupChecks(password: { _ in authorized ? .readable : .unreadable(.denied(errSecInteractionNotAllowed)) }, messages: { $0(.read(lastText: nil)) },
                                  notifications: { $0(.enabled) })
-        let model = Self.model(fixture, checks: checks, authorizePassword: { name in
+        let model = Self.model(fixture, checks: checks, allowAccess: { name, _ in
             #expect(name == "synthetic")
             authorized = true
-            return "synthetic"
+            return (.lasting, "synthetic")
         })
         let before = fixture.requests
         model.refresh()
-        try model.allowKeychainAccess()
+        model.allowKeychainAccess()
         #expect(model.readiness.readyToConnect)
         // Setup sends no helper request of its own (RDY-1).
         #expect(fixture.requests == before)
@@ -271,13 +272,11 @@ struct SetupTests {
         let fixture = ControllerFixture()
         var refuse = false
         let checks = SetupChecks(password: { _ in .readable }, messages: { $0(.read(lastText: nil)) }, notifications: { $0(.enabled) })
-        let model = Self.model(fixture, checks: checks, authorizePassword: { _ in
-            if refuse { throw KVPNError.message("Keychain access was denied.") }
-            return "synthetic"
-        }, sendTestAlert: { _, done in done(true) })
+        let model = Self.model(fixture, checks: checks, allowAccess: { _, _ in refuse ? (.denied, nil) : (.lasting, "synthetic") },
+                               sendTestAlert: { _, done in done(true) })
         model.refresh()
         model.sendTestNotification()
-        try model.allowKeychainAccess()
+        model.allowKeychainAccess()
         // Clear Activity reports its failure through the same call from its view.
         model.report("Saved activity could not be cleared.", in: .activity)
         fixture.saveError = KVPNError.message("Preferences could not be written.")
@@ -285,7 +284,7 @@ struct SetupTests {
         fixture.saveError = nil
         #expect(Set(model.feedback.keys) == Set(FeedbackPlace.allCases))
         #expect(model.feedback[.testNotification]?.text == "macOS accepted the test. Look for a banner.")
-        #expect(model.feedback[.account]?.text == "Keychain access is ready.")
+        #expect(model.feedback[.account]?.text == KeychainAllowance.lasting.sentence)
         let since = fixture.now
         for feedback in model.feedback.values {
             #expect(feedback.since == since)
@@ -296,8 +295,8 @@ struct SetupTests {
         // The next action in the same place replaces its feedback, and its time starts again.
         fixture.now.addTimeInterval(30)
         refuse = true
-        #expect(throws: KVPNError.self) { try model.allowKeychainAccess() }
-        #expect(model.feedback[.account] == Feedback(text: "Keychain access was denied.", since: fixture.now))
+        #expect(model.allowKeychainAccess() == .denied)
+        #expect(model.feedback[.account] == Feedback(text: KeychainAllowance.denied.sentence, since: fixture.now))
 
         // Leaving the tab ends every place's feedback, and so does closing Settings.
         model.tab = "account"

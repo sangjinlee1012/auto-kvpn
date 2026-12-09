@@ -179,7 +179,7 @@ func standInController(_ settings: AccountSettings) -> Controller {
 /// Setup and Account over `controller` with `checks`, whose Save and Allow Keychain Access never reach the Keychain.
 func standInSetup(_ controller: Controller, checks: SetupChecks) -> SetupModel {
     SetupModel(controller: controller, checks: checks, appVersion: applicationVersion, storePassword: { _, _ in },
-               authorizePassword: { _ in "" })
+               allowAccess: { _, _ in (.lasting, nil) })
 }
 
 /// A saved Activity record of twenty entries over the last week, in a database at `path`, so the Activity tab

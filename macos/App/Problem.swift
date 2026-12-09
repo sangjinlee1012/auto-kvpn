@@ -268,8 +268,8 @@ extension Problem {
             // stays in the renewal evidence, never in the sentence.
             case .denied:
                 return "Auto KVPN was reinstalled, so macOS needs your permission again to read the KAIST password. Open "
-                    + "Account Settings and choose Allow Keychain Access, then Always Allow. You do not need to re-enter the "
-                    + "KAIST password."
+                    + "Account Settings and choose Allow Keychain Access. Choose Allow in the macOS dialog. You do not need "
+                    + "to re-enter the KAIST password."
             case .unreadable: return "The saved KAIST password could not be read. Save it again in Account Settings."
             }
         case .settingsUnreadable(let path, let format?):

@@ -218,7 +218,7 @@ struct DisplayTests {
         #expect(display.renewableSession == nil)
         #expect(display.sentence == "Connected. Renews at " + Self.clock(Self.times.expiresAt) + ". Auto KVPN was reinstalled, "
                 + "so macOS needs your permission again to read the KAIST password. Open Account Settings and choose Allow "
-                + "Keychain Access, then Always Allow. You do not need to re-enter the KAIST password.")
+                + "Keychain Access. Choose Allow in the macOS dialog. You do not need to re-enter the KAIST password.")
     }
 
     /// The status view's one action row: the leading buttons in a fixed order, Disconnect alone at the trailing

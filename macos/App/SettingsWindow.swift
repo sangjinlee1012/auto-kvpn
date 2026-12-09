@@ -342,13 +342,12 @@ struct AccountView: View {
                 // A saved password that needs permission has one step, which comes first. Changing the account is a
                 // different task with its own name, not a second way to the same result.
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Allow access to your saved password").textRole(.sectionHeading)
-                    Text("Your KAIST password for \(model.controller.settings.username) is saved in your Keychain, and macOS "
-                         + "asks before Auto KVPN reads it. Choose Allow Keychain Access…, then Always Allow. Nothing needs "
-                         + "to be typed here. Your Mac password stays with macOS.")
+                    Text("Allow access to your KAIST password").textRole(.sectionHeading)
+                    // The password item's own sentence, so Account and Setup say the same.
+                    Text(model.readiness.detail(.password) + " Nothing needs to be typed here. Your Mac password stays with macOS.")
                         .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     // Its result shows as Account's feedback.
-                    Button("Allow Keychain Access…") { try? model.allowKeychainAccess() }.action(.prominent)
+                    Button("Allow Keychain Access…") { model.allowKeychainAccess() }.action(.prominent)
                 }
                 Divider()
                 if changing { change } else { changeButton }

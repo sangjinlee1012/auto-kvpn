@@ -72,14 +72,20 @@ final class SetupModel: ObservableObject {
     private let probes: SetupChecks
     private let appVersion: String
     private let storePassword: (String, String) throws -> Void
-    private let authorizePassword: (String) throws -> String
+    /// Allow Keychain Access for an account, with a password kept from an earlier attempt whose add failed.
+    private let allowAccess: (String, String?) -> (outcome: KeychainAllowance, password: String?)
+    /// A password whose item was removed to be replaced and could not be added again (`KeychainAllowance.notSaved`).
+    /// Kept in memory until Auto KVPN quits, and added again at the next Allow Keychain Access, so nothing is lost.
+    private var unsaved: (username: String, password: String)?
     private let sendTestAlert: (AlertAvailability, @escaping (Bool) -> Void) -> Void
     /// Saving and allowing the password may show the Keychain's dialog, after which Settings comes back (STA-19).
     private let handOff: HandOff
 
     init(controller: Controller, checks: SetupChecks = SetupChecks(), appVersion: String = applicationVersion,
          storePassword: @escaping (String, String) throws -> Void = { try savePassword($0, username: $1) },
-         authorizePassword: @escaping (String) throws -> String = { try passwordForAccount($0, allowInteraction: true) },
+         allowAccess: @escaping (String, String?) -> (outcome: KeychainAllowance, password: String?) = {
+             allowPasswordAccess(username: $0, kept: $1)
+         },
          sendTestAlert: @escaping (AlertAvailability, @escaping (Bool) -> Void) -> Void = { _, completion in completion(false) },
          handOff: HandOff = .app) {
         self.controller = controller
@@ -87,14 +93,14 @@ final class SetupModel: ObservableObject {
         probes = checks
         self.appVersion = appVersion
         self.storePassword = storePassword
-        self.authorizePassword = authorizePassword
+        self.allowAccess = allowAccess
         self.sendTestAlert = sendTestAlert
     }
 
     /// The one readiness list, from the machine as it is now and the last check round.
     var readiness: Readiness {
-        Readiness(machine: controller.machine, settings: controller.settings, checks: checks, appVersion: appVersion,
-                  now: controller.clock)
+        Readiness(machine: controller.machine, settings: controller.settings, checks: checks,
+                  unsavedPassword: unsaved?.username == controller.settings.username, appVersion: appVersion, now: controller.clock)
     }
 
     var alertAvailability: AlertAvailability { checks.notifications }
@@ -148,6 +154,7 @@ final class SetupModel: ObservableObject {
             let returnToSetup = !readiness.isReady(.password) && !controller.settings.desired
             let name = username.trimmingCharacters(in: .whitespacesAndNewlines)
             try handOff.returning { try storePassword(password, name) }
+            if unsaved?.username == name { unsaved = nil }
             try controller.updateAccount(username: name, realm: realm, savedPassword: password)
             if returnToSetup { tab = "setup" }
             refresh()
@@ -158,19 +165,19 @@ final class SetupModel: ObservableObject {
         }
     }
 
-    /// Explicit macOS authorization resumes a blocked request and preserves a working tunnel. Account's feedback
-    /// says whether access lasts beyond this run, also when this throws.
-    func allowKeychainAccess() throws {
-        do {
-            let password = try handOff.returning { try authorizePassword(controller.settings.username) }
-            controller.keychainAccessAllowed(password: password)
-            refresh()
-            report(readiness.isReady(.password) ? "Keychain access is ready."
-                   : "Available for this run. Choose Always Allow to keep access after reopening the app.", in: .account)
-        } catch {
-            report(error.localizedDescription, in: .account)
-            throw error
-        }
+    /// Allow Keychain Access: macOS asks once, and the password then reads without a dialog (`allowPasswordAccess`).
+    /// A requested connection continues with the password, also when access did not last. Account's feedback says the
+    /// outcome in its one sentence.
+    @discardableResult
+    func allowKeychainAccess() -> KeychainAllowance {
+        let name = controller.settings.username
+        let kept = unsaved.flatMap { $0.username == name ? $0.password : nil }
+        let (outcome, password) = handOff.returning { allowAccess(name, kept) }
+        if case .notSaved = outcome, let password { unsaved = (name, password) } else if password != nil { unsaved = nil }
+        if let password { controller.keychainAccessAllowed(password: password) }
+        refresh()
+        report(outcome.sentence, in: .account)
+        return outcome
     }
 
     /// The Automatic SMS setting. Off: the next sign-in asks for a typed code, and Messages is not read. When it

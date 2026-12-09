@@ -188,10 +188,12 @@ struct Readiness: Equatable {
     }
 
     /// The one derivation of every item. `appVersion` is this app's version, which the helper must share.
-    init(machine: Machine, settings: AccountSettings, checks: ReadinessChecks, appVersion: String, now: Date) {
+    /// `unsavedPassword`: Auto KVPN holds the account's password in memory after adding it to the Keychain failed.
+    init(machine: Machine, settings: AccountSettings, checks: ReadinessChecks, unsavedPassword: Bool = false,
+         appVersion: String, now: Date) {
         var states: [Item: State] = [:]
         states[.helper] = Self.helper(machine.helper, appVersion: appVersion)
-        let password = Self.password(machine, settings: settings, saved: checks.password)
+        let password = Self.password(machine, settings: settings, saved: checks.password, unsaved: unsavedPassword)
         states[.password] = password.state
         states[.notifications] = Self.notifications(checks.notifications)
         if settings.automaticSMS {
@@ -226,8 +228,9 @@ struct Readiness: Equatable {
     }
 
     /// A Keychain warning on a working tunnel is this item's problem, not a connection problem. Also says
-    /// whether a saved password needs permission rather than typing.
-    private static func password(_ machine: Machine, settings: AccountSettings, saved: PasswordCheck?)
+    /// whether a saved password needs permission rather than typing. A password the connection holds in memory is
+    /// ready only while the Keychain also reads it without a dialog, because the next launch reads it from there.
+    private static func password(_ machine: Machine, settings: AccountSettings, saved: PasswordCheck?, unsaved: Bool)
         -> (state: State, needsAccess: Bool) {
         if let failure = settings.loadFailure {
             return (.problem(Shortfall(label: "Saved settings unreadable", detail: failure.sentence, fix: .account)), false)
@@ -238,27 +241,43 @@ struct Readiness: Equatable {
         let ready = State.ready("\(settings.username), \(settings.realm). Saved in your Keychain, and each sign-in reads it without asking.")
         var found = saved
         var readByConnection = false
+        var held = false
         if case .requested(let request) = machine.connection {
             switch request.credential {
-            case .held: return (ready, false)
+            case .held: held = true
             case .unavailable(let problem):
                 found = problem == .missing ? .missing : .unreadable(problem)
                 readByConnection = true
             case .notRead: break
             }
         }
+        if unsaved, found == .missing || found == nil {
+            return (.problem(Shortfall(label: "KAIST password not saved",
+                detail: "Saving the KAIST password in your Keychain failed, so Auto KVPN keeps it in memory until it quits. "
+                    + "Choose Allow Keychain Access… to save it again.", fix: .account)), true)
+        }
         switch found {
         case .readable?: return (ready, false)
+        case nil: return (held ? ready : .checking, false)
         case .missing?:
+            if held {
+                return (.problem(Shortfall(label: "KAIST password not saved",
+                    detail: "No KAIST password is saved for \(settings.username). Auto KVPN keeps the one it read in memory "
+                        + "until it quits. Enter it in Account to save it.", fix: .account)), false)
+            }
             return (.problem(Shortfall(label: "KAIST password not saved",
                 detail: "No KAIST password is saved for \(settings.username). Enter it in Account.", fix: .account)), false)
         case .unreadable(let problem)?:
+            if held {
+                return (.problem(Shortfall(label: "KAIST password kept for this run only",
+                    detail: "macOS allowed one read, so Auto KVPN keeps the KAIST password in memory until it quits, and the "
+                        + "next launch asks again. Choose Allow Keychain Access… to keep access.", fix: .account)), true)
+            }
             // A read the connection itself tried names its cause, such as a reinstall. The check round's silent
             // read only knows that macOS would ask.
             let detail = !readByConnection ? "Your KAIST password is saved, and macOS asks before Auto KVPN reads it. "
-                + "Open Account and choose Allow Keychain Access." : Problem.keychain(problem).sentence
+                + "Choose Allow Keychain Access…, then Allow in the macOS dialog." : Problem.keychain(problem).sentence
             return (.problem(Shortfall(label: "KAIST password not readable", detail: detail, fix: .account)), true)
-        case nil: return (.checking, false)
         }
     }
 

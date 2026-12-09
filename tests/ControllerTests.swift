@@ -1110,9 +1110,9 @@ struct ControllerTests {
         } else {
             let checks = SetupChecks(password: { _ in .readable }, messages: { $0(.read(lastText: nil)) },
                                      notifications: { $0(.enabled) })
-            let model = SetupModel(controller: fixture.controller, checks: checks, authorizePassword: { _ in "synthetic" },
+            let model = SetupModel(controller: fixture.controller, checks: checks, allowAccess: { _, _ in (.lasting, "synthetic") },
                                    handOff: .none)
-            try model.allowKeychainAccess()
+            model.allowKeychainAccess()
         }
         #expect(fixture.authentication.starts == 1)
         #expect(fixture.authentication.cancellations == cancellations)

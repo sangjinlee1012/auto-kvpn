@@ -62,7 +62,7 @@ struct ReadinessTests {
                                                            messages: nil, notifications: .enabled))
         #expect(locked.problems.first?.shortfall.label == "KAIST password not readable")
         #expect(locked.detail(.password) == "Your KAIST password is saved, and macOS asks before Auto KVPN reads it. "
-            + "Open Account and choose Allow Keychain Access.")
+            + "Choose Allow Keychain Access…, then Allow in the macOS dialog.")
         #expect(locked.savedPasswordNeedsAccess)
         #expect(locked.fix(.password) == .account && missing.fix(.password) == .account)
 
@@ -78,6 +78,30 @@ struct ReadinessTests {
         machine.connection = .requested(request)
         #expect(!Self.readiness(machine, checks: ReadinessChecks(password: .missing, messages: nil, notifications: .enabled))
             .savedPasswordNeedsAccess)
+    }
+
+    /// A password the connection holds in memory is ready only while the Keychain reads it without a dialog too,
+    /// because the next launch reads it from there. Otherwise the item says that the copy lasts until Auto KVPN quits.
+    /// Checks RDY-1.
+    @Test func aPasswordHeldOnlyInMemoryIsNotReady() {
+        var machine = Self.machine(requested: true)
+        var request = Requested(phase: .observing)
+        request.credential = .held
+        machine.connection = .requested(request)
+        #expect(Self.readiness(machine, checks: Self.healthy).isReady(.password))
+        let oneRead = Self.readiness(machine, checks: ReadinessChecks(password: .unreadable(.denied(-25337)), messages: nil,
+                                                                     notifications: .enabled))
+        #expect(oneRead.problems.first?.shortfall.label == "KAIST password kept for this run only")
+        #expect(oneRead.detail(.password).contains("in memory until it quits"))
+        #expect(oneRead.savedPasswordNeedsAccess)
+        #expect(!oneRead.readyToConnect)
+        // Adding the password again failed after its item was removed: Auto KVPN holds it, and says so.
+        let unsaved = Readiness(machine: Self.machine(), settings: AccountSettings(username: "synthetic"),
+                                checks: ReadinessChecks(password: .missing, messages: nil, notifications: .enabled),
+                                unsavedPassword: true, appVersion: "test", now: Self.now)
+        #expect(unsaved.problems.first?.shortfall.label == "KAIST password not saved")
+        #expect(unsaved.detail(.password).contains("keeps it in memory until it quits"))
+        #expect(unsaved.savedPasswordNeedsAccess)
     }
 
     /// Checks RDY-1.
