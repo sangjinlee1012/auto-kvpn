@@ -16,6 +16,8 @@ struct ReachableStatesTests {
             // Nothing is requested. Only a Disconnect that could not be saved is chosen again.
             return display.problem == .choiceNotSaved(.disconnect) ? "Disconnect" : nil
         case .requested(let request):
+            // A helper that does not answer, or speaks another version, cannot end a request.
+            if machine.helper.problem != nil { return nil }
             switch request.phase {
             case .signingIn(let signIn) where signIn.step != .started:
                 if case .awaitingConsent = signIn.step { return "Keep Other Session" }
@@ -38,7 +40,7 @@ struct ReachableStatesTests {
     static let controlNames = ["Connect", "Disconnect", "Retry Now", "Request New Code", "Sign In Again", "Stop Trying",
                                "Cancel Sign-in", "Keep Other Session", "Replace Other Session", "Enter Verification Code",
                                "Renew Session", "Allow Keychain Access", "Open Account Settings", "Open Network Settings",
-                               "Open Full Disk Access Settings", "Repair Installation", "Open Installation Help"]
+                               "Open Full Disk Access Settings", "Restart Helper", "Open Installation Help"]
 
     /// The controls `sentence` tells the person to choose: "choose Retry Now", and "Open Account Settings and".
     static func named(in sentence: String) -> Set<String> {
@@ -61,7 +63,8 @@ struct ReachableStatesTests {
             let display = Display(state.machine, at: state.now)
             let controls = ExploredControl.offered(display)
             let titles = controls.map(title)
-            let forward = controls.filter { $0.kind != .end }
+            // Disconnect chosen again after its choice could not be saved is the way forward, because it saves it.
+            let forward = controls.filter { $0.kind != .end || display.problem == .choiceNotSaved(.disconnect) }
 
             // 1. A way forward: Off offers Connect, a state that needs the person offers more than ending it, and every
             // other state goes on by itself.

@@ -962,7 +962,14 @@ struct ControllerTests {
         fixture.advance(10)
         #expect(fixture.controller.display.mover == .appOrPerson(.helper))
         #expect(fixture.controller.display.title == "Helper stopped")
-        #expect(fixture.controller.display.problem?.fix == .repairHelper)
+        #expect(fixture.controller.display.problem?.fix == .restartHelper)
+        #expect(Fix.restartHelper.title == "Restart Helper…" && Fix.restartHelper.rawValue == "repair-helper")
+        // Nothing that needs the helper is offered while it is silent, and quitting still names what is held.
+        #expect(fixture.controller.display.end == nil)
+        #expect(!fixture.controller.display.actions.contains(.connect))
+        #expect(fixture.controller.display.renewableSession == nil)
+        #expect(fixture.controller.display.actions.contains(.retryNow))
+        #expect(fixture.controller.display.quit == .disconnects)
         fixture.advance(10)
         #expect(fixture.controller.display.connection == .connected)
     }

@@ -243,6 +243,22 @@ struct RenderViews {
             request.credential = .unavailable(.denied(-25337))
             keychainLost.connection = .requested(request)
         }
+        // The code wait in its first 20 s, Connecting while Messages is read.
+        let codeWait = machine(signingIn(.awaitingCode(CodeWait(
+            deadline: now.addingTimeInterval(SignIn.attemptLength - 10), prompt: WorkID(value: 8),
+            textDueAt: now.addingTimeInterval(10), entry: .automatic(late: false)))))
+        // A helper that missed three status requests in a row, and one of another protocol version.
+        var helperStopped = machine(.blocked(Blocked(problem: .helperUnanswered)))
+        helperStopped.helper.unanswered = HelperLink.unansweredLimit
+        var reinstall = machine(.blocked(Blocked(problem: .helperIncompatible(found: FormatVersion(major: 1, minor: 0)))))
+        reinstall.helper.compatibility = .incompatible(found: FormatVersion(major: 1, minor: 0))
+        var fullRoutes = machine(connected)
+        if case .requested(var request) = fullRoutes.connection, case .connected(let up) = request.phase {
+            var network = up.network
+            network.routes = .full
+            request.phase = .connected(Connected(tunnel: up.tunnel, network: network, since: up.since, probe: up.probe))
+            fullRoutes.connection = .requested(request)
+        }
         var disconnecting = machine(nil)
         disconnecting.connection = .disconnecting(Disconnecting(stop: WorkID(value: 4), choiceProblem: nil))
         let panels: [(String, StatusSnapshot)] = [
@@ -252,12 +268,17 @@ struct RenderViews {
             ("status-setup-required", snapshot(machine(nil), readiness: readiness((.password, .problem(passwordMissing))))),
             ("status-connecting", snapshot(machine(signingIn(.started)))),
             ("status-waiting", snapshot(offline)),
-            ("status-action-required-late-text", snapshot(lateText)),
+            ("status-code-wait", snapshot(codeWait)),
+            ("status-waiting-for-sms-code", snapshot(lateText)),
+            ("status-helper-stopped", snapshot(helperStopped)),
+            ("status-reinstall-needed", snapshot(reinstall)),
             ("status-action-required-widest-row", snapshot(typedWithoutMessages)),
             ("status-replace-session", snapshot(consent)),
             ("status-renewing", snapshot(machine(signingIn(.started), renewal: true))),
             ("status-connected-readiness-problem", snapshot(machine(connected), readiness: readiness((.notifications, .problem(notificationsOff))))),
             ("status-connected-history", snapshot(machine(connected), statistics: history())),
+            // Full routing: the traffic line says that all internet traffic uses the VPN.
+            ("status-connected-full-routes", snapshot(fullRoutes)),
             // A reinstall lost Keychain access while connected: the renewal it stops, and the control that shows macOS's
             // dialog at once. The readiness line does not offer it a second time.
             ("status-connected-keychain", snapshot(keychainLost, readiness: readiness((.password, .problem(Readiness.Shortfall(

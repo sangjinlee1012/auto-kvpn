@@ -222,7 +222,7 @@ struct Readiness: Equatable {
         guard status.build.version == appVersion else {
             return .problem(Shortfall(label: "System helper of another version",
                 detail: "The system helper is version \(status.build.version) and this app is \(appVersion). "
-                    + "Run the installer to update both together.", fix: .reinstall))
+                    + Problem.reinstallStep, fix: .reinstall))
         }
         return .ready("Installed and running. It starts the tunnel and sets its routes.")
     }

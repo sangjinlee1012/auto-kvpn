@@ -113,7 +113,7 @@ struct ReadinessTests {
                                                            notifications: .off))
         #expect(Set(worst.states.keys) == Set(Readiness.Item.allCases))
         #expect(worst.problems.map(\.item) == [.helper, .password, .messagesAccess, .notifications])
-        #expect(worst.fix(.helper) == .repairHelper)
+        #expect(worst.fix(.helper) == .restartHelper)
         #expect(worst.fix(.password) == .account)
         #expect(worst.fix(.messagesAccess) == .fullDiskAccess)
         #expect(worst.fix(.notifications) == .notificationSettings)
@@ -150,7 +150,7 @@ struct ReadinessTests {
         incompatible.helper.compatibility = .incompatible(found: FormatVersion(major: 999, minor: 0))
         var otherBuild = HelperStatus.stopped
         otherBuild.build.version = "0.3.17"
-        for (machine, fix) in [(unanswered, Fix.repairHelper), (incompatible, .reinstall),
+        for (machine, fix) in [(unanswered, Fix.restartHelper), (incompatible, .reinstall),
                                (Self.machine(helper: otherBuild), .reinstall)] {
             let readiness = Self.readiness(machine)
             #expect(readiness.fix(.helper) == fix)
@@ -158,7 +158,7 @@ struct ReadinessTests {
             #expect(!readiness.readyToConnect)
         }
         #expect(Self.readiness(Self.machine(helper: otherBuild)).detail(.helper)
-                == "The system helper is version 0.3.17 and this app is test. Run the installer to update both together.")
+                == "The system helper is version 0.3.17 and this app is test. " + Problem.reinstallStep)
         // Versions with build metadata: app and helper of one build match, of two builds of one tag do not.
         var tagged = HelperStatus.stopped
         tagged.build.version = "0.4.0+3.g1a2b3c4"

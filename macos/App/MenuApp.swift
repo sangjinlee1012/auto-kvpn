@@ -374,7 +374,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             // A captive network answers this page with its own sign-in page.
             NSWorkspace.shared.open(URL(string: "http://captive.apple.com/hotspot-detect.html")!)
         case .networkSettings: NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Network-Settings.extension")!)
-        case .repairHelper: repairHelper()
+        case .restartHelper: restartHelper()
         case .reinstall:
             if let url = Bundle.main.url(forResource: "installation", withExtension: "html") { NSWorkspace.shared.open(url) }
         case .allowNotifications:
@@ -394,7 +394,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     }
 
     /// Restart the installed system helper. macOS asks for an administrator in its own dialog.
-    private func repairHelper() {
+    private func restartHelper() {
         let commands = "/bin/launchctl bootstrap system /Library/LaunchDaemons/local.auto-kvpn.helper.plist 2>/dev/null; "
             + "/bin/launchctl kickstart -k system/local.auto-kvpn.helper"
         if administrator(commands, prompt: "Auto KVPN restarts its system helper.") {

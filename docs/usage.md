@@ -156,7 +156,7 @@ These operations never return passwords, cookies or SMS codes. They do not grant
   ```
 
   It holds no cookies, codes, passwords, user names or phone numbers. It does hold IP addresses and times, in at most two files of 1 MiB each.
-- **Helper unavailable:** a busy Mac can delay the helper's reply, so Auto KVPN reports it only after three status checks in a row go unanswered, about 30 seconds. If it stays unavailable, use **Repair Installation…**. An incompatible helper needs the [upgrade procedure](installation.md#upgrade) so that both components match.
+- **Helper stopped:** a busy Mac can delay the helper's reply, so Auto KVPN reports it only after three status checks in a row go unanswered, about 30 seconds, and goes on by itself when it answers again. Until then Connect, **Renew Session…** and the button that ends the request are withheld. **Restart Helper…** restarts it with your administrator password. **Reinstall needed** means the helper is from another version: run `./scripts/install.sh` again, as the [upgrade procedure](installation.md#upgrade) says.
 - **Removal or update failed:** follow [installation recovery](installation.md#failed-upgrades-and-downgrades). Keep any reported backup until recovery is complete.
 
 When reporting a problem, include the app, helper and runtime versions, the macOS version, the network type, the expected result, the observed state and steps to reproduce it. For a renewal problem, include its outcome and **Renewal Details**. Diagnostic messages and status may include network names, addresses or account details, so review and redact them first. Never share passwords, SMS codes, cookies, raw sign-in responses or Messages files.

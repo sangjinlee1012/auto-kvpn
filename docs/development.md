@@ -75,7 +75,11 @@ Each picture has the size the app gives the view: its content's own size, within
 | `status-disconnecting-*.png` | A stop the helper has not confirmed, headed **Disconnecting…**, with **Connect** |
 | `status-connecting-*.png` | Connecting during a sign-in before its SMS request, with **Stop Trying** alone at the right of the action row |
 | `status-waiting-*.png` | Waiting while the internet does not answer, with **Open Network Settings…**, **Retry Now** and **Stop Trying** |
-| `status-action-required-late-text-*.png` | Action required when the KVPN text is late, with **Enter Verification Code…**, the deadline and **Cancel Sign-in** |
+| `status-code-wait-*.png` | Connecting in the first 20 s of the SMS code wait, with **Enter Verification Code…**, the deadline and **Cancel Sign-in** |
+| `status-waiting-for-sms-code-*.png` | **Waiting for the SMS code** in amber when the KVPN text is late, with **Enter Verification Code…**, the deadline and **Cancel Sign-in** |
+| `status-helper-stopped-*.png` | **Helper stopped** in amber, with **Restart Helper…** and **Retry Now** and no end control |
+| `status-reinstall-needed-*.png` | **Reinstall needed** in red, with the install command, **Open Installation Help** and **Retry Now** |
+| `status-connected-full-routes-*.png` | Connected with full routing: the traffic line for all internet traffic |
 | `status-action-required-widest-row-*.png` | The widest action row, **Open Full Disk Access Settings…** and **Enter Verification Code…** beside **Cancel Sign-in**, continued on a second line |
 | `status-replace-session-*.png` | A session confirmation, with **Replace Other Session** and **Keep Other Session** |
 | `status-renewing-*.png` | Renewing during a renewal's sign-in |

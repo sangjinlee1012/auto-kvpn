@@ -272,9 +272,12 @@ struct Display: Equatable {
     /// Whether a route comparison runs, and the feedback of the last request for one while it is current.
     let comparing: Bool
     let comparisonNote: Feedback?
+    /// What ending the request would cost, whether or not the end control is offered now.
+    private let held: EndControl?
 
     init(_ machine: Machine, at now: Date) {
         let mover = machine.mover
+        held = EndControl(machine)
         let shown = Shown(machine, mover: mover, at: now)
         let actions = Self.actions(machine, shown, at: now)
         connection = shown.connection
@@ -312,9 +315,10 @@ struct Display: Equatable {
 
     // MARK: Reading the actions
 
-    /// What quitting ends, which names the quit control and its question, as the end control is named by its cost.
+    /// What quitting ends, which names the quit control and its question, as the end control is named by its cost. It
+    /// is what is held, also while a silent helper withholds the end control.
     var quit: QuitCost {
-        switch end {
+        switch held {
         case .disconnect?: return .disconnects
         // At KAIST's question about another session the SMS code is already used, so quitting loses that sign-in.
         case .cancelSignIn?, .keepOtherSession?: return .cancelsSignIn
@@ -380,7 +384,7 @@ struct Display: Equatable {
         case .enterCode: return actions.first { if case .enterCode = $0 { return true }; return false }
         case .replaceSession: return actions.first { if case .replaceOtherSession = $0 { return true }; return false }
         case .restartReplacement: return actions.contains(.signInAgain) ? .signInAgain : nil
-        case .fullDiskAccess, .messages, .account, .signInPage, .networkSettings, .repairHelper, .reinstall,
+        case .fullDiskAccess, .messages, .account, .signInPage, .networkSettings, .restartHelper, .reinstall,
              .allowNotifications, .notificationSettings, .allowKeychainAccess:
             return nil
         }
@@ -389,7 +393,7 @@ struct Display: Equatable {
     private static func isControl(_ fix: Fix) -> Bool {
         switch fix {
         case .enterCode, .replaceSession, .restartReplacement: return true
-        case .fullDiskAccess, .messages, .account, .signInPage, .networkSettings, .repairHelper, .reinstall,
+        case .fullDiskAccess, .messages, .account, .signInPage, .networkSettings, .restartHelper, .reinstall,
              .allowNotifications, .notificationSettings, .allowKeychainAccess:
             return false
         }
@@ -418,8 +422,9 @@ private struct Shown {
     init(_ machine: Machine, mover: Mover, at now: Date) {
         switch machine.connection {
         case .off(let off):
-            guard let problem = off.problem else { self.init(.off, "Disconnected."); return }
-            self.init(problem)
+            if let problem = off.problem { self.init(problem); return }
+            if let problem = machine.helper.problem { self.init(problem); return }
+            self.init(.off, "Disconnected.")
         case .disconnecting(let stopping):
             self.init(disconnecting: stopping, machine)
         case .requested(let request):
@@ -444,11 +449,7 @@ private struct Shown {
             return
         }
         if let problem = machine.helper.problem {
-            if case .helperIncompatible = problem {
-                self.init(.waiting, problem.sentence + " Until then it is not known whether the tunnel stopped.", problem)
-            } else {
-                self.init(.waiting, "The system helper does not answer, so it is not known whether the tunnel stopped.", problem)
-            }
+            self.init(.waiting, "It is not known whether the tunnel stopped. " + problem.sentence, problem)
             return
         }
         if let refusal = stopping.refused {
@@ -541,13 +542,21 @@ extension Display {
     fileprivate static func actions(_ machine: Machine, _ shown: Shown, at now: Date) -> Set<Action> {
         var actions = Set<Action>()
         var phase: Phase?
-        if let end = EndControl(machine) { actions.insert(.end(end)) }
+        // A helper that does not answer, or speaks another version, can neither start, stop nor renew a tunnel, so
+        // the controls that need it are not offered. Its restart, the reinstall steps and Retry Now remain.
+        let helperWorks = machine.helper.problem == nil
+        // Disconnect offered again while nothing is requested saves the choice, which needs no helper.
+        var requested = false
+        if case .requested = machine.connection { requested = true }
+        if helperWorks || !requested, let end = EndControl(machine) { actions.insert(.end(end)) }
+        // Connect chosen again after its choice could not be saved saves it, which needs no helper.
+        let connectSaves = shown.problem == .choiceNotSaved(.connect)
         switch machine.connection {
         case .off:
-            actions.insert(.connect)
+            if helperWorks || connectSaves { actions.insert(.connect) }
         case .disconnecting(let stopping):
             // A new request is always possible, and the machine decides from the helper's next status.
-            actions.insert(.connect)
+            if helperWorks || connectSaves { actions.insert(.connect) }
             // When the helper did not finish the stop, Retry Now sends it again, as the helper's sentence asks.
             if stopping.stop == nil, machine.mover != .app, let problem = shown.problem,
                problem != stopping.choiceProblem {
@@ -555,7 +564,7 @@ extension Display {
             }
         case .requested(let request):
             phase = request.phase
-            if case .connected = request.phase, machine.environment.awake, request.renewal == nil,
+            if helperWorks, case .connected = request.phase, machine.environment.awake, request.renewal == nil,
                case .held(let times)? = machine.helper.status?.session, !request.credential.isUnavailable {
                 actions.insert(.renewSession(times))
             }
@@ -662,7 +671,9 @@ extension Machine {
     /// Who moves the connection forward from the state it is in: the one owner of the classification (`Mover`).
     var mover: Mover {
         switch connection {
-        case .off(let off): return off.problem == nil ? .settled : .person(.action)
+        case .off(let off):
+            if off.problem != nil { return .person(.action) }
+            return helper.problem?.mover ?? .settled
         case .disconnecting(let stopping):
             if stopping.choiceProblem != nil { return .person(.action) }
             // Cleanup the helper retries by itself ends by itself. Any other failure needs Retry Now's stop.

@@ -145,7 +145,9 @@ enum Fix: String {
     case account
     case signInPage = "sign-in-page"
     case networkSettings = "network-settings"
-    case repairHelper = "repair-helper"
+    /// Restart the installed helper with the administrator password. The raw value is the name `status --json`
+    /// reports, so it keeps its earlier name.
+    case restartHelper = "repair-helper"
     case reinstall
     case replaceSession = "replace-session"
     case restartReplacement = "restart-replacement"
@@ -164,7 +166,7 @@ enum Fix: String {
         case .account: return "Open Account Settings…"
         case .signInPage: return "Open Network Sign-in Page"
         case .networkSettings: return "Open Network Settings…"
-        case .repairHelper: return "Repair Installation…"
+        case .restartHelper: return "Restart Helper…"
         case .reinstall: return "Open Installation Help"
         case .replaceSession: return "Replace Other Session"
         case .restartReplacement: return "Sign In Again"
@@ -198,9 +200,9 @@ extension Problem {
         case .captivePortal: return .signInPage
         case .noAccount, .settingsUnreadable: return .account
         case .keychain(let problem): return problem.fix
-        case .helperUnanswered: return .repairHelper
+        case .helperUnanswered: return .restartHelper
         case .helperIncompatible: return .reinstall
-        case .helperRefused(let refusal): return refusal == .sessionRequired ? nil : .repairHelper
+        case .helperRefused(let refusal): return refusal == .sessionRequired ? nil : .restartHelper
         case .network(let failure): return failure == .runtimeUnavailable ? .reinstall : nil
         case .signIn(let failure):
             switch failure {
@@ -308,18 +310,19 @@ extension Problem {
                 + "space and choose Disconnect again."
         case .signIn(let failure): return failure.sentence
         case .helperUnanswered:
-            return "The Auto KVPN system helper did not answer. If it still does not answer, repair the installation."
+            return "Auto KVPN's system helper is not answering, so the connection cannot be changed or checked."
         case .helperIncompatible(let found):
-            let helper = found.map { "speaks protocol \($0)" } ?? "does not state its protocol"
-            return "The system helper \(helper) and this app speaks \(FormatVersions.helperProtocol). Run the installer to update both together."
+            let helper = found.map { "protocol \($0)" } ?? "no stated protocol"
+            return "The system helper is from another version of Auto KVPN (\(helper), this app \(FormatVersions.helperProtocol)). "
+                + Self.reinstallStep
         case .helperRefused(let refusal):
             switch refusal {
             case .sessionRequired: return "A new sign-in is required."
             case .invalidRequest, .unsupportedOperation:
-                return "The system helper refused the app's request. Run the installer to update both together."
-            case .notPermitted: return "The system helper refused the app's request. Repair the installation."
+                return "The system helper refused the app's request. " + Self.reinstallStep
+            case .notPermitted: return "The system helper refused the app's request. Choose Restart Helper…"
             case .operationFailed:
-                return "The system helper could not complete the request. If this keeps happening, repair the installation."
+                return "The system helper could not complete the request. If this keeps happening, choose Restart Helper…"
             }
         case .network(let failure): return failure.sentence
         case .kaistSilent:
@@ -390,6 +393,9 @@ extension Problem {
 }
 
 extension Problem {
+    /// The one way to install the app and the helper together, which no button can do.
+    static let reinstallStep = "Reinstall both: in Terminal, run ./scripts/install.sh in the folder you cloned Auto KVPN into."
+
     /// Where a person reports a failure that repeats and that the app cannot diagnose, without the https:// prefix so
     /// that it fits a sentence.
     static let reportPlace = "github.com/sangjinlee1012/auto-kvpn/issues"

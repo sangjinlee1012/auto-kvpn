@@ -106,7 +106,7 @@ struct DisplayTests {
             connection: .actionRequired, sentence: nil, problem: .keychain(.denied(-25293)), fix: .allowKeychainAccess,
             actions: base, end: .stopTrying, held: false),
         Row(name: "blocked by the helper", phase: .blocked(Blocked(problem: .helperUnanswered)), connection: .waiting,
-            sentence: nil, problem: .helperUnanswered, fix: .repairHelper, actions: base.union([.retryNow]), end: .stopTrying, held: false),
+            sentence: nil, problem: .helperUnanswered, fix: .restartHelper, actions: base.union([.retryNow]), end: .stopTrying, held: false),
         Row(name: "asleep", phase: .asleep(Asleep(since: now, holding: nil)), connection: .waiting, sentence: nil,
             problem: .asleep, fix: nil, actions: base, end: .disconnect),
     ]
