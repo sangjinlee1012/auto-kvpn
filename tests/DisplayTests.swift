@@ -143,6 +143,9 @@ struct DisplayTests {
         #expect(display.fix == row.fix)
         #expect(display.actions == row.actions.union([.end(row.end)]))
         #expect(display.end == row.end)
+        // The quit control is named by the same cost as the end control.
+        let quit: QuitCost = row.end == .disconnect ? .disconnects : row.end == .cancelSignIn ? .cancelsSignIn : .nothing
+        #expect(display.quit == quit)
     }
 
     /// Off and a stop the helper has not confirmed offer Connect and no end control. The stop has its own headline.

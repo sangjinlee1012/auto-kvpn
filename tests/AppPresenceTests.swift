@@ -60,9 +60,13 @@ struct AppPresenceTests {
         #expect(AppPresence.menuBar.termination(quitChosen: false, systemEnding: false) == .terminate)
         #expect(AppPresence.dockAndWindow.termination(quitChosen: false, systemEnding: false) == .ask)
         #expect(AppPresence.both.termination(quitChosen: false, systemEnding: false) == .ask)
-        let question = AppPresence.quitConfirmation()
+        let question = AppPresence.quitConfirmation(.disconnects)
         #expect(question.messageText == "Quit Auto KVPN and disconnect KVPN?")
         #expect(question.buttons.map(\.title) == ["Cancel", "Quit and Disconnect"])
+        // The quit control and its question are named by what quitting ends.
+        #expect(QuitCost.allCases.map(\.title) == ["Quit and Disconnect", "Quit and Cancel Sign-in", "Quit"])
+        #expect(AppPresence.quitConfirmation(.cancelsSignIn).buttons.map(\.title) == ["Cancel", "Quit and Cancel Sign-in"])
+        #expect(AppPresence.quitConfirmation(.nothing).messageText == "Quit Auto KVPN?")
     }
 
     /// The Dock menu offers the status's end control, named as there, or Connect, then Renew Session… and Settings…,

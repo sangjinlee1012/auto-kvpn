@@ -82,6 +82,44 @@ enum EndControl: CaseIterable {
     }
 }
 
+/// What quitting the app costs, decided from the end control, so the footer's quit control, the question it asks
+/// and the Dock's Quit say the same thing.
+enum QuitCost: CaseIterable {
+    /// A session is held: quitting logs out, and the next Connect signs in with a new SMS code.
+    case disconnects
+    /// A sign-in has requested an SMS code: quitting wastes that code.
+    case cancelsSignIn
+    /// Nothing is held or requested: quitting costs nothing.
+    case nothing
+
+    /// The quit control's name.
+    var title: String {
+        switch self {
+        case .disconnects: return "Quit and Disconnect"
+        case .cancelsSignIn: return "Quit and Cancel Sign-in"
+        case .nothing: return "Quit"
+        }
+    }
+
+    /// The question asked before quitting.
+    var question: String {
+        switch self {
+        case .disconnects: return "Quit Auto KVPN and disconnect KVPN?"
+        case .cancelsSignIn: return "Quit Auto KVPN and cancel the sign-in?"
+        case .nothing: return "Quit Auto KVPN?"
+        }
+    }
+
+    /// What the question explains.
+    var explanation: String {
+        switch self {
+        case .disconnects: return "Auto KVPN keeps KVPN connected only while it runs. The next Connect needs a new SMS code. To keep the connection, close the window instead."
+        case .cancelsSignIn: return "The SMS code that was requested is not used. The next Connect requests a new one."
+        case .nothing: return "Auto KVPN stays off until you open it again."
+        }
+    }
+}
+
 /// A control that acts on the connection. Each carries what the person saw, so a click acts only on that
 /// (STA-3): the session to renew, the sign-in to continue, the code prompt to answer.
 enum Action: Hashable {
@@ -194,6 +232,15 @@ struct Display: Equatable {
     }
 
     // MARK: Reading the actions
+
+    /// What quitting ends, which names the quit control and its question, as the end control is named by its cost.
+    var quit: QuitCost {
+        switch end {
+        case .disconnect?: return .disconnects
+        case .cancelSignIn?: return .cancelsSignIn
+        case .keepOtherSession?, .stopTrying?, nil: return .nothing
+        }
+    }
 
     /// The end control the state offers, named by what ending costs.
     var end: EndControl? {

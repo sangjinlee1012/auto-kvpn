@@ -88,13 +88,14 @@ enum AppPresence: String, CaseIterable, Identifiable {
         case ask
     }
 
-    /// The question that ⌘Q and the Dock's Quit ask. Its second button quits and disconnects.
-    static func quitConfirmation() -> NSAlert {
+    /// The question asked before a quit that costs something, and by ⌘Q and the Dock's Quit, named by what
+    /// quitting ends. Its second button quits.
+    static func quitConfirmation(_ cost: QuitCost) -> NSAlert {
         let alert = NSAlert()
-        alert.messageText = "Quit Auto KVPN and disconnect KVPN?"
-        alert.informativeText = "Auto KVPN keeps KVPN connected only while it runs. To keep the connection, close the window instead."
+        alert.messageText = cost.question
+        alert.informativeText = cost.explanation
         alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Quit and Disconnect")
+        alert.addButton(withTitle: cost.title)
         return alert
     }
 }

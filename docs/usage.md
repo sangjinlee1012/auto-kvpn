@@ -41,7 +41,7 @@ The app keeps the KAIST password in memory while a connection is requested, incl
 
 The status window shows the same status as the panel, with the same controls. Its title names the state, such as "Auto KVPN: Connected", and the Dock icon carries the state's shield on a white badge, green or amber as in the menu bar. The window stays open while you work in other apps, keeps its place and width between launches, and can be made wider, up to 800 points, for a wider history bar. Its height follows its content: opening a section makes it taller below the heading you clicked and closing one makes it shorter, so the heading stays under the pointer. Where the screen is too short for everything, the window stops at the screen's bottom and scrolls. A notification click shows the status in the window when there is one, otherwise in the panel.
 
-Closing the window keeps the app and the connection running, and the Dock icon keeps showing the state. Click the Dock icon, or open Auto KVPN from Finder or Spotlight, to show the window again. The Dock icon's menu offers **Connect** or the status's button that ends the request, named as there, **Renew Session…** and **Settings…**, enabled as in the status. **Quit** from the Dock or ⌘Q asks "Quit Auto KVPN and disconnect KVPN?", because quitting disconnects: choose **Cancel** to keep the connection, or **Quit and Disconnect**. Logging out or shutting down the Mac does not ask.
+Closing the window keeps the app and the connection running, and the Dock icon keeps showing the state. Click the Dock icon, or open Auto KVPN from Finder or Spotlight, to show the window again. The Dock icon's menu offers **Connect** or the status's button that ends the request, named as there, **Renew Session…** and **Settings…**, enabled as in the status. **Quit** from the Dock or ⌘Q asks first, as the status's quit control does. Logging out or shutting down the Mac does not ask.
 
 At login, with the Dock icon shown, the window opens only when action is required or Setup has a problem. Otherwise only the Dock icon appears, and it turns green when the connection comes up. Opening the app from Finder or Spotlight always shows the window.
 
@@ -103,7 +103,7 @@ The app does not keep the Mac awake. On wake or a network change, it rebuilds th
 
 With alerts enabled, Auto KVPN notifies you when action is required or an outage lasts. A renewal is announced once: "Renewing the KVPN session. About a minute offline." A second alert about the renewal comes only when it needs your action, and the announcement clears when the connection is back. Click a notification to review current status. Time known to be offline or asleep does not count toward an outage alert. **Recent Diagnostic Messages** records whether macOS accepted each alert.
 
-**Quit and Disconnect** waits for the helper to confirm shutdown. If it cannot be confirmed, the app explains why and stays open unless you choose **Quit Anyway**. Quit leaves the connection off, also after the next login.
+The status's last row holds **Settings…**, **Help**, **About** and the quit control, named by what it ends, such as **Quit and Disconnect**. A quit that ends something asks first, then waits for the helper's confirmation. If it cannot be confirmed, the app explains why and stays open unless you choose **Quit Anyway**. Quit leaves the connection off, also after the next login.
 
 ## Commands and automation
 

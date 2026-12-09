@@ -180,7 +180,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     /// ⌘Q and the Dock's Quit: "Quit Auto KVPN and disconnect KVPN?"
     @objc private func confirmQuit() {
         NSApp.activate(ignoringOtherApps: true)
-        if AppPresence.quitConfirmation().runModal() == .alertSecondButtonReturn { quit() }
+        if AppPresence.quitConfirmation(controller.display.quit).runModal() == .alertSecondButtonReturn { quit() }
     }
 
     /// The Dock icon's menu: Connect or Disconnect, Renew Session… and Settings…, enabled from the display it
@@ -341,7 +341,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         case .recentProblems: activityStore.loadRecentProblems()
         case .help: help()
         case .about: about()
-        case .quit: quit()
+        // The status view's quit control is one click away, so a quit that costs something asks first.
+        case .quit: if controller.display.quit == .nothing { quit() } else { confirmQuit() }
         }
     }
 

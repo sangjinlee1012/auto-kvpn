@@ -66,7 +66,7 @@ final class StatusModel: ObservableObject {
     init(_ snapshot: StatusSnapshot) { self.snapshot = snapshot }
 }
 
-/// The status: the card, then the update time and the Settings, Help and More actions controls.
+/// The status: the card, then the update time and the Settings, Help, About and quit controls.
 struct StatusView: View {
     @ObservedObject var model: StatusModel
     @ObservedObject var preferences: DisplayPreferences
@@ -98,14 +98,11 @@ struct StatusView: View {
                     HStack(spacing: 16) {
                         Button("Settings…") { perform(.settings, shown) }.keyboardShortcut(",").action(.borderless)
                         Button("Help") { perform(.help, shown) }.action(.borderless)
-                        Spacer()
-                        // ⌘Q belongs to the main menu's Quit, which asks first (STA-12).
-                        Menu {
-                            Button("About Auto KVPN") { perform(.about, shown) }
-                            Divider()
-                            Button("Quit and Disconnect") { perform(.quit, shown) }
-                        } label: { Image(systemName: "ellipsis") }
-                        .action(.borderless).fixedSize().accessibilityLabel("More actions")
+                        Button("About") { perform(.about, shown) }.action(.borderless)
+                        Spacer(minLength: 8)
+                        // Named by what quitting ends, and a quit that costs something asks first (STA-12). ⌘Q belongs
+                        // to the main menu's Quit.
+                        Button(shown.display.quit.title) { perform(.quit, shown) }.action(.borderless).fixedSize()
                     }
                 }.padding(16)
             }
