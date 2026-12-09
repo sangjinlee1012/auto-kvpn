@@ -64,7 +64,7 @@ struct ReadinessTests {
         #expect(locked.detail(.password) == "Your KAIST password is saved, and macOS asks before Auto KVPN reads it. "
             + "Choose Allow Keychain Access…, then Allow in the macOS dialog.")
         #expect(locked.savedPasswordNeedsAccess)
-        #expect(locked.fix(.password) == .account && missing.fix(.password) == .account)
+        #expect(locked.fix(.password) == .allowKeychainAccess && missing.fix(.password) == .account)
 
         // A connection whose own read was refused names that cause, and leads with the same step.
         var machine = Self.machine(requested: true)
@@ -244,7 +244,7 @@ struct ReadinessTests {
         let readiness = Readiness(machine: bench.machine, settings: AccountSettings(username: "synthetic"),
                                   checks: Self.healthy, appVersion: "test", now: bench.now)
         #expect(readiness.summary == "1 problem: KAIST password not readable")
-        #expect(readiness.lineAction == .fix(.password, .account))
+        #expect(readiness.lineAction == .fix(.password, .allowKeychainAccess))
         #expect(readiness.detail(.password) == Problem.keychain(.denied(-25293)).sentence)
     }
 

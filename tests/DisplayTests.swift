@@ -98,8 +98,8 @@ struct DisplayTests {
             connection: .actionRequired, sentence: nil, problem: .signIn(.consentExpired), fix: .restartReplacement,
             actions: base.union([.signInAgain])),
         Row(name: "needs Keychain permission", phase: .needsKeychainPermission(KeychainWait(problem: .denied(-25293), then: .signIn)),
-            connection: .actionRequired, sentence: nil, problem: .keychain(.denied(-25293)), fix: .account,
-            actions: base.union([.retryNow])),
+            connection: .actionRequired, sentence: nil, problem: .keychain(.denied(-25293)), fix: .allowKeychainAccess,
+            actions: base),
         Row(name: "blocked by the helper", phase: .blocked(Blocked(problem: .helperUnanswered)), connection: .actionRequired,
             sentence: nil, problem: .helperUnanswered, fix: .repairHelper, actions: base.union([.retryNow])),
         Row(name: "asleep", phase: .asleep(Asleep(since: now, holding: nil)), connection: .waiting, sentence: nil,
@@ -214,11 +214,16 @@ struct DisplayTests {
         let display = Display(machine, at: Self.now)
         #expect(display.connection == .connected)
         #expect(display.problem == .keychain(.denied(-25293)))
-        #expect(display.fix == .account)
+        #expect(display.fix == .allowKeychainAccess)
         #expect(display.renewableSession == nil)
-        #expect(display.sentence == "Connected. Renews at " + Self.clock(Self.times.expiresAt) + ". Auto KVPN was reinstalled, "
-                + "so macOS needs your permission again to read the KAIST password. Open Account Settings and choose Allow "
-                + "Keychain Access. Choose Allow in the macOS dialog. You do not need to re-enter the KAIST password.")
+        let renewal = "The renewal at " + Self.clock(Self.times.expiresAt) + " needs Keychain access."
+        #expect(display.warning == renewal)
+        #expect(display.sentence == "Connected. Renews at " + Self.clock(Self.times.expiresAt) + ". " + renewal + " Auto KVPN was "
+                + "reinstalled, so macOS needs your permission again to read the KAIST password. Choose Allow Keychain Access…, "
+                + "then Allow in the macOS dialog. You do not need to re-enter the KAIST password.")
+        // The panel's action row offers the fix that shows macOS's dialog, before Renew Session would be.
+        let row = StatusSnapshot(display: display).actionRow
+        #expect(row.leading == [ConnectionButton(title: "Allow Keychain Access…", command: .fix(.allowKeychainAccess), prominent: true)])
     }
 
     /// The status view's one action row: the leading buttons in a fixed order, Disconnect alone at the trailing
@@ -236,7 +241,7 @@ struct DisplayTests {
             "connected": ["Renew Session…"],
             "waiting for the server": ["Retry Now"],
             "paused after an expired consent": ["Sign In Again"],
-            "needs Keychain permission": ["Open Account Settings…", "Retry Now"],
+            "needs Keychain permission": ["Allow Keychain Access…"],
         ]
         for row in Self.rows {
             let actions = StatusSnapshot(display: Display(Self.machine(row.phase), at: Self.now)).actionRow
@@ -244,7 +249,7 @@ struct DisplayTests {
             if let leading = expected[row.name] { #expect(titles == leading, "\(row.name)") }
             #expect(actions.trailing == ConnectionButton(title: "Disconnect", command: .act(.disconnect), prominent: false),
                     "\(row.name)")
-            let fixShown = row.fix != nil && row.connection != .connected
+            let fixShown = row.fix != nil
             #expect(actions.leading.map(\.prominent) == titles.indices.map { $0 == 0 && fixShown }, "\(row.name)")
             let positions = titles.dropFirst(fixShown ? 1 : 0).compactMap { order.firstIndex(of: $0) }
             #expect(positions.count == titles.count - (fixShown ? 1 : 0) && positions == positions.sorted(), "\(row.name)")

@@ -116,6 +116,16 @@ enum KeychainProblem: Equatable {
     case unreadable
     case interactionPolicy(OSStatus)
 
+    /// The one fix of each Keychain problem, which the connection, the readiness list and Account all read: a saved
+    /// password that macOS will not hand over silently needs Allow Keychain Access, which shows macOS's dialog at
+    /// once, and one that is missing or holds no password needs Account's form.
+    var fix: Fix {
+        switch self {
+        case .denied, .interactionPolicy: return .allowKeychainAccess
+        case .missing, .unreadable: return .account
+        }
+    }
+
     /// The Keychain result kept as renewal evidence.
     var status: OSStatus? {
         switch self {
@@ -141,6 +151,8 @@ enum Fix: String {
     case restartReplacement = "restart-replacement"
     /// Ask macOS to allow Auto KVPN's notifications, the first time.
     case allowNotifications = "allow-notifications"
+    /// Show macOS's Keychain dialog for the saved password, at once, from where the person is (INS-4).
+    case allowKeychainAccess = "allow-keychain-access"
     /// Open Notifications in System Settings, after notifications were turned off there.
     case notificationSettings = "notification-settings"
 
@@ -157,6 +169,7 @@ enum Fix: String {
         case .replaceSession: return "Replace Other Session"
         case .restartReplacement: return "Sign In Again"
         case .allowNotifications: return "Allow Notifications"
+        case .allowKeychainAccess: return "Allow Keychain Access…"
         case .notificationSettings: return "Open Notification Settings…"
         }
     }
@@ -183,7 +196,8 @@ extension Problem {
             return nil
         case .noAddress, .noDNSServer, .dnsNotAnswering, .internetUnreachable: return .networkSettings
         case .captivePortal: return .signInPage
-        case .noAccount, .keychain, .settingsUnreadable: return .account
+        case .noAccount, .settingsUnreadable: return .account
+        case .keychain(let problem): return problem.fix
         case .helperUnanswered: return .repairHelper
         case .helperIncompatible: return .reinstall
         case .helperRefused(let refusal): return refusal == .sessionRequired ? nil : .repairHelper
@@ -262,14 +276,13 @@ extension Problem {
         case .noAccount: return "No KAIST account is saved. Save it in Settings."
         case .keychain(let problem):
             switch problem {
-            case .interactionPolicy: return "Keychain access could not be prepared. Open Account Settings and try again."
+            case .interactionPolicy: return "Keychain access could not be prepared. Choose Allow Keychain Access… to try again."
             case .missing: return "No KAIST password is saved. Save it in Account Settings."
             // Each reinstall of the locally signed app loses its silent Keychain access (INS-4). The status number
             // stays in the renewal evidence, never in the sentence.
             case .denied:
-                return "Auto KVPN was reinstalled, so macOS needs your permission again to read the KAIST password. Open "
-                    + "Account Settings and choose Allow Keychain Access. Choose Allow in the macOS dialog. You do not need "
-                    + "to re-enter the KAIST password."
+                return "Auto KVPN was reinstalled, so macOS needs your permission again to read the KAIST password. Choose "
+                    + "Allow Keychain Access…, then Allow in the macOS dialog. You do not need to re-enter the KAIST password."
             case .unreadable: return "The saved KAIST password could not be read. Save it again in Account Settings."
             }
         case .settingsUnreadable(let path, let format?):

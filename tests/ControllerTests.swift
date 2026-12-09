@@ -175,9 +175,11 @@ struct ControllerTests {
         fixture.kaistAnswers = [10, 12]
         fixture.adoptConnectedSession()
         #expect(fixture.passwordReads == 1)
-        // The working tunnel stays Connected. The Keychain warning is shown with its fix.
+        // The working tunnel stays Connected. The Keychain warning is shown with the renewal it stops and the fix
+        // that shows macOS's dialog at once.
         #expect(fixture.controller.display.connection == .connected)
-        #expect(fixture.controller.display.problem?.fix == .account)
+        #expect(fixture.controller.display.problem?.fix == .allowKeychainAccess)
+        #expect(fixture.controller.display.warning?.hasPrefix("The renewal at ") == true)
         // INS-4: the reinstall's Keychain denial, whose sentence `DisplayTests` checks.
         #expect(fixture.controller.display.problem == .keychain(.denied(-25293)))
         #expect(fixture.controller.display.renewableSession == nil)
@@ -212,7 +214,9 @@ struct ControllerTests {
         fixture.endSessionAtExpiry()
         #expect(fixture.authentication.starts == 0)
         #expect(fixture.controller.display.connection == .actionRequired)
-        #expect(fixture.controller.display.problem?.fix == .account)
+        #expect(fixture.controller.display.problem?.fix == .allowKeychainAccess)
+        // Retry Now would repeat the silent read that macOS refused, so it is not offered.
+        #expect(!fixture.controller.display.actions.contains(.retryNow))
         let database = try ActivityDatabase(path: ":memory:", now: fixture.now)
         for change in fixture.activityChanges { try database.record(change, at: fixture.now) }
         let page = try database.page(since: fixture.now.addingTimeInterval(-1), through: fixture.now, filter: .renewals, index: 0)

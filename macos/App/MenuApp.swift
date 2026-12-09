@@ -327,6 +327,11 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
 
     private func performMenuCommand(_ command: StatusCommand) {
         switch command {
+        case .fix(.allowKeychainAccess), .readinessFix(_, .allowKeychainAccess):
+            // The panel shows lasting access by itself. Any other outcome is said where the person clicked, because
+            // Account's sentence is in another window.
+            let outcome = setup.allowKeychainAccess()
+            if outcome != .lasting { show(outcome.sentence) }
         case .act(let action): perform(action)
         case .fix(let fix): perform(fix)
         case .readinessFix(_, let fix): perform(fix)
@@ -382,6 +387,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             }
         case .notificationSettings:
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
+        // From Setup, whose password item shows the outcome.
+        case .allowKeychainAccess: setup.allowKeychainAccess()
         }
     }
 

@@ -177,9 +177,10 @@ func standInController(_ settings: AccountSettings) -> Controller {
 }
 
 /// Setup and Account over `controller` with `checks`, whose Save and Allow Keychain Access never reach the Keychain.
-func standInSetup(_ controller: Controller, checks: SetupChecks) -> SetupModel {
+/// Allow Keychain Access ends in `allowance`.
+func standInSetup(_ controller: Controller, checks: SetupChecks, allowance: KeychainAllowance = .lasting) -> SetupModel {
     SetupModel(controller: controller, checks: checks, appVersion: applicationVersion, storePassword: { _, _ in },
-               allowAccess: { _, _ in (.lasting, nil) })
+               allowAccess: { _, _ in (allowance, nil) })
 }
 
 /// A saved Activity record of twenty entries over the last week, in a database at `path`, so the Activity tab
@@ -231,6 +232,11 @@ struct RenderViews {
         let passwordMissing = Readiness.Shortfall(label: "KAIST password", detail: "KAIST account not saved.", fix: .account)
         let consent = machine(signingIn(.awaitingConsent(Consent(deadline: now.addingTimeInterval(SignIn.attemptLength - 40)))))
         let offline = machine(.waiting(Waiting(problem: .internetUnreachable(service: "Wi-Fi"), retryAt: now.addingTimeInterval(20))))
+        var keychainLost = machine(connected)
+        if case .requested(var request) = keychainLost.connection {
+            request.credential = .unavailable(.denied(-25337))
+            keychainLost.connection = .requested(request)
+        }
         let panels: [(String, StatusSnapshot)] = [
             ("status-off", snapshot(machine(nil))),
             ("status-setup-required", snapshot(machine(nil), readiness: readiness((.password, .problem(passwordMissing))))),
@@ -242,6 +248,11 @@ struct RenderViews {
             ("status-renewing", snapshot(machine(signingIn(.started), renewal: true))),
             ("status-connected-readiness-problem", snapshot(machine(connected), readiness: readiness((.notifications, .problem(notificationsOff))))),
             ("status-connected-history", snapshot(machine(connected), statistics: history())),
+            // A reinstall lost Keychain access while connected: the renewal it stops, and the control that shows macOS's
+            // dialog at once. The readiness line does not offer it a second time.
+            ("status-connected-keychain", snapshot(keychainLost, readiness: readiness((.password, .problem(Readiness.Shortfall(
+                label: "KAIST password not readable", detail: "", fix: .allowKeychainAccess)))))),
+            ("status-needs-keychain", snapshot(machine(.needsKeychainPermission(KeychainWait(problem: .denied(-25337), then: .signIn))))),
         ]
         for (name, shown) in panels {
             try render(statusView(shown, layout: .panel, preferences: preferences), named: name, in: folder)
@@ -343,6 +354,23 @@ struct RenderViews {
         locked.tab = "account"
         try render(SettingsView(model: locked, preferences: preferences, activityStore: store, maxHeight: room),
                    named: "settings-account-keychain", in: folder)
+        // Account after Allow Keychain Access, for each outcome: its one sentence, and the page the outcome leaves.
+        let outcomes: [(String, KeychainAllowance)] = [
+            ("lasting", .lasting), ("this-run-only", .thisRunOnly), ("not-saved", .notSaved(errSecNotAvailable)),
+            ("denied", .denied), ("cancelled", .cancelled), ("missing", .missing), ("failed", .failed(errSecNotAvailable)),
+        ]
+        for (name, outcome) in outcomes {
+            let password: PasswordCheck = outcome == .lasting ? .readable : outcome == .missing ? .missing
+                : .unreadable(.denied(errSecInteractionNotAllowed))
+            let allowed = standInSetup(controller, checks: SetupChecks(password: { _ in password }, messages: { $0(.read(lastText: nil)) },
+                                                                      notifications: { $0(.enabled) }), allowance: outcome)
+            allowed.refresh()
+            allowed.tab = "account"
+            allowed.allowKeychainAccess()
+            try render(AccountView(model: allowed).padding(.horizontal, SettingsLayout.pageMargin)
+                           .padding(.vertical, SettingsLayout.pageVerticalMargin).frame(width: SettingsLayout.width),
+                       named: "settings-account-allowed-\(name)", in: folder)
+        }
         try FileManager.default.removeItem(at: folder.appendingPathComponent("example-activity"))
 
         // The menu bar shield of every state, in color and monochrome, as the menu bar draws it in each appearance.

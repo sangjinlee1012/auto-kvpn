@@ -89,6 +89,9 @@ struct Display: Equatable {
     /// Session, Sign In Again) is offered only while its action is available.
     let fix: Fix?
     let deadline: Deadline?
+    /// What a working connection will need before it can renew, shown where the connection's state is, such as
+    /// "The renewal at 07:11 needs Keychain access." Nil when nothing is needed.
+    let warning: String?
     /// The controls that can act now. The panel, the menu and Settings enable a control only from here.
     let actions: Set<Action>
     /// The Activity row of the renewal in progress, so that each renewal is announced once (RNW-2).
@@ -111,6 +114,7 @@ struct Display: Equatable {
         connection = shown.connection
         problem = shown.problem
         sentence = shown.sentence
+        warning = shown.warning
         self.actions = actions
         deadline = Self.deadline(machine)
         if case .requested(let request) = machine.connection { renewal = request.renewal?.row } else { renewal = nil }
@@ -165,7 +169,7 @@ struct Display: Equatable {
         case .replaceSession: return actions.first { if case .replaceOtherSession = $0 { return true }; return false }
         case .restartReplacement: return actions.contains(.signInAgain) ? .signInAgain : nil
         case .fullDiskAccess, .messages, .account, .signInPage, .networkSettings, .repairHelper, .reinstall,
-             .allowNotifications, .notificationSettings:
+             .allowNotifications, .notificationSettings, .allowKeychainAccess:
             return nil
         }
     }
@@ -174,7 +178,7 @@ struct Display: Equatable {
         switch fix {
         case .enterCode, .replaceSession, .restartReplacement: return true
         case .fullDiskAccess, .messages, .account, .signInPage, .networkSettings, .repairHelper, .reinstall,
-             .allowNotifications, .notificationSettings:
+             .allowNotifications, .notificationSettings, .allowKeychainAccess:
             return false
         }
     }
@@ -185,6 +189,7 @@ private struct Shown {
     var connection: Connection
     var sentence: String
     var problem: Problem?
+    var warning: String?
 
     /// A problem with its own sentence: Action required when only the person can continue, else Waiting.
     init(_ problem: Problem) {
@@ -288,16 +293,21 @@ private struct Shown {
         }
     }
 
-    /// A Keychain warning on a working tunnel stays Connected, with the warning and its fix.
+    /// A Keychain warning on a working tunnel stays Connected, with the renewal it stops, the warning and its fix: the
+    /// next renewal reads the password and would stop for the person, possibly at night (INS-4).
     private init(connected request: Requested, _ machine: Machine, at now: Date) {
         var sentence = "Connected."
-        if let expiry = machine.helper.status?.session.times?.expiresAt {
+        let expiry = machine.helper.status?.session.times?.expiresAt
+        if let expiry {
             sentence += expiry > now ? " Renews at \(Self.clock.string(from: expiry))."
                 : " Session expiry reached. Auto KVPN signs in again when KAIST closes it."
         }
         guard case .unavailable(let keychain) = request.credential else { self.init(.connected, sentence); return }
         let problem = Problem.keychain(keychain)
-        self.init(.connected, sentence + " " + problem.sentence, problem)
+        let renewal = expiry.map { $0 > now ? "The renewal at \(Self.clock.string(from: $0))" : "The renewal" } ?? "The next renewal"
+        let warning = renewal + (keychain == .missing ? " needs the KAIST password." : " needs Keychain access.")
+        self.init(.connected, sentence + " " + warning + " " + problem.sentence, problem)
+        self.warning = warning
     }
 
     static let clock: DateFormatter = {
@@ -330,7 +340,9 @@ extension Display {
             }
         }
         switch phase {
-        case .waiting?, .paused?, .blocked?, .needsKeychainPermission?:
+        // Needs Keychain permission offers Allow Keychain Access instead, because Retry Now would repeat the silent
+        // read that macOS refused.
+        case .waiting?, .paused?, .blocked?:
             // An expired or refused consent is retried by its own Sign In Again button.
             actions.insert(shown.problem?.fix == .restartReplacement ? .signInAgain : .retryNow)
         case .checkingPath(let check)? where check.rechecking != nil:

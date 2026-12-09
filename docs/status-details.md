@@ -22,7 +22,7 @@ Choose **15 min**, **1 h**, **6 h** or **24 h**. The three counts right under th
 
 All three counts use the time the connection returned or the renewal completed. A renewal without a problem counts only under **Completed renewals**. A renewal that needed action counts once under **Recovered after your action** and once under **Completed renewals**. Disconnect followed by Connect starts a new request. Times show their date when they fall on another day, and their year when they fall in another year.
 
-After an upgrade or an app restart, Keychain access may need permission while the existing tunnel still works. The panel asks for it at once, and the tunnel keeps running and being checked. The warning is not counted as a problem. If it is still open when KAIST ends the session, the renewal records that it needed action.
+After an upgrade or an app restart, Keychain access may need permission while the existing tunnel still works. The panel says so at once under the renewal time, such as "The renewal at 07:11 needs Keychain access.", with **Allow Keychain Access…** in its action row, and one notification says the same. The tunnel keeps running and being checked. The warning is not counted as a problem. If it is still open when KAIST ends the session, the renewal records that it needed action.
 
 History covers at most 24 hours, is held in memory and resets with the app. It shows observed app state, not continuous SSH availability, so there is no uptime percentage.
 

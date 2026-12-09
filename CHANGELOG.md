@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **Allow Keychain Access…** ends in lasting access whether you choose **Allow** or **Always Allow** in the macOS dialog. The app saves the password again from this build, and replaces the item when that is not enough, with the password in hand. Account says which outcome happened in one sentence: lasting access, one read only with what to do, not saved again, denied, closed, no password saved, or another Keychain error. "Allow" used to grant one read, after which Account stayed locked and Connect hidden.
+- When a reinstall lost Keychain access while connected, the panel says "The renewal at 07:11 needs Keychain access." in amber under the renewal time, offers **Allow Keychain Access…** in its action row, which shows the macOS dialog at once with the panel kept open, and sends one notification. Before, only the grey Setup line said it. The panel's other outcomes of the dialog are said in an alert where you clicked. `status --json` names this fix `allow-keychain-access`.
+- Waiting for Keychain permission offers **Allow Keychain Access…** and no **Retry Now**, which repeated the silent read that macOS refused. Setup's **KAIST password** offers the same button.
 - Setup's **KAIST password** is no longer ready while the password is only in the app's memory. It says that the copy lasts until Auto KVPN quits.
 
 ## 1.0.1 — 2026-12-09

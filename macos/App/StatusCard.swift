@@ -93,10 +93,14 @@ struct StatusCard: View {
                 if snapshot.shield.needsSetup, let blocker = snapshot.readiness?.connectBlocker {
                     Text(blocker.detail).textRole(.sentence).fixedSize(horizontal: false, vertical: true)
                 } else if display.connection == .connected {
-                    // A Keychain warning on the working tunnel is the password item's problem, in the readiness
-                    // line below.
                     if let expiry = snapshot.renewsAt {
                         renewalLine(expiry)
+                    }
+                    // What the working tunnel will need, such as Keychain access for its renewal, in the state's own
+                    // place, with its control in the action row below.
+                    if let warning = display.warning {
+                        Text(warning).textRole(.emphasis).foregroundStyle(Palette.attention)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Text(snapshot.routes == .full ? "All IPv4 traffic through KVPN"
                          : snapshot.routes == .split ? "KAIST traffic only" : "Routing information unavailable")
@@ -126,7 +130,7 @@ struct StatusCard: View {
             }
             let row = snapshot.actionRow
             if !row.isEmpty { actionRow(row).padding(.vertical, 3) }
-            if let readiness = snapshot.readiness { readinessLine(readiness) }
+            if let readiness = snapshot.readiness { readinessLine(readiness, rowFix: display.fix) }
         }
     }
 
@@ -154,11 +158,14 @@ struct StatusCard: View {
     /// RDY-4: one line, "Setup · Ready" or the problems, with the one problem's fix or Open Setup. Never a second
     /// list. It names Setup, so "Ready" alone is not read as the connection's state.
     /// Its button is an inline action, as every side action of a row (STA-15).
-    private func readinessLine(_ readiness: Readiness) -> some View {
+    /// A fix the action row already offers is not offered again here.
+    private func readinessLine(_ readiness: Readiness, rowFix: Fix?) -> some View {
         HStack {
             Text("Setup · \(readiness.summary)").textRole(.note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             switch readiness.lineAction {
+            case .fix(_, let fix)? where fix == rowFix:
+                EmptyView()
             case .fix(let item, let fix)?:
                 Button(fix.title) { perform(.readinessFix(item, fix)) }.inlineAction(.prominent)
             case .openSetup?:
@@ -270,9 +277,7 @@ extension StatusSnapshot {
     /// Connect, then Disconnect at the trailing edge. Only the fix, or Connect when there is no fix, is prominent.
     var actionRow: ConnectionActionRow {
         var row = ConnectionActionRow()
-        // A Keychain warning on a working tunnel is the password item's problem, with its fix in the readiness
-        // line, so a connected state shows no fix of its own.
-        let fix = display.connection == .connected ? nil : display.fix
+        let fix = display.fix
         if let fix {
             // A fix that is a control of the machine sends its action, so it acts on the state the person saw.
             row.leading.append(ConnectionButton(title: fix.title, command: display.action(for: fix).map(StatusCommand.act) ?? .fix(fix),

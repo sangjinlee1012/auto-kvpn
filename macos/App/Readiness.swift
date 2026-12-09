@@ -120,8 +120,8 @@ struct Readiness: Equatable {
     /// Every item's state.
     let states: [Item: State]
 
-    /// A KAIST password is saved but does not read without permission, so Account leads with Allow Keychain
-    /// Access, which reads it and needs nothing typed.
+    /// The password item's fix is Allow Keychain Access, so Account leads with it: it reads the saved password, or
+    /// saves the one held in memory, and needs nothing typed.
     let savedPasswordNeedsAccess: Bool
 
     func state(_ item: Item) -> State { states[item] ?? .checking }
@@ -254,7 +254,7 @@ struct Readiness: Equatable {
         if unsaved, found == .missing || found == nil {
             return (.problem(Shortfall(label: "KAIST password not saved",
                 detail: "Saving the KAIST password in your Keychain failed, so Auto KVPN keeps it in memory until it quits. "
-                    + "Choose Allow Keychain Access… to save it again.", fix: .account)), true)
+                    + "Choose Allow Keychain Access… to save it again.", fix: .allowKeychainAccess)), true)
         }
         switch found {
         case .readable?: return (ready, false)
@@ -271,13 +271,16 @@ struct Readiness: Equatable {
             if held {
                 return (.problem(Shortfall(label: "KAIST password kept for this run only",
                     detail: "macOS allowed one read, so Auto KVPN keeps the KAIST password in memory until it quits, and the "
-                        + "next launch asks again. Choose Allow Keychain Access… to keep access.", fix: .account)), true)
+                        + "next launch asks again. Choose Allow Keychain Access… to keep access.", fix: .allowKeychainAccess)), true)
             }
             // A read the connection itself tried names its cause, such as a reinstall. The check round's silent
             // read only knows that macOS would ask.
-            let detail = !readByConnection ? "Your KAIST password is saved, and macOS asks before Auto KVPN reads it. "
+            let detail = !readByConnection && problem.fix == .allowKeychainAccess
+                ? "Your KAIST password is saved, and macOS asks before Auto KVPN reads it. "
                 + "Choose Allow Keychain Access…, then Allow in the macOS dialog." : Problem.keychain(problem).sentence
-            return (.problem(Shortfall(label: "KAIST password not readable", detail: detail, fix: .account)), true)
+            // `KeychainProblem.fix` decides the one step, for the connection, this item and Account alike.
+            return (.problem(Shortfall(label: "KAIST password not readable", detail: detail, fix: problem.fix)),
+                    problem.fix == .allowKeychainAccess)
         }
     }
 

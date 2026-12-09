@@ -221,6 +221,8 @@ struct SetupView: View {
         switch item {
         case .notifications: return model.feedback[.testNotification]
         case .automaticSMS: return model.feedback[.automaticSMS]
+        // Allow Keychain Access from this item says its outcome here, as Account does.
+        case .password: return model.feedback[.account]
         default: return nil
         }
     }

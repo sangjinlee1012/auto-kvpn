@@ -46,6 +46,17 @@ struct NotificationPolicy {
     private var announcementShown = false
 
     mutating func alert(_ display: Display, requested: Bool, now: Date) -> Alert? {
+        // A working tunnel alerts only for what its renewal will need, such as Keychain access after a reinstall,
+        // so that the person can act before the renewal stops, possibly at night. The alert's key does not change
+        // while the warning stays, so it is sent once.
+        if requested, display.connection == .connected, let problem = display.problem, let warning = display.warning,
+           problem.notifyAfter != nil {
+            troubleSince = nil
+            announcementShown = false
+            let key = "warning:" + problem.sentence
+            if problemSince?.key != key { problemSince = (key, now) }
+            return Alert(key: key, title: "Auto KVPN: action required", body: warning + " " + problem.sentence)
+        }
         guard requested, display.connection != .connected, display.connection != .off else {
             problemSince = nil
             troubleSince = nil

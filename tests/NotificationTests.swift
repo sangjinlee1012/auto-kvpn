@@ -25,6 +25,23 @@ struct NotificationTests {
         #expect(alert?.title == "Auto KVPN: action required")
     }
 
+    /// A working tunnel whose renewal will need Keychain access alerts at once, with the renewal it stops, and the
+    /// same alert stays while the warning does, so it is sent once. Access allowed clears it.
+    /// Checks STA-4 and INS-4.
+    @Test func aConnectedKeychainWarningAlertsOnce() {
+        var policy = NotificationPolicy()
+        var machine = DisplayTests.machine(connected)
+        guard case .requested(var request) = machine.connection else { Issue.record("not requested"); return }
+        request.credential = .unavailable(.denied(-25337))
+        machine.connection = .requested(request)
+        let alert = policy.alert(Display(machine, at: start), requested: true, now: start)
+        #expect(alert?.title == "Auto KVPN: action required")
+        #expect(alert?.body.hasPrefix("The renewal at ") == true)
+        let later = start.addingTimeInterval(3600)
+        #expect(policy.alert(Display(machine, at: later), requested: true, now: later) == alert)
+        #expect(policy.alert(display(connected, at: later), requested: true, now: later) == nil)
+    }
+
     /// Checks SGN-7.
     @Test func aSessionAlertFollowsThePendingAndExpiredActions() {
         var policy = NotificationPolicy()

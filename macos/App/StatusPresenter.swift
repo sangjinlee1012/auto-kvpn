@@ -403,6 +403,12 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
             alert.addButton(withTitle: "Renew Session")
             guard keepingPanelOpen({ confirmRenewal(alert) }) else { return }
             guard readSnapshot().display.actions.contains(.renewSession(times)) else { update(); staleAction(); return }
+        // macOS asks for Keychain access in its own dialog, from where the person is: the panel stays open behind it,
+        // so the person sees what the click changed (STA-19).
+        case .fix(.allowKeychainAccess), .readinessFix(_, .allowKeychainAccess):
+            keepingPanelOpen { perform(command) }
+            update()
+            return
         // The panel closes for what opens elsewhere. The window stays, as windows do.
         case .settings, .act(.enterCode), .help, .about, .quit, .activity, .fix, .openSetup: popover.performClose(nil)
         // macOS asks about notifications in its own dialog, and the panel shows the answer.

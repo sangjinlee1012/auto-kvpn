@@ -147,6 +147,28 @@ struct StatusPresenterTests {
         #expect(stale == 2)
     }
 
+    /// Allow Keychain Access from the panel shows macOS's dialog with the panel staying open behind it, so the person
+    /// sees what it changed.
+    /// Checks STA-19.
+    @Test func allowKeychainAccessKeepsThePanelOpen() {
+        _ = NSApplication.shared
+        var bench = MachineBench()
+        bench.connect()
+        if case .requested(var request) = bench.machine.connection {
+            request.credential = .unavailable(.denied(-25337))
+            bench.machine.connection = .requested(request)
+        }
+        let shown = StatusSnapshot(display: bench.display)
+        #expect(shown.display.fix == .allowKeychainAccess)
+        var behaviors: [NSPopover.Behavior] = []
+        var panel: StatusPresenter?
+        panel = StatusPresenter(preferences: preferences(), readSnapshot: { shown }, perform: { _ in
+            behaviors.append(panel?.popover.behavior ?? .transient)
+        }, staleAction: {})
+        panel?.activate(.fix(.allowKeychainAccess), from: shown)
+        #expect(behaviors == [.applicationDefined] && panel?.popover.behavior == .transient)
+    }
+
     /// Checks STA-3.
     @Test func aRecoveryActionCannotActOnAReplacementContext() throws {
         _ = NSApplication.shared
