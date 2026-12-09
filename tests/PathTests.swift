@@ -248,12 +248,21 @@ struct PathTests {
         #expect(dualStack.ipv4 == .native && dualStack.address == "192.168.1.10")
         #expect(dualStack.ipv4.preferredFamily == .ipv4)
         let selfAssigned = NetworkObservation.usable(ipv4: ["169.254.3.4"], ipv6: ["fe80::1"])
-        #expect(selfAssigned.ipv4 == .absent && selfAssigned.address == nil)
+        #expect(selfAssigned.ipv4 == .selfAssigned && selfAssigned.address == nil)
         var phone = NetworkObservation(service: "iPhone", interface: "en0", address: noTranslator.address,
                                        dnsServers: ["fe80::1%en0"], ipv4: noTranslator.ipv4)
         #expect(PathReport(network: phone, internet: .reachable(milliseconds: 40), server: .reachable(milliseconds: 60)).problem == nil)
         phone.address = selfAssigned.address
         #expect(PathReport(network: phone).problem == .noAddress(service: "iPhone", savedOn: nil))
+        // DHCP failed on a network with IPv6: the network works while the server answers, and the missing
+        // address is named when it does not.
+        let dhcpFailed = NetworkObservation.usable(ipv4: ["169.254.3.4"], ipv6: ["2001:db8::5"])
+        #expect(dhcpFailed.ipv4 == .selfAssigned && dhcpFailed.address == "2001:db8::5")
+        let wifi = NetworkObservation(service: "Wi-Fi", interface: "en0", address: dhcpFailed.address, dnsServers: ["192.0.2.1"],
+                                      ipv4: dhcpFailed.ipv4)
+        #expect(PathReport(network: wifi, internet: .reachable(milliseconds: 9), server: .reachable(milliseconds: 8)).problem == nil)
+        #expect(PathReport(network: wifi, internet: .reachable(milliseconds: 9), server: .unreachable(.noAnswer(seconds: 5))).problem
+            == .noAddress(service: "Wi-Fi", savedOn: nil))
     }
 
     /// The network observer tells two IPv6-only networks apart, whose translator addresses are the same, and does

@@ -28,7 +28,9 @@ enum IPv4Service: Equatable {
     /// The address is macOS's 464XLAT translator's, from the IPv4 Service Continuity Prefix 192.0.0.0/29
     /// (RFC 7335): the network is IPv6-only, and IPv4 packets leave as IPv6 through the carrier's NAT64.
     case translated
-    /// No usable IPv4 address: none, or only a self-assigned 169.254 address.
+    /// Only a self-assigned 169.254 address: the Mac asked for IPv4 and no DHCP server answered.
+    case selfAssigned
+    /// No IPv4 address at all.
     case absent
 
     /// The best of `addresses`, the IPv4 addresses the System Configuration store lists for the service.
@@ -37,6 +39,7 @@ enum IPv4Service: Equatable {
         let usable = numbers.filter { $0 >> 16 != 0xa9fe }
         if usable.contains(where: { $0 >> 3 != 0xc000_0000 >> 3 }) { self = .native }
         else if !usable.isEmpty { self = .translated }
+        else if !numbers.isEmpty { self = .selfAssigned }
         else { self = .absent }
     }
 
@@ -52,6 +55,7 @@ struct NetworkObservation: Equatable {
     var interface: String
     /// A usable address: the network's own IPv4 address, otherwise a global IPv6 address, otherwise the
     /// translator's IPv4 address. Nil when the network gave none, or only self-assigned and link-local ones.
+    /// `ipv4` says which kind of IPv4 the network has.
     var address: String?
     var dnsServers: [String] = []
     /// Another service of the same hardware port that holds saved settings this one lacks. A dock
@@ -102,6 +106,9 @@ struct PathReport: Equatable {
         let name = network.service
         guard network.address != nil else { return .noAddress(service: name, savedOn: network.siblingWithSettings) }
         if case .reachable? = server { return nil }
+        // A self-assigned IPv4 address means no DHCP server answered. IPv6 may still reach the internet, but with
+        // the KVPN server silent, the missing address is the first broken link.
+        if network.ipv4 == .selfAssigned { return .noAddress(service: name, savedOn: network.siblingWithSettings) }
         switch internet {
         case .captivePortal?: return .captivePortal(service: name)
         case .noDNSServer?: return .noDNSServer(service: name, savedOn: network.siblingWithSettings, savedDNS: network.siblingDNS)

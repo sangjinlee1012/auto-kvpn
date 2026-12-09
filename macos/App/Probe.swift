@@ -298,7 +298,9 @@ enum Probe {
     }
 
     /// Compare the same DNS request and endpoint on two interfaces. This measures route difference,
-    /// not isolated encryption cost. Failure on either path leaves the comparison unavailable.
+    /// not isolated encryption cost. Failure on either path leaves the comparison unavailable. The endpoint is
+    /// KAIST's IPv4 DNS server on both: on a network without its own IPv4 the direct side's packets go through
+    /// macOS's translator (464XLAT), and where the network has none, the direct side fails with its reason.
     static func compareRoutes(server: String, tunnel: String, physical: String, timeout: TimeInterval,
                               measure: @escaping @Sendable (String, String, TimeInterval) -> ProbeOutcome = { dnsRoundTrip(server: $0, interface: $1, timeout: $2) })
         -> (viaVPN: ProbeOutcome, direct: ProbeOutcome) {
