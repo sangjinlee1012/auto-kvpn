@@ -164,7 +164,7 @@ When reporting a problem, include the app, helper and runtime versions, the macO
 
 - Existing SSH sessions, transfers and downloads may break across sleep, network moves or upgrades. Restoring the tunnel cannot restore every application connection.
 - A lost path may take about seventy seconds to notice: two checks ten seconds apart, after up to a minute. The shield is a periodically checked indication, not continuous proof of reachability.
-- Only IPv4 is supported. Excluded routes and IPv6 tunnel addresses are refused. There is no kill switch: if the tunnel fails, traffic follows whatever routes remain.
+- The tunnel carries IPv4 only: excluded routes and IPv6 tunnel addresses are refused, and IPv6 traffic bypasses it. The network outside may also be IPv6-only with NAT64, as Korean carriers' phone hotspots are. There is no kill switch: if the tunnel fails, traffic follows whatever routes remain.
 - The gateway supplies routes. Split routing sends only the supplied networks through KVPN and uses KAIST DNS for KAIST names. Full routing sends IPv4 traffic and DNS through KAIST. The menu says which is active.
 - Captive portals need a browser. The KVPN server must be reachable before sign-in.
 - The app starts after login. It cannot renew while the Mac is asleep or logged out, without internet, or when sign-in needs you.

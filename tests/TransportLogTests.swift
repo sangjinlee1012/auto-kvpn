@@ -30,9 +30,13 @@ struct TransportLogTests {
         #expect(!TransportLog.redact(line, secrets: ["synthetic-cookie-7f3a9c2e"]).contains(secret))
     }
 
-    /// OpenConnect's ordinary diagnostics, which the log exists to keep.
+    /// OpenConnect's ordinary diagnostics, which the log exists to keep. The server's address is kept in either
+    /// family, as OpenConnect writes it, so a log from an IPv6-only network shows which address was reached.
     @Test(arguments: [
         "Connected to 192.0.2.80:443",
+        "Connected to [64:ff9b::8ff8:75a5]:443",
+        "Connected to [2001:db8:85a3:8d3:1319:8a2e:370:7348]:443",
+        "Attempting to connect to server [2001:db8:85a3:8d3:1319:8a2e:370:7348]:443",
         "SSL negotiation with kvpn.kaist.ac.kr",
         "ESP session established with server",
         "Configured as 198.51.100.204, with SSL connected and ESP established",
