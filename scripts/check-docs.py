@@ -13,8 +13,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-# A page longer than this is more than a reader takes in at one sitting (about 20 minutes at
-# 200 words a minute), so it should be split by subject instead.
+# A signal, not a target: a page this long, about 20 minutes at 200 words a minute, usually holds more than one
+# subject or more than one kind of page (how-to and reference, say), and is split by subject, not trimmed.
 MAXIMUM_WORDS = 4000
 
 LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
@@ -111,6 +111,52 @@ ARC42_SECTIONS = {
     "10-quality-requirements.md": ["Quality Requirements Overview", "Quality Scenarios"],
 }
 
+# The statuses a decision record may have, as record 0000 states them.
+DECISION_STATUS = re.compile(r"^(proposed|accepted|rejected|deprecated|superseded by \[(\d{4})\]\((\d{4}-[a-z0-9-]+\.md)\))$")
+# The sections every record has, in MADR's order.
+DECISION_SECTIONS = ["Context and Problem Statement", "Considered Options", "Decision Outcome"]
+
+
+def decision_failures(architecture):
+    """What breaks the rules of record 0000 in decisions/, and chapter 9 differing from the records."""
+    folder = architecture / "decisions"
+    failures = []
+    rows = []
+    numbers = []
+    for path in sorted(folder.glob("*.md")):
+        if path.name == "README.md":
+            continue
+        name = re.fullmatch(r"(\d{4})-[a-z0-9-]+\.md", path.name)
+        if not name:
+            failures.append(f"{path}: a record's name is NNNN-title-with-dashes.md")
+            continue
+        numbers.append(int(name.group(1)))
+        text = path.read_text()
+        front = re.match(r"---\nstatus: (.+)\ndate: (\d{4}-\d{2}-\d{2})\n---\n", text)
+        title = re.search(r"^# (.+)$", text, re.MULTILINE)
+        if not front or not title:
+            failures.append(f"{path}: a record starts with front matter 'status:' and 'date: YYYY-MM-DD', then '# Title'")
+            continue
+        status = DECISION_STATUS.match(front.group(1))
+        if not status:
+            failures.append(f"{path}: status '{front.group(1)}' is not one that record 0000 allows")
+        elif status.group(3) and (not (folder / status.group(3)).is_file() or status.group(2) != status.group(3)[:4]):
+            failures.append(f"{path}: superseded by a record that does not exist: {status.group(3)}")
+        sections = [s for s in re.findall(r"^## (.+)$", text, re.MULTILINE) if s in DECISION_SECTIONS]
+        if sections != DECISION_SECTIONS:
+            failures.append(f"{path}: the sections are {sections}, not MADR's {DECISION_SECTIONS}")
+        reconstructed = ", reconstructed" if "\nReconstructed on " in text else ""
+        status_text = front.group(1)[:1].upper() + front.group(1)[1:]
+        rows.append(f"| {name.group(1)} | [{title.group(1)}](decisions/{path.name}) | {status_text}{reconstructed} | {front.group(2)} |")
+    if sorted(numbers) != list(range(len(numbers))):
+        failures.append(f"{folder}: the numbers are {sorted(numbers)}, not 0000 onward without a gap or repeat")
+    chapter = architecture / "09-architecture-decisions.md"
+    listed = [line for line in chapter.read_text().splitlines() if re.match(r"\| \d{4} \|", line)]
+    if listed != rows:
+        expected = "\n".join(rows)
+        failures.append(f"{chapter}: the table does not match the records. Its rows should be:\n{expected}")
+    return failures
+
 
 def reachable(start):
     """Every Markdown page that a chain of relative links reaches from `start`."""
@@ -167,7 +213,8 @@ def check(root):
         # Table rules and pipes are not read, so only tokens with a letter or digit count as words.
         words = len(re.findall(r"\S*\w\S*", text))
         if words > MAXIMUM_WORDS:
-            failures.append(f"{page}: {words} words, more than the limit of {MAXIMUM_WORDS}")
+            failures.append(f"{page}: {words} words, more than the limit of {MAXIMUM_WORDS}. Split it by subject, "
+                            "one page per purpose, rather than trimming it")
 
     # The architecture is the arc42 template's twelve chapters, each titled as the template names it.
     architecture = docs / "architecture"
@@ -183,6 +230,9 @@ def check(root):
             found = re.findall(r"^## (.+)$", path.read_text(), re.MULTILINE)
             if found != sections:
                 failures.append(f"{path}: the sections are {found}, not the template's {sections}")
+
+    # Record 0000 owns how decision records are named, numbered and marked, and chapter 9 lists them.
+    failures.extend(decision_failures(architecture))
 
     # The build owns the oldest Python it accepts, and the installation guide states it to the person who
     # installs, so the two must say the same number.

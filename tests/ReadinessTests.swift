@@ -241,48 +241,88 @@ struct ReadinessTests {
         let readiness = Readiness(machine: bench.machine, settings: AccountSettings(username: "synthetic"),
                                   checks: Self.healthy, appVersion: "test", now: bench.now)
         #expect(readiness.summary == "1 problem: KAIST password not readable")
-        #expect(readiness.lineAction == .fix(.password, .allowKeychainAccess))
+        // The state already names the cause and offers its fix, so Setup's group does not repeat it.
+        var shown = StatusSnapshot(display: bench.display)
+        shown.readiness = readiness
+        #expect(shown.setupGroup == nil)
+        #expect(shown.actionRow.leading.first?.title == Fix.allowKeychainAccess.title)
         #expect(readiness.detail(.password) == Problem.keychain(.denied(-25293)).sentence)
+    }
+
+    /// Setup's group in a connected status, whose state names no Setup item.
+    static func group(_ readiness: Readiness) -> SetupGroup? {
+        var shown = StatusSnapshot(display: Display(DisplayTests.machine(.connected(DisplayTests.up)), at: DisplayTests.now))
+        shown.readiness = readiness
+        return shown.setupGroup
     }
 
     @Test func thePanelLineForNoneOneAndSeveralProblems() {
         let ready = Self.readiness()
         #expect(ready.summary == "Ready")
-        #expect(ready.lineAction == nil)
+        #expect(Self.group(ready) == nil)
 
         let checking = Self.readiness(checks: ReadinessChecks(password: .readable, messages: nil, notifications: .enabled))
         #expect(checking.summary == "Checking")
-        #expect(checking.lineAction == nil)
+        #expect(Self.group(checking) == nil)
 
         let notifications = Self.readiness(checks: ReadinessChecks(password: .readable, messages: Self.healthy.messages,
                                                                    notifications: .notRequested))
         #expect(notifications.summary == "1 problem: Notifications off")
-        #expect(notifications.lineAction == .fix(.notifications, .allowNotifications))
+        #expect(Self.group(notifications)?.action == .fix(.notifications, .allowNotifications))
         #expect(Fix.allowNotifications.title == "Allow Notifications")
 
         // One problem that no single click fixes leads to Setup.
         let busy = Self.readiness(checks: ReadinessChecks(password: .readable, messages: .unreadable(.database),
                                                           notifications: .enabled))
         #expect(busy.summary == "1 problem: Messages unreadable")
-        #expect(busy.lineAction == .openSetup)
+        #expect(Self.group(busy)?.action == .openSetup)
 
         let several = Self.readiness(checks: ReadinessChecks(password: .unreadable(.denied(errSecInteractionNotAllowed)), messages: .unreadable(.permission),
                                                              notifications: .off))
         #expect(several.summary == "3 problems")
-        #expect(several.lineAction == .openSetup)
+        #expect(Self.group(several)?.action == .openSetup)
+        #expect(Self.group(several)?.summary == "3 problems")
     }
 
     /// The status view shows Setup only when it has a problem: "Ready" and "Checking" ask nothing of the person.
     @Test func theStatusViewShowsSetupOnlyForProblems() {
         var shown = StatusSnapshot(display: Display(DisplayTests.machine(.connected(DisplayTests.up)), at: DisplayTests.now))
         shown.readiness = Self.readiness()
-        #expect(shown.readinessProblems == nil)
+        #expect(shown.setupGroup == nil)
         shown.readiness = Self.readiness(checks: ReadinessChecks(password: .readable, messages: nil, notifications: .enabled))
-        #expect(shown.readinessProblems == nil)
+        #expect(shown.setupGroup == nil)
         shown.readiness = Self.readiness(checks: ReadinessChecks(password: .readable, messages: Self.healthy.messages,
                                                                  notifications: .notRequested))
-        #expect(shown.readinessProblems?.summary == "1 problem: Notifications off")
+        #expect(shown.setupGroup?.summary == "1 problem: Notifications off")
         shown.readiness = nil
-        #expect(shown.readinessProblems == nil)
+        #expect(shown.setupGroup == nil)
+    }
+
+    /// A cause the connection's state shows, with its fix in the action row, is not shown again in Setup's group,
+    /// which keeps the other problems.
+    @Test func aCauseTheStateShowsIsNotRepeatedInSetup() {
+        // Helper stopped: the state and Setup's System helper read the same unanswered helper.
+        var stopped = DisplayTests.machine(.blocked(Blocked(problem: .helperUnanswered)))
+        stopped.helper.unanswered = HelperLink.unansweredLimit
+        var shown = StatusSnapshot(display: Display(stopped, at: DisplayTests.now))
+        let readiness = Self.readiness(stopped)
+        #expect(readiness.problems.map(\.item).contains(.helper))
+        shown.readiness = readiness
+        #expect(shown.stateSetupItem == .helper)
+        #expect(shown.setupGroup == nil)
+        shown.readiness = Self.readiness(stopped, checks: ReadinessChecks(password: .readable, messages: Self.healthy.messages,
+                                                                          notifications: .notRequested))
+        #expect(shown.setupGroup?.summary == "1 problem: Notifications off")
+
+        // Setup required: the state is the blocker, and the blocker's fix leads the action row.
+        let missing = Readiness.Shortfall(label: "KAIST account not saved", detail: "Save your KAIST ID and password.",
+                                          fix: .account)
+        var off = Self.machine()
+        off.connection = .off(Off())
+        var setupRequired = StatusSnapshot(display: Display(off, at: Self.now))
+        setupRequired.readiness = Readiness(states: [.password: .problem(missing)])
+        #expect(setupRequired.shield.needsSetup)
+        #expect(setupRequired.setupGroup == nil)
+        #expect(setupRequired.actionRow.leading.first?.title == Fix.account.title)
     }
 }

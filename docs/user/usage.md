@@ -6,7 +6,7 @@ Choose **Connect** once. Auto KVPN restores and renews the requested connection 
 
 The first time Auto KVPN runs, and after each installation, it opens **Settings → Setup**, the one list of what Auto KVPN needs from this Mac and your iPhone. Its heading reads **Ready**, **1 problem: …** or **N problems**, and each item shows its state and, with a problem, the button that fixes it:
 
-![Settings, Setup tab: the list of what Auto KVPN needs, each item with its state](images/settings-setup.png)
+![Settings, Setup tab headed "1 problem: Full Disk Access off": System helper checking, KAIST password, Notifications and Automatic SMS ready, Messages access with the button Open Full Disk Access Settings…, and SMS code delivery unknown](images/settings-setup.png)
 
 | Item | Ready when |
 | --- | --- |
@@ -49,69 +49,9 @@ At login, with the Dock icon shown, the window opens only when action is require
 
 ## Reading the status
 
-![The status panel while connected](images/status-connected-history.png)
-
-The status has these parts, top to bottom:
-
-| Part | Shows |
-| --- | --- |
-| **Status** | The state, such as **Connected**, and what happens next, such as the renewal time. |
-| **Action row** | The connection's buttons, described below. |
-| **Setup** | Only when Setup has a problem: the problem and its fix. |
-| **History** | Explained in [History, Activity and performance](status-details.md). |
-| **Performance** and **Connection Details** | Closed until you open them. |
-| **Footer** | **Settings…**, **Help**, **About** and the quit control. |
-
-![The status with one Setup problem and its fix](images/status-connected-readiness-problem.png)
-
-| Shield | State | Meaning |
-| --- | --- | --- |
-| Filled with a lock | Connected | The tunnel is configured and the latest KAIST DNS check through it succeeded. |
-| Half filled | Connecting | Checking the path, signing in, waiting for an automatic code, starting or checking the tunnel. |
-| Outlined lock | Renewing | The same steps while a renewal replaces the session, after KAIST ended it at expiry or after **Renew Session…**. The VPN is offline for about a minute. |
-| Crossed out | Waiting | A path check failed or an automatic retry is scheduled. Waiting is enough. |
-| Crossed out, amber | Waiting for the SMS code, Helper stopped, … | It may end by itself, and you can help: the panel says how. |
-| Exclamation mark, red | Action required, Reinstall needed | Nothing moves without you. The panel offers the action. |
-| Outline | Off | No connection is requested. While the helper confirms a stop, the headline says **Disconnecting…**. |
-
-The panel shows the path to KAIST as **Network › Internet › KVPN server › Sign-in › Tunnel › KAIST**, with the observed links and the first one that is broken. Apple's separate connectivity check is supporting evidence, not proof that every internet service works.
-
-| What the panel says | What to do | What happens next |
-| --- | --- | --- |
-| No network, unavailable server or tunnel recovery | Wait, or fix the named network problem. | Auto KVPN checks again. When a retry is scheduled, its countdown is shown. |
-| Network sign-in or DNS settings needed | Use the offered network action. | The next path check detects recovery. No VPN code is requested before the path works. |
-| Waiting for the SMS code from KAIST (pictured below) | Wait, or type the code from your iPhone with **Enter Verification Code…**. | Messages is read until the deadline shown, at most five minutes after the attempt started. The first code sent, read or typed, is used. |
-| Waiting for the SMS code (after 20 s) | Type the code from your iPhone, or keep waiting. | Messages is still read until the deadline. A typed code that works although no text reached this Mac turns **SMS code delivery** in Setup red. |
-| Messages permission or forwarding missing | Use the named settings action. You can type the current code while the attempt is open. The code dialog says until when, such as "Enter by 14:32:10". | Restored Messages access is detected without requesting another SMS. |
-| No KVPN text reached this Mac, or no SMS code was received | Fix any named permission problem, then choose **Request New Code**. If the text is not on your iPhone either, KAIST did not send it or it has not arrived yet. Activity shows KAIST's reply to the request. | The code dialog closes. A new attempt requests a new code, which invalidates the earlier one. |
-| KAIST did not accept the request for an SMS code | Choose **Request New Code**, or check the KAIST VPN web page. | The sign-in ends at once instead of waiting for a text that will not come. |
-| Another KVPN session is active | Choose **Replace Other Session** only if that session may be disconnected. Otherwise choose **Keep Other Session**. | The same verified sign-in continues. No second SMS is needed. |
-| Session confirmation expired | Choose **Sign In Again** or **Stop Trying**. | A new sign-in may request another SMS, and asks again if KAIST still reports an active session. |
-| Sign-in failed or was interrupted after an SMS request | Choose **Request New Code** when ready. | Automatic sign-in pauses so that codes are not requested again and again. **Request New Code** is available at once. |
-| Account, installation or unexpected error | Follow the named action. For a repeated unexpected error, inspect **Settings → Activity → Recent Diagnostic Messages** and report it at [GitHub Issues](https://github.com/sangjinlee1012/auto-kvpn/issues). | Account errors pause automatic sign-in. Retry is available once the attempt ends. |
-
-![The status while it waits for the SMS code](images/status-waiting-for-sms-code.png)
-
-**Replace Other Session** confirms the pending sign-in and may end a connection on another device. It uses the time left in the five-minute sign-in attempt, and the panel counts down to that deadline. If it expires, the other session stays active and **Sign In Again** starts a fresh sign-in. Disconnect, account changes, sleep, a network change or an app restart ends the pending confirmation.
-
-While a code is awaited, saving the same account or choosing **Allow Keychain Access** leaves the attempt and its code dialog as they are, and no control requests another text.
-
-There is no hourly sign-in quota. Network and tunnel recovery stay automatic, with retries at most 30 seconds apart. Once an SMS has been requested, a failed or interrupted sign-in pauses instead, and **Request New Code** starts a new attempt at once, which invalidates the earlier code. Elsewhere the same button is **Retry Now**. The pause lasts through network changes and sleep while the app runs. Connect, an account change or restarting the app also start a new attempt. KAIST can still reject or limit requests itself.
-
-Click the shield to open the live status panel, or open the status window. Connected is green, a state you can help with amber, and one only you can move on red. Choose **Settings → General → Status Icon → Monochrome** for the system appearance, which keeps the exclamation mark. **Settings → General → Appearance** makes the windows, the status panel and alerts **Light** or **Dark**, or follows macOS with **System**, the default. The menu bar shield always follows the menu bar, and the Dock badge stays white. Connection changes appear at once. Statistics refresh every five seconds, or 2, 10 or 30 under **Settings → General → Statistics refresh**, which changes only the display.
-
-The connection's buttons sit in one row below the status text, in the same place in every state. The action for a problem comes first on the left, then **Enter Verification Code…**, **Retry Now**, **Renew Session…** or **Connect** when offered. The button that ends the request is at the right of that row, named by what ending costs:
-
-| Button | When | What ending costs |
-| --- | --- | --- |
-| **Disconnect** | A session is held, or may be: connected, recovering, starting the tunnel, or waiting with a session | The session is logged out, and the next **Connect** signs in with a new SMS code. |
-| **Cancel Sign-in** | An SMS code was requested and the sign-in has not finished | The requested code is wasted. |
-| **Keep Other Session** | KAIST asks to replace another session of your account | Nothing more: the other session stays, and this sign-in ends. |
-| **Stop Trying** | Nothing is held or requested yet: checking the network, waiting to retry, or paused | Nothing: Auto KVPN stops trying. |
-
-Each sends the same request as `auto-kvpn disconnect`. After it, the headline says **Disconnecting…** until the helper confirms that the tunnel stopped, and **Connect** is offered at once. Buttons that do not fit continue on a second line.
-
-When the next renewal needs Keychain access, as after a reinstall, the panel says so in amber under the renewal time, such as "The renewal at 07:11 needs Keychain access.", and the row offers **Allow Keychain Access…**, which shows the macOS dialog at once while the panel stays open. Setup's group then names the **KAIST password** problem without a second button. When Setup has several problems, its button is **Open Setup**. Choose **Renew Session…** to start a fresh session early. The confirmation explains the interruption before you choose **Cancel** or **Renew Session**, and the panel stays open through it, so the renewal's progress shows where you confirmed it. **Activity…** beside History opens saved connection activity. **About** names the installed version and source commit.
+Click the shield in the menu bar to open the status. It shows the connection's state, what happens next, and the
+one button that fixes a problem, if there is one. [Reading the status](status.md) explains every part, state,
+message and button.
 
 ## Sleep, moving and renewal
 

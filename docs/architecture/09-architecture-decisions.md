@@ -2,11 +2,12 @@
 
 The decisions that are expensive to reverse, each a record in [decisions/](decisions/README.md).
 
-| Decision | Status |
-| --- | --- |
-| [Build locally, ship no binary](decisions/build-locally-ship-no-binary.md) | Accepted (reconstructed) |
-| [Use OpenConnect's nc protocol](decisions/use-openconnect-nc-protocol.md) | Accepted (reconstructed) |
-| [Split privilege between the app and a fixed-operation helper](decisions/split-privilege-between-the-app-and-a-fixed-operation-helper.md) | Accepted (reconstructed) |
-| [Decide in one pure connection machine](decisions/decide-in-one-pure-connection-machine.md) | Accepted (reconstructed) |
-| [Renew only when KAIST ends the session](decisions/renew-only-when-kaist-ends-the-session.md) | Accepted (reconstructed) |
-| [Document the architecture with arc42](decisions/document-the-architecture-with-arc42.md) | Accepted, 2026-12-10 |
+| Number | Decision | Status | Decided |
+| --- | --- | --- | --- |
+| 0000 | [Use Markdown Architectural Decision Records](decisions/0000-use-markdown-architectural-decision-records.md) | Accepted | 2026-12-10 |
+| 0001 | [Use OpenConnect's nc protocol](decisions/0001-use-openconnect-nc-protocol.md) | Accepted, reconstructed | 2026-11-28 |
+| 0002 | [Split privilege between the app and a fixed-operation helper](decisions/0002-split-privilege-between-the-app-and-a-fixed-operation-helper.md) | Accepted, reconstructed | 2026-12-03 |
+| 0003 | [Build locally, ship no binary](decisions/0003-build-locally-ship-no-binary.md) | Accepted, reconstructed | 2026-12-03 |
+| 0004 | [Renew only when KAIST ends the session](decisions/0004-renew-only-when-kaist-ends-the-session.md) | Accepted, reconstructed | 2026-12-07 |
+| 0005 | [Decide in one pure connection machine](decisions/0005-decide-in-one-pure-connection-machine.md) | Accepted, reconstructed | 2026-12-09 |
+| 0006 | [Document the architecture with arc42](decisions/0006-document-the-architecture-with-arc42.md) | Accepted | 2026-12-10 |

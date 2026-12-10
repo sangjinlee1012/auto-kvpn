@@ -75,6 +75,19 @@ enum SignInFailure: Equatable {
     case endedWithoutSession
     case invalidSession
     case couldNotStart
+
+    /// The Setup item that shows this same cause: Messages that cannot be read, or a text that did not reach this Mac.
+    var setupItem: Readiness.Item? {
+        switch self {
+        case .codeNeeded(_?), .codeTimedOut(_?): return .messagesAccess
+        case .textNotArrived: return .codeDelivery
+        case .codeNeeded(nil), .codeTimedOut(nil), .consentNeeded, .serviceUnreachable, .serviceRejected,
+             .accountRejected, .codeRequestRefused, .codeNotEntered, .otherSessionNotReplaced, .consentExpired,
+             .consentInterrupted, .interruptedAfterSMS, .certificateRejected, .unsafeRedirect, .pageChanged,
+             .unexpected, .timedOut, .endedWithoutSession, .invalidSession, .couldNotStart:
+            return nil
+        }
+    }
 }
 
 /// The saved choice that could not be written.
@@ -178,6 +191,22 @@ enum Fix: String {
 }
 
 extension Problem {
+    /// The Setup item that shows this same cause, or nil when Setup has none, so the status shows a cause once: in
+    /// the connection's state, with its fix in the action row, and not again in Setup's group. Each case is
+    /// classified here, without a default, so a new problem cannot be left out.
+    var setupItem: Readiness.Item? {
+        switch self {
+        case .noAccount, .keychain, .settingsUnreadable: return .password
+        case .helperUnanswered, .helperIncompatible: return .helper
+        case .helperRefused(let refusal): return refusal == .sessionRequired ? nil : .helper
+        case .signIn(let failure): return failure.setupItem
+        case .noNetwork, .noAddress, .captivePortal, .noDNSServer, .dnsNotAnswering, .internetUnreachable,
+             .serverUnreachable, .serverUnconfirmed, .asleep, .choiceNotSaved, .network, .kaistSilent,
+             .sessionExpiredBeforeStart:
+            return nil
+        }
+    }
+
     /// The first link of the path to KAIST that this problem breaks.
     var link: PathLink {
         switch self {

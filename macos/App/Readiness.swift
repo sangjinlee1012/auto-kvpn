@@ -109,14 +109,6 @@ struct Readiness: Equatable {
         case offByChoice
     }
 
-    /// What the panel offers beside the summary of problems.
-    enum LineAction: Equatable {
-        /// The one problem's fix.
-        case fix(Item, Fix)
-        /// Several problems, or one without a fix.
-        case openSetup
-    }
-
     /// Every item's state.
     let states: [Item: State]
 
@@ -143,18 +135,13 @@ struct Readiness: Equatable {
     /// "Ready", "1 problem: Notifications off", "3 problems", or "Checking" while an item has not answered.
     var summary: String {
         let found = problems
-        switch found.count {
-        case 0: return Item.allCases.contains { state($0) == .checking } ? "Checking" : "Ready"
-        case 1: return "1 problem: \(found[0].shortfall.label)"
-        default: return "\(found.count) problems"
-        }
+        if found.isEmpty { return Item.allCases.contains { state($0) == .checking } ? "Checking" : "Ready" }
+        return Self.count(found)
     }
 
-    /// The fix button beside the summary when one problem has one, otherwise Open Setup. Nil without problems.
-    var lineAction: LineAction? {
-        let found = problems
-        if found.count == 1, let fix = found[0].shortfall.fix { return .fix(found[0].item, fix) }
-        return found.isEmpty ? nil : .openSetup
+    /// "1 problem: Notifications off" or "3 problems", for a list of problems that is not empty.
+    static func count(_ problems: [(item: Item, shortfall: Shortfall)]) -> String {
+        problems.count == 1 ? "1 problem: \(problems[0].shortfall.label)" : "\(problems.count) problems"
     }
 
     func isReady(_ item: Item) -> Bool {
@@ -166,8 +153,8 @@ struct Readiness: Equatable {
     var readyToConnect: Bool { isReady(.helper) && isReady(.password) }
 
     /// The first problem that stops Connect, for the Setup-required shield.
-    var connectBlocker: Shortfall? {
-        problems.first { $0.item == .helper || $0.item == .password }?.shortfall
+    var connectBlocker: (item: Item, shortfall: Shortfall)? {
+        problems.first { $0.item == .helper || $0.item == .password }
     }
 
     /// The sentence Setup shows under an item's title.

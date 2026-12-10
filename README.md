@@ -34,7 +34,8 @@ The installer asks once for your Mac administrator password, in Terminal. Auto K
 | What you need | Guide |
 | --- | --- |
 | Install, upgrade or remove the app | [Installation](docs/user/installation.md) |
-| Connect for the first time, read the status, fix a problem | [Using Auto KVPN](docs/user/usage.md) |
+| Connect for the first time, use the menu, commands and renewal, fix a problem | [Using Auto KVPN](docs/user/usage.md) |
+| Understand every state, message and button in the status | [Reading the status](docs/user/status.md) |
 | Read the history, Activity and performance | [History, Activity and performance](docs/user/status-details.md) |
 | Understand automatic recovery and its limits | [Failure and recovery model](docs/user/recovery.md) |
 | Check what Auto KVPN is tested on, and who maintains it | [Compatibility and maintenance](docs/user/compatibility.md) |

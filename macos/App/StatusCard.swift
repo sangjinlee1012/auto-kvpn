@@ -26,12 +26,39 @@ struct StatusSnapshot {
 
     var shield: ShieldStatus { ShieldStatus(display, missingSetup: readiness?.connectBlocker != nil) }
 
-    /// The readiness the status view shows as its own group, or nil when there is nothing to act on: every item
-    /// ready, or still checking. "Ready" asks nothing of the person, so the view stays short and the connection's
-    /// buttons stay last in the connection's group.
-    var readinessProblems: Readiness? {
-        guard let readiness, !readiness.problems.isEmpty else { return nil }
-        return readiness
+    /// The Setup item whose problem the connection's state already shows, with its fix in the action row: the
+    /// blocker of Setup required, or the item of the state's problem, such as KAIST password for a renewal that
+    /// needs Keychain access.
+    var stateSetupItem: Readiness.Item? {
+        shield.needsSetup ? readiness?.connectBlocker?.item : display.problem?.setupItem
+    }
+
+    /// Setup's group in the status, or nil when it would ask nothing: every item ready or still checking, or the
+    /// one problem the connection's state already shows. Each cause appears once, where its fix is.
+    var setupGroup: SetupGroup? {
+        let problems = (readiness?.problems ?? []).filter { $0.item != stateSetupItem }
+        return problems.isEmpty ? nil : SetupGroup(problems: problems)
+    }
+}
+
+/// Setup's problems that the status shows in a group of their own: "Setup · 1 problem: <item>" or
+/// "Setup · N problems", with a button.
+struct SetupGroup {
+    let problems: [(item: Readiness.Item, shortfall: Readiness.Shortfall)]
+
+    /// What the group's button does.
+    enum Action: Equatable {
+        /// The one problem's fix.
+        case fix(Readiness.Item, Fix)
+        /// Several problems, or one without a fix.
+        case openSetup
+    }
+
+    var summary: String { Readiness.count(problems) }
+
+    var action: Action {
+        if problems.count == 1, let fix = problems[0].shortfall.fix { return .fix(problems[0].item, fix) }
+        return .openSetup
     }
 }
 
@@ -70,9 +97,9 @@ struct StatusCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             connectionSection.padding(.bottom, 12)
-            if let readiness = snapshot.readinessProblems {
+            if let group = snapshot.setupGroup {
                 Divider()
-                readinessGroup(readiness, rowFix: display.fix).padding(.vertical, 12)
+                setupGroupView(group).padding(.vertical, 12)
             }
             Divider()
             historySection.padding(.vertical, 16)
@@ -103,7 +130,7 @@ struct StatusCard: View {
             }
             VStack(alignment: .leading, spacing: 5) {
                 if snapshot.shield.needsSetup, let blocker = snapshot.readiness?.connectBlocker {
-                    Text(blocker.detail).textRole(.sentence).fixedSize(horizontal: false, vertical: true)
+                    Text(blocker.shortfall.detail).textRole(.sentence).fixedSize(horizontal: false, vertical: true)
                 } else if display.connection == .connected {
                     if let expiry = snapshot.renewsAt {
                         renewalLine(expiry)
@@ -165,27 +192,22 @@ struct StatusCard: View {
         .accessibilityLabel("Connection actions")
     }
 
-    /// Setup's problems as a group of their own, between the connection and History: "Setup · 1 problem: <item>"
-    /// or "Setup · N problems", with the one problem's fix or Open Setup. Never a second list. It names Setup, so
-    /// the problem is not read as the connection's state. Its button is an inline action, as every side action of a
-    /// row. A fix the action row already offers is not offered again here.
-    private func readinessGroup(_ readiness: Readiness, rowFix: Fix?) -> some View {
+    /// Setup's problems as a group of their own, between the connection and History, with the one problem's fix or
+    /// Open Setup. Never a second list. It names Setup, so the problem is not read as the connection's state. Its
+    /// button is an inline action, as every side action of a row.
+    private func setupGroupView(_ group: SetupGroup) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Label {
-                Text("Setup · \(readiness.summary)").textRole(.sentence).fixedSize(horizontal: false, vertical: true)
+                Text("Setup · \(group.summary)").textRole(.sentence).fixedSize(horizontal: false, vertical: true)
             } icon: {
                 Image(systemName: "exclamationmark.triangle").foregroundStyle(Palette.attention)
             }
             Spacer(minLength: 8)
-            switch readiness.lineAction {
-            case .fix(_, let fix)? where fix == rowFix:
-                EmptyView()
-            case .fix(let item, let fix)?:
+            switch group.action {
+            case .fix(let item, let fix):
                 Button(fix.title) { perform(.readinessFix(item, fix)) }.inlineAction(.prominent)
-            case .openSetup?:
+            case .openSetup:
                 Button("Open Setup") { perform(.openSetup) }.inlineAction()
-            case nil:
-                EmptyView()
             }
         }
         // A fix that appears when a check answers does not make the line taller.
@@ -299,7 +321,7 @@ struct ConnectionActionRow: Equatable {
 
 extension StatusSnapshot {
     /// The one owner of which connection buttons the status view shows, in which order and with which emphasis
-    ///: the state's fix, Enter Verification Code… beside another fix, Retry Now, Renew Session… and
+    ///: the state's fix, or in Setup required the blocker's fix, Enter Verification Code… beside another fix, Retry Now, Renew Session… and
     /// Connect, then the end control at the trailing edge, named by what ending costs. Only the fix, or Connect when
     /// there is no fix, is prominent.
     var actionRow: ConnectionActionRow {
@@ -308,6 +330,10 @@ extension StatusSnapshot {
         if let fix {
             // A fix that is a control of the machine sends its action, so it acts on the state the person saw.
             row.leading.append(ConnectionButton(title: fix.title, command: display.action(for: fix).map(StatusCommand.act) ?? .fix(fix),
+                                                prominent: true))
+        } else if shield.needsSetup, let blocker = readiness?.connectBlocker, let blockerFix = blocker.shortfall.fix {
+            // Setup required names its blocker as the state, so the blocker's fix is the state's fix.
+            row.leading.append(ConnectionButton(title: blockerFix.title, command: .readinessFix(blocker.item, blockerFix),
                                                 prominent: true))
         }
         // A typed code is offered beside a Messages fix too.

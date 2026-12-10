@@ -279,7 +279,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         let blocker = setup.readiness.connectBlocker
         let display = controller.display
         let shield = ShieldStatus(display, missingSetup: blocker != nil)
-        presence.show(shield, detail: shield.needsSetup ? blocker?.detail ?? "" : display.sentence, style: style)
+        presence.show(shield, detail: shield.needsSetup ? blocker?.shortfall.detail ?? "" : display.sentence, style: style)
     }
 
     /// Applies a new Show Auto KVPN in choice: the policy and the shield, then the window and the Dock icon.

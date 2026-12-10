@@ -4,10 +4,11 @@ The pages of Auto KVPN, in three parts. Start with the [README](../README.md).
 
 ## User guides
 
-For people using the app. The build renders the first three into the app's offline help, with `user/help.css`.
+For people using the app. The build renders the first four into the app's offline help, with `user/help.css`.
 
 - [Installation](user/installation.md): install, upgrade and remove.
-- [Using Auto KVPN](user/usage.md): the first connection, the status, troubleshooting and limits.
+- [Using Auto KVPN](user/usage.md): the first connection, everyday use, troubleshooting and limits.
+- [Reading the status](user/status.md): every part, state, message and button of the status.
 - [History, Activity and performance](user/status-details.md)
 - [Failure and recovery model](user/recovery.md)
 - [Compatibility and maintenance](user/compatibility.md): what is tested, how and when, and who maintains it.

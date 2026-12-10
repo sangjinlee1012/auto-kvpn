@@ -6,7 +6,7 @@ the offline checks.
 ## Infrastructure Level 1
 
 **Motivation.** There is no download: `scripts/install.sh` builds on the Mac that runs it, signs with a local
-identity and installs ([Build locally, ship no binary](decisions/build-locally-ship-no-binary.md)). The privileged
+identity and installs ([Build locally, ship no binary](decisions/0003-build-locally-ship-no-binary.md)). The privileged
 parts live in root-owned folders, so that the user's own programs cannot replace what root runs.
 
 **Quality and/or performance features.** launchd keeps the helper alive and restarts the app after any exit

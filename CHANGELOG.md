@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The status shows each cause once. When the state already names a problem and offers its fix, such as **Helper stopped** with **Restart Helper…** or a renewal that needs Keychain access, Setup's group no longer repeats it in other words. **Setup required** now offers its fix, such as **Open Account Settings…**, in the action row under the state.
+- The guide [Reading the status](docs/user/status.md) is a page of its own, split from [Using Auto KVPN](docs/user/usage.md), and is part of the built-in help. The guides' pictures have descriptions for screen readers.
+- Developers: decision records are numbered `NNNN-title.md` in the order the decisions were made, as MADR's own are. Record 0000 states how records are named, numbered and changed, and what is recorded. `scripts/check-docs.py` checks names, numbers, statuses, sections, supersede links and chapter 9's table.
 - The usage guide and the built-in help show pictures of the status and Setup, and name the status's parts from top to bottom. The pictures are drawn from the app's own views by `./scripts/render-views.sh --docs`, which each release runs.
 - The status shows Setup only when it has a problem, as a group of its own between the connection and History, with a warning sign and the fix, such as "Setup · 1 problem: Notifications off" with **Allow Notifications**. "Setup · Ready" no longer sits under the connection's buttons.
 - The README says what Auto KVPN is tested on, with a link to the new [compatibility and maintenance](docs/user/compatibility.md) page: the versions tested live and offline, when KAIST's sign-in last worked, what is untested, and who maintains it. Each release updates the page, and `scripts/check-release.sh` refuses a release that did not.

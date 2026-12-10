@@ -213,7 +213,7 @@ struct SetupTests {
         model.refresh()
         #expect(model.readiness.readyToConnect)
         #expect(model.readiness.connectBlocker == nil)
-        #expect(model.readiness.lineAction == .fix(.notifications, .notificationSettings))
+        #expect(model.readiness.fix(.notifications) == .notificationSettings)
     }
 
     @Test func notificationTestUsesTheCurrentDeliveryModeWithoutTouchingTheTunnel() {

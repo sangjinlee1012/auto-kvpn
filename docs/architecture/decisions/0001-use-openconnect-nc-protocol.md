@@ -1,20 +1,23 @@
 ---
-status: accepted (reconstructed)
+status: accepted
+date: 2026-11-28
 ---
 
 # Use OpenConnect's nc protocol
 
-## Context and problem statement
+Reconstructed on 2026-12-10 from the documentation of version 1.0.2. The decision was made for version 0.1.0.
+
+## Context and Problem Statement
 
 KAIST's VPN gateway is Ivanti. Auto KVPN needs an open-source transport that it can run as root under a fixed
 sandbox and drive without a person.
 
-## Considered options
+## Considered Options
 
 - Ivanti's own client, which Auto KVPN cannot drive unattended.
 - OpenConnect with its experimental `nc` (Juniper Network Connect) protocol, which KAIST's gateway accepts.
 
-## Decision outcome
+## Decision Outcome
 
 Chosen: OpenConnect with `nc`, copied from Homebrew into the helper's root-owned folder at build time, with the
 helper as its network hook.

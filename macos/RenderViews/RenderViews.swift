@@ -280,7 +280,7 @@ struct RenderViews {
             // Full routing: the traffic line says that all internet traffic uses the VPN.
             ("status-connected-full-routes", snapshot(fullRoutes)),
             // A reinstall lost Keychain access while connected: the renewal it stops, and the control that shows macOS's
-            // dialog at once. Setup's group does not offer it a second time.
+            // dialog at once. Setup's group does not show the password problem a second time.
             ("status-connected-keychain", snapshot(keychainLost, readiness: readiness((.password, .problem(Readiness.Shortfall(
                 label: "KAIST password not readable", detail: "", fix: .allowKeychainAccess)))))),
             ("status-needs-keychain", snapshot(machine(.needsKeychainPermission(KeychainWait(problem: .denied(-25337), then: .signIn))))),

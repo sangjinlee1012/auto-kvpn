@@ -208,7 +208,7 @@ struct StatusPresenterTests {
         let panel = StatusPresenter(preferences: preferences(), readSnapshot: { current }, perform: { commands.append($0) },
                                   staleAction: { stale = true })
         let shown = panel.snapshot
-        #expect(shown.readiness?.lineAction == .fix(.notifications, .allowNotifications))
+        #expect(shown.setupGroup?.action == .fix(.notifications, .allowNotifications))
         current.readiness = Readiness(states: [.notifications: .ready("Alerts on.")])
         panel.activate(.readinessFix(.notifications, .allowNotifications), from: shown)
         #expect(commands.isEmpty)

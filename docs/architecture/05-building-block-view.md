@@ -20,7 +20,7 @@ flowchart LR
   OC -->|network hook| Helper
 ```
 
-**Motivation.** The parts split by privilege and lifetime. The menu app runs as the user, holds the password and decides. The root helper does only fixed operations as root ([Split privilege between the app and a fixed-operation helper](decisions/split-privilege-between-the-app-and-a-fixed-operation-helper.md)), and can keep a session while the app restarts. The sign-in worker lives for one sign-in attempt, and OpenConnect for one transport.
+**Motivation.** The parts split by privilege and lifetime. The menu app runs as the user, holds the password and decides. The root helper does only fixed operations as root ([Split privilege between the app and a fixed-operation helper](decisions/0002-split-privilege-between-the-app-and-a-fixed-operation-helper.md)), and can keep a session while the app restarts. The sign-in worker lives for one sign-in attempt, and OpenConnect for one transport.
 
 **Contained building blocks:**
 

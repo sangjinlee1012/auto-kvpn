@@ -8,10 +8,10 @@ tested.
 | Constraint | Why it binds |
 | --- | --- |
 | macOS only | The app reads Messages, the login Keychain and macOS network settings, and runs under launchd. |
-| KAIST's gateway is Ivanti, reached with OpenConnect's experimental `nc` (Juniper Network Connect) protocol | It is the protocol the gateway accepts from an open-source client. See [Use OpenConnect's nc protocol](decisions/use-openconnect-nc-protocol.md). |
+| KAIST's gateway is Ivanti, reached with OpenConnect's experimental `nc` (Juniper Network Connect) protocol | It is the protocol the gateway accepts from an open-source client. See [Use OpenConnect's nc protocol](decisions/0001-use-openconnect-nc-protocol.md). |
 | KAIST's web sign-in with an SMS one-time code | There is no API. The sign-in follows the pages a browser sees, which KAIST can change. |
 | The SMS reaches the Mac only through iPhone Text Message Forwarding | Automatic codes need forwarding and Full Disk Access to read the Messages database. |
-| A local build, signed without an Apple Team ID | No paid Apple Developer membership. Keychain trust is tied to each build, and the transport's sandbox uses the deprecated `sandbox-exec`. See [Build locally, ship no binary](decisions/build-locally-ship-no-binary.md). |
+| A local build, signed without an Apple Team ID | No paid Apple Developer membership. Keychain trust is tied to each build, and the transport's sandbox uses the deprecated `sandbox-exec`. See [Build locally, ship no binary](decisions/0003-build-locally-ship-no-binary.md). |
 | Swift, with Python for the sign-in worker | The app, helper and command are native. The sign-in worker is Python, which the build records and runs. The minimum version is in the [installation guide](../user/installation.md#requirements). |
 | OpenConnect and its libraries come from Homebrew | The build copies them into a root-owned folder, so the installed app does not depend on Homebrew afterwards. |
 
