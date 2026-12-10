@@ -18,7 +18,6 @@ struct StatusPresenterTests {
         return StatusSnapshot(display: bench.display, capturedAt: bench.now)
     }
 
-    /// Checks PRG-8 and STA-2.
     @Test func liveUpdatesKeepTheHostAndOnlyRefreshWhileVisible() async throws {
         _ = NSApplication.shared
         let preferences = preferences()
@@ -54,7 +53,6 @@ struct StatusPresenterTests {
     /// The window hosts the same view as the panel: one model, so both show the same snapshot, and a click in
     /// either goes through the same check of what the person saw. The window can be made wider, keeps its place,
     /// stays open behind other apps, refreshes while visible, and its title shows the state.
-    /// Checks STA-11.
     @Test func theWindowAndThePanelShowOneViewOfOneSnapshot() throws {
         _ = NSApplication.shared
         var current = snapshot()
@@ -91,7 +89,6 @@ struct StatusPresenterTests {
         #expect(commands.count == 2)
     }
 
-    /// Checks STA-3.
     @Test func aDisplayedDisconnectNeverTurnsIntoConnect() throws {
         _ = NSApplication.shared
         var current = snapshot()
@@ -107,7 +104,6 @@ struct StatusPresenterTests {
         #expect(commands == [.act(.end(end))])
     }
 
-    /// Checks RNW-3 and STA-19.
     @Test func renewalCancelAndConsentApplyOnlyToTheDisplayedSession() throws {
         _ = NSApplication.shared
         var current = snapshot { $0.connect() }
@@ -124,9 +120,9 @@ struct StatusPresenterTests {
                                   staleAction: { stale += 1 }, confirmRenewal: { alert in
             confirmations += 1
             #expect(alert.buttons.map(\.title) == ["Cancel", "Renew Session"])
-            // Every sign-in requests a code, so the confirmation says so, not that it may (RNW-3).
+            // Every sign-in requests a code, so the confirmation says so, not that it may.
             #expect(alert.informativeText.hasSuffix("The new sign-in requests a new SMS code."))
-            // The panel does not close for its own confirmation (STA-19).
+            // The panel does not close for its own confirmation.
             behaviors.append(panelBehavior())
             if replaceWhileConfirming { current = replacement }
             return accept
@@ -151,7 +147,6 @@ struct StatusPresenterTests {
 
     /// Allow Keychain Access from the panel shows macOS's dialog with the panel staying open behind it, so the person
     /// sees what it changed.
-    /// Checks STA-19.
     @Test func allowKeychainAccessKeepsThePanelOpen() {
         _ = NSApplication.shared
         var bench = MachineBench()
@@ -173,7 +168,6 @@ struct StatusPresenterTests {
 
     /// The code dialog shows the code as typed, so a typo is seen before it costs a sign-in, and says until when it
     /// is accepted.
-    /// Checks SGN-6.
     @Test @MainActor func theCodeDialogShowsWhatIsTyped() {
         _ = NSApplication.shared
         let dialog = CodeDialog(deadline: Deadline(kind: .typedCode, date: DisplayTests.codeDeadline), now: DisplayTests.now)
@@ -183,7 +177,6 @@ struct StatusPresenterTests {
         #expect(dialog.alert.buttons.map(\.title) == ["Submit", "Cancel"])
     }
 
-    /// Checks STA-3.
     @Test func aRecoveryActionCannotActOnAReplacementContext() throws {
         _ = NSApplication.shared
         let deadline = MachineBench.start.addingTimeInterval(120)
@@ -193,7 +186,7 @@ struct StatusPresenterTests {
         let panel = StatusPresenter(preferences: preferences(), readSnapshot: { current }, perform: { commands.append($0) }, staleAction: { stale = true })
         let shown = panel.snapshot
         let action = try #require(shown.display.action(for: .replaceSession))
-        // A later sign-in asks the same question. Consent applies only to the verified sign-in shown (SGN-7).
+        // A later sign-in asks the same question. Consent applies only to the verified sign-in shown.
         current = snapshot { bench in
             let _: WorkID<SignInWork> = bench.machine.ids.next()
             bench.awaitConsent(until: deadline)
@@ -205,7 +198,6 @@ struct StatusPresenterTests {
     }
 
     /// A readiness fix acts only while the item still offers it, so a stale click cannot open the wrong setting.
-    /// Checks RDY-4.
     @Test func staleReadinessFixesCannotOpenTheWrongSettings() {
         _ = NSApplication.shared
         var current = snapshot()
@@ -226,7 +218,6 @@ struct StatusPresenterTests {
         #expect(commands == [.readinessFix(.notifications, .allowNotifications)])
     }
 
-    /// Checks STA-1.
     @Test func theIconPreferencePersistsAndKeepsAttentionDistinctWithoutColor() throws {
         _ = NSApplication.shared
         let suite = "AutoKVPN.IconPreferenceTests"

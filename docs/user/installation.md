@@ -46,7 +46,7 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ## Upgrade
 
-Read the [changelog](../CHANGELOG.md) first. In your existing clone, check for local edits before moving to the latest `main`:
+Read the [changelog](../../CHANGELOG.md) first. In your existing clone, check for local edits before moving to the latest `main`:
 
 ```sh
 git status --short

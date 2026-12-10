@@ -1,6 +1,6 @@
 // What the person and the command see of the connection machine: the state, the sentence, the problem with its
 // fix, the deadline and the controls. `Display` is a pure function of the machine and owns each of these fields
-// once, so the icon, the panel, Settings, notifications and `status --json` cannot disagree (PRG-3, STA-3).
+// once, so the icon, the panel, Settings, notifications and `status --json` cannot disagree.
 import Foundation
 
 /// The connection as the icon, the panel and `status --json` show it. Derived, never stored.
@@ -9,7 +9,7 @@ enum Connection: String, Codable {
     case off
     /// Requested and on the way: checking the network, signing in, starting or rebuilding the tunnel.
     case connecting
-    /// The same progress while a renewal replaces the session, at expiry or on request (RNW-2).
+    /// The same progress while a renewal replaces the session, at expiry or on request.
     case renewing
     /// Something stops the connection, and Auto KVPN or the helper keeps acting on it: Auto KVPN alone, or Auto KVPN
     /// or the person (`Mover`).
@@ -31,7 +31,7 @@ enum Connection: String, Codable {
 }
 
 /// Who moves the connection forward from the state it is in. The one classification the headline, its color, the
-/// shield, the history, notifications and `status --json` derive from (STA-1). A state's kind is what the reachable
+/// shield, the history, notifications and `status --json` derive from. A state's kind is what the reachable
 /// states show: `ReachableStatesTests` checks each against the causes that leave it.
 enum Mover: Equatable {
     /// Nothing is to move: Connected, or Off with nothing to fix.
@@ -97,7 +97,7 @@ enum Mover: Equatable {
 }
 
 /// The control that ends what the person asked for, named by what ending costs. It is decided once, from the
-/// machine, so that the panel, the Dock menu, Settings and every sentence that names it agree (STA-3). Each sends the
+/// machine, so that the panel, the Dock menu, Settings and every sentence that names it agree. Each sends the
 /// same event, Disconnect, which `auto-kvpn disconnect` also sends and which keeps its name for scripts.
 enum EndControl: CaseIterable {
     /// The helper holds a session, or may: ending logs it out, and the next Connect signs in with a new SMS code.
@@ -188,25 +188,25 @@ enum QuitCost: CaseIterable {
 }
 
 /// A control that acts on the connection. Each carries what the person saw, so a click acts only on that
-/// (STA-3): the session to renew, the sign-in to continue, the code prompt to answer.
+///: the session to renew, the sign-in to continue, the code prompt to answer.
 enum Action: Hashable {
     case connect
     /// The end control, which sends Disconnect whatever its name.
     case end(EndControl)
     case retryNow
-    /// Retry Now after an expired or refused consent, which starts a new sign-in (SGN-7).
+    /// Retry Now after an expired or refused consent, which starts a new sign-in.
     case signInAgain
     case renewSession(SessionTimes)
     case replaceOtherSession(WorkID<SignInWork>)
     case enterCode(WorkID<PromptWork>)
     case compareRoutes
-    /// Save of another account in Settings. Absent while a sign-in waits for its SMS code (SGN-4).
+    /// Save of another account in Settings. Absent while a sign-in waits for its SMS code.
     /// Save of the same account and Allow Keychain Access are always available, because they never start a
     /// sign-in.
     case changeAccount
 }
 
-/// Until when the person or Messages can still act (SGN-6, SGN-7, SGN-9).
+/// Until when the person or Messages can still act.
 struct Deadline: Equatable {
     enum Kind: Equatable {
         /// Messages is to supply the code.
@@ -263,7 +263,7 @@ struct Display: Equatable {
     let warning: String?
     /// The controls that can act now. The panel, the menu and Settings enable a control only from here.
     let actions: Set<Action>
-    /// The Activity row of the renewal in progress, so that each renewal is announced once (RNW-2).
+    /// The Activity row of the renewal in progress, so that each renewal is announced once.
     let renewal: UUID?
     /// The next automatic attempt while Waiting.
     let retryAt: Date?
@@ -344,7 +344,7 @@ struct Display: Equatable {
         return requestsCode ? "Request New Code" : "Retry Now"
     }
 
-    /// Why Save of another account is disabled while a sign-in waits for its SMS code (SGN-4), with the end control
+    /// Why Save of another account is disabled while a sign-in waits for its SMS code, with the end control
     /// that would let it through. Nil while another account can be saved.
     var accountChangeRefusal: String? {
         guard !actions.contains(.changeAccount) else { return nil }
@@ -358,7 +358,7 @@ struct Display: Equatable {
         return nil
     }
 
-    /// Until when a typed code is accepted, as the code dialog says it: "Enter by 14:32:10" (SGN-6).
+    /// Until when a typed code is accepted, as the code dialog says it: "Enter by 14:32:10".
     var codeDeadline: Deadline? {
         guard codePrompt != nil, let deadline, deadline.kind != .consent else { return nil }
         return Deadline(kind: .typedCode, date: deadline.date)
@@ -429,7 +429,7 @@ private struct Shown {
             self.init(disconnecting: stopping, machine)
         case .requested(let request):
             self.init(request, machine, at: now)
-            // Progress during a renewal is Renewing, so it reads as the planned interruption it is (RNW-2).
+            // Progress during a renewal is Renewing, so it reads as the planned interruption it is.
             if connection == .connecting, request.renewal != nil { connection = .renewing }
         }
         // The connection `status --json` reports keeps its values: the middle kind reads as waiting, and only the
@@ -514,7 +514,7 @@ private struct Shown {
     }
 
     /// A Keychain warning on a working tunnel stays Connected, with the renewal it stops, the warning and its fix: the
-    /// next renewal reads the password and would stop for the person, possibly at night (INS-4).
+    /// next renewal reads the password and would stop for the person, possibly at night.
     private init(connected request: Requested, _ machine: Machine, at now: Date) {
         var sentence = "Connected."
         let expiry = machine.helper.status?.session.times?.expiresAt
@@ -538,7 +538,7 @@ private struct Shown {
 }
 
 extension Display {
-    /// The controls that can act now, from the machine alone (STA-3).
+    /// The controls that can act now, from the machine alone.
     fileprivate static func actions(_ machine: Machine, _ shown: Shown, at now: Date) -> Set<Action> {
         var actions = Set<Action>()
         var phase: Phase?
@@ -580,7 +580,7 @@ extension Display {
         case .signingIn(let signIn)?:
             switch signIn.step {
             case .awaitingCode(let wait):
-                // A code can be typed during the whole wait, also while Messages is read (SGN-1).
+                // A code can be typed during the whole wait, also while Messages is read.
                 if now < wait.deadline { actions.insert(.enterCode(wait.prompt)) }
             case .awaitingConsent(let consent) where now < consent.deadline:
                 actions.insert(.replaceOtherSession(signIn.id))
@@ -691,7 +691,7 @@ extension Machine {
             // A requested renewal keeps its working tunnel while the password is read.
             case .readingPassword(let read) where read.keeping != nil: return .settled
             // A pause and a refused Keychain read wait for the person whatever the cause, so no text is sent
-            // without a click (SGN-5, SGN-8).
+            // without a click.
             case .paused(let pause):
                 if case .person(let need) = pause.problem.mover { return .person(need) }
                 return .person(.action)

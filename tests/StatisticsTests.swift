@@ -18,7 +18,6 @@ struct StatisticsTests {
     }
 
     let time = Date(timeIntervalSince1970: 1_700_000_000)
-    /// Checks STA-5.
     @Test func historyInspectionMapsThePointerAndPreservesUnknownSpans() {
         var stats = Statistics(startedAt: time)
         stats.update(connected: true, requested: true, awake: true, at: time)
@@ -94,7 +93,6 @@ struct StatisticsTests {
         #expect(ProbeSummary([], at: time).median == nil)
     }
 
-    /// Checks STA-7.
     @Test func recoverySeparatesAutomaticWorkFromAttentionAndExcludesSleep() {
         var stats = Statistics(startedAt: time)
         stats.update(connected: true, requested: true, awake: true, at: time)
@@ -114,7 +112,6 @@ struct StatisticsTests {
         #expect(stats.automaticRecoveries == 1)
     }
 
-    /// Checks PRG-3.
     @Test func manualRetryDoesNotBecomeAnAutomaticRecovery() {
         var stats = Statistics(startedAt: time)
         stats.update(connected: true, requested: true, awake: true, at: time)
@@ -125,7 +122,6 @@ struct StatisticsTests {
         #expect(stats.automaticRecoveries == 0)
     }
 
-    /// Checks PRG-8.
     @Test func timelinePreservesUnknownTimeAndIsBoundedToRecentObservations() {
         var stats = Statistics(startedAt: time)
         stats.update(connected: true, requested: true, awake: true, at: time)
@@ -142,7 +138,6 @@ struct StatisticsTests {
         #expect(stats.intervals(at: time.addingTimeInterval(100000)).isEmpty)
     }
 
-    /// Checks STA-5.
     @Test func selectedPeriodsFilterEventsChecksAndComparisonsTogether() {
         var stats = Statistics(startedAt: time)
         stats.update(connected: true, requested: true, awake: true, at: time)
@@ -171,11 +166,10 @@ struct StatisticsTests {
         #expect(ReadingFormat.bytes(UInt64.max).hasPrefix("> "))
     }
 
-    // MARK: Event ticks (STA-6)
+    // MARK: Event ticks
 
     /// A tick sits at its time's fraction of the drawn width. Ticks closer than the spacing merge, so the same
     /// marks merge on a narrow bar and separate on a wide one, and a click near a tick finds it.
-    /// Checks STA-6.
     @Test func ticksArePlacedByTimeAndNearbyTicksMergeByDrawnWidth() throws {
         let end = time.addingTimeInterval(3600)
         let marks = [HistoryMark(time: time.addingTimeInterval(900), kind: .action(.connect)),
@@ -201,7 +195,6 @@ struct StatisticsTests {
 
     /// Each kind of mark has its own sign, whose symbol the bar draws and whose title the symbol key shows, so the
     /// key names every symbol a tick can carry and the ticks keep their meaning without color.
-    /// Checks STA-6.
     @Test func theSymbolKeyNamesEveryKindOfMark() {
         let kinds: [HistoryMark.Kind] = [.action(.retry("Retry Now")), .signInStarted(renewal: false),
                                          .renewal(.scheduled, completedAfter: 58, neededAction: false), .problem(.kaistSilent)]
@@ -212,7 +205,6 @@ struct StatisticsTests {
     }
 
     /// A clicked or hovered tick lists its events, newest first with their times, and counts the rest.
-    /// Checks STA-6.
     @Test func aClickedTickShowsWhatHappenedAndWhen() {
         let renewal = HistoryMark(time: time, kind: .renewal(.scheduled, completedAfter: 58, neededAction: false))
         #expect(renewal.title == "Renewal at expiry · completed in 58 s")
@@ -239,7 +231,6 @@ struct StatisticsTests {
     /// Pointing at a place on the bar shows exactly what clicking there selects: the state at that time, then the
     /// events of a tick there. Leaving the bar shows the selection again, and a selection elsewhere does not change
     /// what the pointer shows.
-    /// Checks STA-5 and STA-6.
     @Test func pointingPreviewsWhatAClickSelects() {
         let end = time.addingTimeInterval(3600)
         var stats = Statistics(startedAt: time)
@@ -272,7 +263,6 @@ struct StatisticsTests {
     }
 
     /// Marks are kept within the history's day and its entry limit, oldest dropped first.
-    /// Checks STA-6.
     @Test func marksStayWithinTheHistoryLimits() {
         var stats = Statistics(startedAt: time)
         stats.recordMarks([HistoryMark(time: time, kind: .action(.connect))], at: time)
@@ -288,7 +278,6 @@ struct StatisticsTests {
 
     /// Ticks come from transitions: an accepted control, a sign-in start, a renewal's outcome and the start of
     /// a problem, each once. A control the machine ignores, and a problem that continues, add nothing.
-    /// Checks STA-6.
     @Test func marksAreDerivedFromEachTransition() throws {
         var bench = MachineBench()
         var marks: [HistoryMark] = []

@@ -182,7 +182,7 @@ enum RenewalIssue: Equatable, Codable {
 }
 
 /// What one renewal met, saved with its Activity entry: its stages, its transport stop, its first and latest
-/// issues and the helper's network failures (PRG-7).
+/// issues and the helper's network failures.
 struct RenewalEvidence: Codable, Equatable {
     struct Observation: Equatable, Codable {
         let issue: RenewalIssue
@@ -231,7 +231,7 @@ struct ActivityEntry: Identifiable, Equatable {
     /// The instant a recovery or renewal was verified.
     var completedAt: Date? = nil
     var renewalEvidence: RenewalEvidence? = nil
-    /// KAIST's reply to the code request of the sign-in this row records (SGN-10).
+    /// KAIST's reply to the code request of the sign-in this row records.
     var codeRequest: CodeRequestReply? = nil
 
     var title: String { cause?.title ?? (renewalEvidence?.trigger ?? .scheduled).title }
@@ -251,7 +251,7 @@ enum ActivityChange: Equatable {
     case logout(UUID, LogoutResult)
     case renewalNeedsAction(UUID)
     case renewalEvidence(UUID, RenewalEvidence)
-    /// KAIST's reply to a code request, saved on a problem or renewal row (SGN-10).
+    /// KAIST's reply to a code request, saved on a problem or renewal row.
     case codeRequest(UUID, CodeRequestReply)
 }
 
@@ -270,7 +270,7 @@ struct ActivityTracker {
     }
 
     /// `codeRequest` is KAIST's reply to the code request of the current or last failed sign-in, which the
-    /// pending entry keeps (SGN-10).
+    /// pending entry keeps.
     mutating func observe(at now: Date, requested: Bool, awake: Bool, connected: Bool, cause: ActivityCause?,
                           recovery: RecoveryEvent?, codeRequest: CodeRequestReply? = nil) -> [ActivityChange] {
         guard requested else { return endRequest().map { [$0] } ?? [] }

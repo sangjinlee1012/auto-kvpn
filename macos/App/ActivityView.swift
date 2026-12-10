@@ -90,7 +90,7 @@ struct ActivityView: View {
                 Spacer(minLength: 0)
             }
             // Clear Activity's failure is feedback with its lifetime. It stands in the closing line, which also says so
-            // when this run could not save some activity, so no room waits empty above the list (STA-18).
+            // when this run could not save some activity, so no room waits empty above the list.
             FeedbackSentence(feedback: model.feedback[.activity],
                              resting: store.writeFailed ? "Some activity could not be saved during this app run."
                                  : "On this Mac · Up to \(ActivityDatabase.retentionDays) days or \(ActivityDatabase.limit.formatted()) entries",
@@ -124,7 +124,7 @@ struct ActivityView: View {
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
             } else {
-                // The record's one scrolling list, in its frame (STA-17). A new page starts at its top.
+                // The record's one scrolling list, in its frame. A new page starts at its top.
                 FramedList(rows: page.entries, topRequest: scope.pageIndex) { row($0) }
             }
             HStack {

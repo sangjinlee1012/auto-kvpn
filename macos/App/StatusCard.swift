@@ -13,7 +13,7 @@ struct StatusSnapshot {
     var traffic: (received: UInt64, sent: UInt64)?
     var statistics = Statistics()
     var capturedAt = Date()
-    /// The readiness list Setup shows, of which the panel shows the summary line (RDY-4).
+    /// The readiness list Setup shows, of which the panel shows the summary line.
     var readiness: Readiness?
     var installationComplete = false
     var requested = false
@@ -143,7 +143,7 @@ struct StatusCard: View {
 
     private var display: Display { snapshot.display }
 
-    /// STA-15: the one action row, in the order and with the emphasis `StatusSnapshot.actionRow` gives.
+    /// The one action row, in the order and with the emphasis `StatusSnapshot.actionRow` gives.
     private func actionRow(_ row: ConnectionActionRow) -> some View {
         ActionRowLayout(spacing: 10, hasTrailing: row.trailing != nil) {
             ForEach(row.leading + (row.trailing.map { [$0] } ?? []), id: \.title) { button in
@@ -154,9 +154,9 @@ struct StatusCard: View {
         .accessibilityLabel("Connection actions")
     }
 
-    /// RDY-4: one line, "Setup · Ready" or the problems, with the one problem's fix or Open Setup. Never a second
+    /// One line, "Setup · Ready" or the problems, with the one problem's fix or Open Setup. Never a second
     /// list. It names Setup, so "Ready" alone is not read as the connection's state.
-    /// Its button is an inline action, as every side action of a row (STA-15).
+    /// Its button is an inline action, as every side action of a row.
     /// A fix the action row already offers is not offered again here.
     private func readinessLine(_ readiness: Readiness, rowFix: Fix?) -> some View {
         HStack {
@@ -173,7 +173,7 @@ struct StatusCard: View {
                 EmptyView()
             }
         }
-        // A fix that appears when a check answers does not make the line taller (STA-18).
+        // A fix that appears when a check answers does not make the line taller.
         .reservesInlineActionHeight()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Readiness")
@@ -273,7 +273,7 @@ struct ConnectionButton: Equatable {
     let prominent: Bool
 }
 
-/// The connection section's one action row (STA-15). The leading buttons read left to right, and the trailing
+/// The connection section's one action row. The leading buttons read left to right, and the trailing
 /// one, the end control, keeps the right edge in every state that offers it.
 struct ConnectionActionRow: Equatable {
     var leading: [ConnectionButton] = []
@@ -284,7 +284,7 @@ struct ConnectionActionRow: Equatable {
 
 extension StatusSnapshot {
     /// The one owner of which connection buttons the status view shows, in which order and with which emphasis
-    /// (STA-15): the state's fix, Enter Verification Code… beside another fix, Retry Now, Renew Session… and
+    ///: the state's fix, Enter Verification Code… beside another fix, Retry Now, Renew Session… and
     /// Connect, then the end control at the trailing edge, named by what ending costs. Only the fix, or Connect when
     /// there is no fix, is prominent.
     var actionRow: ConnectionActionRow {

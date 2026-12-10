@@ -1,12 +1,27 @@
 # Documentation
 
-The pages of Auto KVPN, for two readers. Start with the [README](../README.md), which lists every page by what
-you need.
+The pages of Auto KVPN, in three parts. Start with the [README](../README.md).
 
-- People using the app: [installation](installation.md), [usage](usage.md),
-  [history, Activity and performance](status-details.md) and [recovery](recovery.md). The build renders the
-  first three into the app's offline help, with `help.css`.
-- People working on the project: [development and verification](development.md), [live checks](live-checks.md), [architecture](architecture.md),
-  [the connection's states and controls](connection.md),
-  [the root helper](helper.md) and the [requirements](requirements/index.md), one program page and one page per
-  system.
+## User guides
+
+For people using the app. The build renders the first three into the app's offline help, with `user/help.css`.
+
+- [Installation](user/installation.md): install, upgrade and remove.
+- [Using Auto KVPN](user/usage.md): the first connection, the status, troubleshooting and limits.
+- [History, Activity and performance](user/status-details.md)
+- [Failure and recovery model](user/recovery.md)
+- [Compatibility and maintenance](user/compatibility.md): what is tested, how and when, and who maintains it.
+
+## Developer guides
+
+For people working on the project.
+
+- [Development](developer/development.md): the tools, the tests, the documentation check and the conventions.
+- [Releasing](developer/releasing.md): versions, formats, releases, dependency updates and the support statement.
+- [Live checks](developer/live-checks.md): what only the installed app on a real network can show.
+
+## Architecture
+
+How Auto KVPN is built and what it must do, in the twelve chapters of [arc42](architecture/README.md), with the
+[quality scenarios](architecture/10-quality-requirements.md) and the
+[decision records](architecture/09-architecture-decisions.md).

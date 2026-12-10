@@ -1,4 +1,4 @@
-// The one owner of Auto KVPN's colors (STA-14). Each role names what a color means where the app uses it, and
+// The one owner of Auto KVPN's colors. Each role names what a color means where the app uses it, and
 // resolves for the appearance it is drawn in: an explicit light and dark pair, or a dynamic system color. Views and
 // AppKit drawing use these roles only, and scripts/check-colors.py fails on a fixed color anywhere else.
 //

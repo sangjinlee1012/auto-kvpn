@@ -1,4 +1,4 @@
-// Event ticks on the history bar (STA-6): what the person did, when a sign-in started, how each renewal ended
+// Event ticks on the history bar: what the person did, when a sign-in started, how each renewal ended
 // and when a problem began. Each mark is derived from one transition of the machine, and nearby marks merge
 // into one tick by a pure function of the drawn width.
 import Foundation

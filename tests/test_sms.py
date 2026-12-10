@@ -40,7 +40,6 @@ class SMSTests(unittest.TestCase):
                 self.assertIsNone(extract_code(text))
 
     def test_only_fresh_incoming_code_from_the_sender_is_used(self):
-        """Checks PRG-2 and SGN-2."""
         self.add(sent_at=time.time() - 10)
         mark = self.reader.mark()
         self.add("KAIST 인증 654321", sender=2)
@@ -60,8 +59,7 @@ class SMSTests(unittest.TestCase):
         self.assertIsNone(self.reader.fresh_code("KAIST-SENDER", mark))
 
     def test_the_newest_of_several_fresh_codes_is_used(self):
-        """Checks SGN-3."""
-        # SGN-3: a text for an earlier, cancelled request can arrive late, and the newest belongs to
+        # A text for an earlier, cancelled request can arrive late, and the newest belongs to
         # the current request.
         mark = self.reader.mark()
         self.add("KVPN OTP number : [111111]")
@@ -88,7 +86,6 @@ class SMSTests(unittest.TestCase):
         self.assertEqual(self.reader.fresh_code("KAIST-SENDER", mark), "123456")
 
     def test_busy_sender_discovery_still_rejects_another_sender(self):
-        """Checks SGN-2."""
         self.add("KVPN OTP number : [654321]", sender=2)
         for _ in range(250):
             self.add("KVPN OTP number : [123456]")
@@ -109,7 +106,6 @@ class SMSTests(unittest.TestCase):
         self.assertEqual(readiness(SMSReader(self.path.with_name("missing.db"))), {"ready": False, "reason": "no-messages"})
 
     def test_readiness_reports_when_the_newest_kvpn_text_arrived_and_nothing_of_it(self):
-        """Checks RDY-2."""
         nine_hours_ago = time.time() - 9 * 3600
         self.add("KVPN OTP number : [111111]", sent_at=time.time() - 3 * 86400)
         self.add("KVPN OTP number : [222222]", sent_at=nine_hours_ago)
@@ -121,7 +117,6 @@ class SMSTests(unittest.TestCase):
         self.assertNotIn("222222", json.dumps(report))
 
     def test_database_is_read_only(self):
-        """Checks PRG-5."""
         with closing(self.reader._connect()) as database:
             with self.assertRaises(sqlite3.OperationalError):
                 database.execute("DELETE FROM message")

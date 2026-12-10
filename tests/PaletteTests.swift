@@ -1,5 +1,5 @@
 // Every color role of the palette stays readable on the background it is drawn on, in the light and the dark
-// appearance (STA-14). The views draw only these roles, which scripts/check-colors.py enforces.
+// appearance. The views draw only these roles, which scripts/check-colors.py enforces.
 import AppKit
 import Testing
 @testable import KVPNCore
@@ -63,7 +63,6 @@ struct PaletteTests {
 
     /// The state colors are text in the status title, Settings and the Activity warning, on a window or on the
     /// lighter or darker control background a panel or list uses.
-    /// Checks STA-14.
     @Test func textRolesReachTheTextContrastInBothAppearances() {
         let roles: [(String, NSColor)] = [("connected", Palette.Drawing.connected), ("attention", Palette.Drawing.attention),
                                           ("neutral", Palette.Drawing.neutral)]
@@ -79,7 +78,6 @@ struct PaletteTests {
 
     /// The history bar's segments, ticks and selection are drawn on its track, and its outline and the highlighted
     /// tick's symbol on the window.
-    /// Checks STA-14.
     @Test func historyMarksReachTheMarkContrastInBothAppearances() {
         let onTrack: [(String, NSColor)] = [
             ("connected", Palette.Drawing.connected), ("attention", Palette.Drawing.attention),
@@ -101,7 +99,6 @@ struct PaletteTests {
 
     /// The lock stands out on the green shield in the menu bar's either appearance, and the Dock badge's shield,
     /// drawn in the badge's own appearance, on its white disc.
-    /// Checks STA-14.
     @Test func shieldColorsReachTheMarkContrastOnTheirBackgrounds() {
         for name in Self.appearances {
             let lock = Self.contrast(Palette.Drawing.shieldLock, on: Palette.Drawing.connected, in: name)

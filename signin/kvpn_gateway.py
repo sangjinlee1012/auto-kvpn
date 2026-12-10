@@ -88,7 +88,7 @@ class CodeRequestRefused(GatewayError):
 
 # How much of KAIST's reply to a code request is kept. The reply is kept so that a text that never came can
 # be traced to what KAIST answered, but KAIST's replies are not documented and may hold the phone number,
-# the code or a token, which never leave the worker (PRG-5). So only the reply's shape is kept: key names,
+# the code or a token, which never leave the worker. So only the reply's shape is kept: key names,
 # booleans, nulls, integers of at most three digits, and strings short enough and without a run of digits long
 # enough to be one of those. A longer string, or one with such a run, keeps only its length. A key is a string
 # too, because a reply could be keyed by a phone number.

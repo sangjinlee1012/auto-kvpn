@@ -40,7 +40,7 @@ struct NotificationPolicy {
     /// Start of the current stretch without a tunnel while this Mac has a network. Time without any network
     /// does not count: no VPN can connect then, and the menu already says so.
     private(set) var troubleSince: Date?
-    /// The last renewal announced, so each renewal is announced once (RNW-2).
+    /// The last renewal announced, so each renewal is announced once.
     private(set) var announcedRenewal: UUID?
     /// Whether the announcement is still the current alert. Another alert of the same renewal replaces it for good.
     private var announcementShown = false
@@ -82,7 +82,7 @@ struct NotificationPolicy {
         return nil
     }
 
-    /// The one announcement of a renewal: a planned interruption (RNW-2).
+    /// The one announcement of a renewal: a planned interruption.
     static func announcement(_ renewal: UUID) -> Alert {
         Alert(key: "renewal:" + renewal.uuidString, title: "KVPN is renewing",
               body: "Renewing the KVPN session. About a minute offline.")

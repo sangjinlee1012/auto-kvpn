@@ -66,7 +66,7 @@ extension ObservedState {
 }
 
 /// The history bar of a period: the observed states, the event ticks, and the lines under it for the point
-/// pointed at or selected (STA-5, STA-6).
+/// pointed at or selected.
 struct ConnectionTimeline: View {
     let statistics: Statistics
     let at: Date
@@ -105,7 +105,7 @@ struct ConnectionTimeline: View {
                 let ticks = HistoryTick.ticks(statistics.marks, endingAt: at, period: period, width: geometry.size.width)
                 let hovered = hoverX.flatMap { HistoryTick.tick(at: $0, in: ticks) }
                 VStack(spacing: 2) {
-                    // The marks' symbols above the bar, so each kind reads without color (STA-6). The tick under
+                    // The marks' symbols above the bar, so each kind reads without color. The tick under
                     // the pointer draws at full contrast.
                     ZStack(alignment: .leading) {
                         Color.clear
@@ -163,7 +163,7 @@ struct ConnectionTimeline: View {
                 Spacer()
                 Text(ReadingFormat.time(at, relativeTo: at))
             }.textRole(.chartLabel).foregroundStyle(.secondary)
-            // The selection area is a slot (STA-18): it keeps the room of the most it shows, a selected time with
+            // The selection area is a slot: it keeps the room of the most it shows, a selected time with
             // a merged tick's events, and Clear Selection keeps its place, shown only with a selection. So pointing
             // at a tick, selecting and clearing never move a view or resize the panel. The count line of a selected
             // mark is the way to all its events: choosing it makes the slot as tall as they need, which is the
@@ -252,7 +252,7 @@ struct ConnectionTimeline: View {
     }
 }
 
-/// What a point of the history shows, the one answer for the pointer and the selection (STA-5, STA-6). A point
+/// What a point of the history shows, the one answer for the pointer and the selection. A point
 /// is a time on the bar: a click selects it, and the pointer previews exactly what a click there would select.
 /// It shows the observed state at that time, then the events of a tick there, newest first.
 enum HistoryInspection {
@@ -261,7 +261,7 @@ enum HistoryInspection {
     /// the one event it would hide.
     static let eventLines = 3
     /// The most lines the area under the bar shows: the state and a tick's event lines. The area always keeps room
-    /// for this many (STA-18).
+    /// for this many.
     static let mostLines = 1 + eventLines
     /// What the lines say while nothing is pointed at or selected.
     static let hint = "Click the bar or point at it to see the state and what happened."

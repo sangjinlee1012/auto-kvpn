@@ -17,7 +17,6 @@ struct NotificationTests {
         Display(DisplayTests.machine(phase, renewal: renewal), at: now ?? start)
     }
 
-    /// Checks PRG-3 and STA-4.
     @Test func actionRequiredIsShownImmediately() {
         var policy = NotificationPolicy()
         let alert = policy.alert(display(account), requested: true, now: start)
@@ -27,7 +26,6 @@ struct NotificationTests {
 
     /// A working tunnel whose renewal will need Keychain access alerts at once, with the renewal it stops, and the
     /// same alert stays while the warning does, so it is sent once. Access allowed clears it.
-    /// Checks STA-4 and INS-4.
     @Test func aConnectedKeychainWarningAlertsOnce() {
         var policy = NotificationPolicy()
         var machine = DisplayTests.machine(connected)
@@ -42,7 +40,6 @@ struct NotificationTests {
         #expect(policy.alert(display(connected, at: later), requested: true, now: later) == nil)
     }
 
-    /// Checks SGN-7.
     @Test func aSessionAlertFollowsThePendingAndExpiredActions() {
         var policy = NotificationPolicy()
         let deadline = DisplayTests.codeDeadline
@@ -59,7 +56,6 @@ struct NotificationTests {
 
     /// A renewal is announced once, by its own alert, which stays while the renewal makes progress and clears when
     /// it is connected again.
-    /// Checks RNW-2.
     @Test func aRenewalIsAnnouncedOnceAndClearedWhenConnected() {
         var policy = NotificationPolicy()
         let row = UUID()
@@ -82,7 +78,6 @@ struct NotificationTests {
     }
 
     /// A second alert comes only when the renewal needs action, and replaces the announcement for good.
-    /// Checks RNW-2.
     @Test func aRenewalAlertsAgainOnlyWhenItNeedsAction() {
         var policy = NotificationPolicy()
         let row = UUID()
@@ -131,7 +126,6 @@ struct NotificationTests {
         #expect(connectionResult == "macOS accepted the Auto KVPN alert.")
     }
 
-    /// Checks STA-4.
     @Test func aNetworkFindingWaitsForItsDelay() {
         var policy = NotificationPolicy()
         let sentence = Problem.internetUnreachable(service: "Wi-Fi").sentence
@@ -151,7 +145,6 @@ struct NotificationTests {
         #expect(policy.alert(display(reconnecting, at: due), requested: true, now: due)?.key == "outage")
     }
 
-    /// Checks STA-4.
     @Test func timeWithoutAnyNetworkIsNeverAnOutage() {
         var policy = NotificationPolicy()
         #expect(policy.alert(display(offline), requested: true, now: start) == nil)

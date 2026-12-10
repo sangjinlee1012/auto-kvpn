@@ -1,8 +1,9 @@
 #!/bin/bash
 # Release check: fails unless the checkout is exactly a release, so that a published build's version, tag and
-# changelog name one and the same source. A release is HEAD exactly on a tag vX.Y.Z, the top released heading of
-# CHANGELOG.md being exactly "## X.Y.Z — YYYY-MM-DD" for that version, an empty Unreleased section, and a clean
-# working tree. Each failure is named on its own line.
+# changelog name one and the same source, and so that the compatibility page tells users what the release was
+# tested on. A release is HEAD exactly on a tag vX.Y.Z, the top released heading of CHANGELOG.md being exactly
+# "## X.Y.Z — YYYY-MM-DD" for that version, an empty Unreleased section, docs/user/compatibility.md updated for
+# that version, and a clean working tree. Each failure is named on its own line.
 #
 # Usage: ./scripts/check-release.sh on the tagged commit, before building a release. scripts/test.sh does not run
 # it, because an ordinary commit is not a release.
@@ -41,9 +42,15 @@ if [[ -n $unreleased ]]; then
     fail 'the Unreleased section of CHANGELOG.md is not empty. Move its lines under the release heading.'
 fi
 
+# The compatibility page says what this release was tested on. Its "Last updated for release" line names the
+# release, so a release whose page was not reviewed cannot be tagged.
+if [[ -n $version ]] && ! grep -qsxF "Last updated for release **$version**." docs/user/compatibility.md; then
+    fail "docs/user/compatibility.md is not updated for $version. Review its tables and set \"Last updated for release **$version**.\""
+fi
+
 if [[ -n $(git status --porcelain) ]]; then
     fail 'the working tree has uncommitted or untracked changes. Commit or remove them.'
 fi
 
 if ((failures > 0)); then exit 1; fi
-printf 'Release %s: tag, changelog and working tree agree.\n' "$version"
+printf 'Release %s: tag, changelog, compatibility page and working tree agree.\n' "$version"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that every scrolling area comes from its one owner, macos/App/Scrolling.swift (STA-17).
+"""Check that every scrolling area comes from its one owner, macos/App/Scrolling.swift.
 
 A scroll view set up at a call site lets its scroller cover the content's trailing edge, where a row keeps its
 controls, and scrolls content that should size its window instead. So outside the owner this check fails on a

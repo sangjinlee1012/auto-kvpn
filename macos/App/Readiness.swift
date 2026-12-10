@@ -1,5 +1,5 @@
-// The one list of what Auto KVPN needs from this Mac and the iPhone (RDY-1). Setup shows every item with its
-// state and fix, and the status panel shows its summary line (RDY-4). Both read one `Readiness` value, built
+// The one list of what Auto KVPN needs from this Mac and the iPhone. Setup shows every item with its
+// state and fix, and the status panel shows its summary line. Both read one `Readiness` value, built
 // from the machine and one check round, so they cannot disagree.
 import Foundation
 
@@ -23,7 +23,7 @@ struct ReadinessChecks: Equatable {
     var notifications = AlertAvailability.checking
 }
 
-/// One `kvpn_sms.py --check`, read from its JSON. It reports a time only, never a text or a code (PRG-5).
+/// One `kvpn_sms.py --check`, read from its JSON. It reports a time only, never a text or a code.
 enum MessagesCheck: Equatable {
     /// Messages was read. `lastText` is when the newest KVPN text of the one KVPN sender arrived, nil when no
     /// single KVPN sender sent a code in the last 30 days.
@@ -109,7 +109,7 @@ struct Readiness: Equatable {
         case offByChoice
     }
 
-    /// What the panel offers beside the summary line (RDY-4).
+    /// What the panel offers beside the summary line.
     enum LineAction: Equatable {
         /// The one problem's fix.
         case fix(Item, Fix)
@@ -301,7 +301,7 @@ struct Readiness: Equatable {
         }
     }
 
-    /// RDY-2: an old last text is normal between renewals. The item fails when a requested text did not arrive
+    /// An old last text is normal between renewals. The item fails when a requested text did not arrive
     /// while Messages was read, which forwarding or KAIST may cause, and while Messages holds no texts at all,
     /// which only Text Message Forwarding fixes.
     private static func codeDelivery(_ check: MessagesCheck?, requested: RequestedText?, now: Date) -> State {
@@ -337,7 +337,7 @@ struct Readiness: Equatable {
         }
     }
 
-    /// RDY-2: the ready sentence, by the newest KVPN text's age.
+    /// The ready sentence, by the newest KVPN text's age.
     private static func delivered(_ lastText: Date, now: Date) -> String {
         "KVPN texts reach Messages on this Mac. Last one arrived \(ReadingFormat.age(now.timeIntervalSince(lastText))) ago."
     }

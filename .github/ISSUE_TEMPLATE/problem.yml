@@ -1,0 +1,42 @@
+# The form for a problem report: it asks for the versions the compatibility page lists, so that a report says
+# where Auto KVPN failed, and warns against posting secrets.
+name: Problem
+description: Auto KVPN did something you did not expect.
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Read the troubleshooting section of the usage guide first. Never post a password, cookie, SMS code,
+        phone number or the Messages database. Review diagnostics before you paste them.
+  - type: input
+    id: version
+    attributes:
+      label: Auto KVPN version
+      description: The output of `auto-kvpn --version`.
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and chip
+      description: For example "macOS 27.0.1, Apple M3". The output of `sw_vers -productVersion` and `uname -m`.
+    validations:
+      required: true
+  - type: input
+    id: openconnect
+    attributes:
+      label: OpenConnect version
+      description: The output of `openconnect --version`, first line.
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What the status panel said, and when. A screenshot of the panel helps.
+    validations:
+      required: true

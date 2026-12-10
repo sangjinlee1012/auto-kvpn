@@ -10,7 +10,6 @@ struct TransportLogTests {
     }
 
     /// Look-alike secrets in the forms OpenConnect, HTTP and SMS text use. None may reach the log.
-    /// Checks PRG-5.
     @Test(arguments: [
         ("Got cookie DSID=0a1b2c3d4e5f60718293a4b5c6d7e8f9; path=/; secure", "0a1b2c3d4e5f60718293a4b5c6d7e8f9"),
         ("Sending DSID synthetic-cookie-7f3a9c2e to the gateway", "synthetic-cookie-7f3a9c2e"),
@@ -49,7 +48,6 @@ struct TransportLogTests {
         #expect(TransportLog.redact(line, secrets: ["synthetic-cookie-7f3a9c2e"]) == line)
     }
 
-    /// Checks PRG-7.
     @Test func theLogRotatesOnceAndCutsLongLines() throws {
         let (folder, path) = try temporaryLog()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -68,7 +66,6 @@ struct TransportLogTests {
         #expect(mode == 0o640)
     }
 
-    /// Checks PRG-5.
     @Test func theHelperLogsTransportOutputWithoutItsCookie() async throws {
         let (folder, path) = try temporaryLog()
         defer { try? FileManager.default.removeItem(at: folder) }

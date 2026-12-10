@@ -6,7 +6,7 @@ import AppKit
 import Combine
 import Foundation
 
-/// How often the visible status panel or window copies the latest readings, in seconds (STA-2).
+/// How often the visible status panel or window copies the latest readings, in seconds.
 enum DisplayRefreshInterval: Int, CaseIterable, Identifiable {
     case twoSeconds = 2
     case fiveSeconds = 5
@@ -17,7 +17,7 @@ enum DisplayRefreshInterval: Int, CaseIterable, Identifiable {
     var title: String { "Every \(rawValue) seconds" }
 }
 
-/// The colors of the menu bar shield and the Dock icon's badge (STA-1). Stored by its raw value.
+/// The colors of the menu bar shield and the Dock icon's badge. Stored by its raw value.
 enum StatusIconStyle: String, CaseIterable, Identifiable {
     case color = "Color"
     case monochrome = "Monochrome"
@@ -25,7 +25,7 @@ enum StatusIconStyle: String, CaseIterable, Identifiable {
     var id: Self { self }
 }
 
-/// Light or dark for Auto KVPN's windows, status panel and alerts, or the system's choice (STA-14). Stored by its
+/// Light or dark for Auto KVPN's windows, status panel and alerts, or the system's choice. Stored by its
 /// raw value. The menu bar shield and the Dock badge do not follow it (see Palette).
 enum AppearanceChoice: String, CaseIterable, Identifiable {
     case system = "System"
@@ -55,7 +55,7 @@ final class DisplayPreferences: ObservableObject {
     @Published var appearance: AppearanceChoice {
         didSet { defaults.set(appearance.rawValue, forKey: Self.appearanceKey) }
     }
-    /// Show Auto KVPN in: the menu bar, the Dock and the window, or both (STA-10).
+    /// Show Auto KVPN in: the menu bar, the Dock and the window, or both.
     @Published var presence: AppPresence {
         didSet { defaults.set(presence.rawValue, forKey: Self.presenceKey) }
     }

@@ -146,7 +146,7 @@ struct Statistics {
     private var renewalHistory: [Date] = []
     private(set) var comparisons: [RouteComparison] = []
     private(set) var stateHistory: [StateInterval] = []
-    /// Event ticks of the history bar (STA-6), oldest first, within the same day and entry limit as the states.
+    /// Event ticks of the history bar, oldest first, within the same day and entry limit as the states.
     private(set) var marks: [HistoryMark] = []
     private(set) var automaticRecoveries = 0
     private(set) var recoveriesNeedingAttention = 0

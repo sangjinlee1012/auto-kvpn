@@ -1,6 +1,6 @@
-// The one status view, shown in the menu bar panel, the status window, or both (STA-11). Both hosts show one
-// model, so they cannot disagree, a click in either acts through one check of what the person saw (STA-3), and
-// statistics refresh only while one of them is visible (STA-2).
+// The one status view, shown in the menu bar panel, the status window, or both. Both hosts show one
+// model, so they cannot disagree, a click in either acts through one check of what the person saw, and
+// statistics refresh only while one of them is visible.
 import AppKit
 import Combine
 import SwiftUI
@@ -11,7 +11,7 @@ enum StatusCommand: Equatable {
     case act(Action)
     /// A fix that opens a setting or a page.
     case fix(Fix)
-    /// The fix of one readiness item, as the readiness line offered it (RDY-4).
+    /// The fix of one readiness item, as the readiness line offered it.
     case readinessFix(Readiness.Item, Fix)
     case openSetup
     case settings
@@ -22,7 +22,7 @@ enum StatusCommand: Equatable {
     case quit
 }
 
-/// How a host frames the status view: both take the height of their content up to the screen's room (STA-17). The
+/// How a host frames the status view: both take the height of their content up to the screen's room. The
 /// panel has a fixed width under the menu bar shield, and the window can be made wider, which widens the history bar.
 enum StatusLayout: Equatable {
     case panel
@@ -95,7 +95,7 @@ struct StatusView: View {
                         Button("Help") { perform(.help, shown) }.action(.borderless)
                         Button("About") { perform(.about, shown) }.action(.borderless)
                         Spacer(minLength: 8)
-                        // Named by what quitting ends, and a quit that costs something asks first (STA-12). ⌘Q belongs
+                        // Named by what quitting ends, and a quit that costs something asks first. ⌘Q belongs
                         // to the main menu's Quit.
                         Button(shown.display.quit.title) { perform(.quit, shown) }.action(.borderless).fixedSize()
                     }
@@ -179,7 +179,7 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
         popover.delegate = self
         let panel = NSHostingController(rootView: view(.panel))
         // The popover follows the preferred size, which tracks the view's own size, so the panel always has the
-        // height of its content within the screen (STA-17).
+        // height of its content within the screen.
         panel.sizingOptions = [.preferredContentSize]
         popover.contentViewController = panel
         preferenceChange = preferences.$refreshInterval.dropFirst().sink { [weak self] interval in
@@ -252,7 +252,7 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
 
     /// The status window, created once. It takes its content's height at the width the person gives it, with its top
     /// edge in place, so opening or closing a section never moves the heading just clicked, up to the room between its
-    /// top edge and the screen's bottom, past which its content scrolls (STA-17). It can be made wider up to `StatusLayout.widestWindow`, not taller,
+    /// top edge and the screen's bottom, past which its content scrolls. It can be made wider up to `StatusLayout.widestWindow`, not taller,
     /// stays open behind other apps, and keeps its place and width between launches.
     func makeWindow() -> NSWindow {
         if let window { return window }
@@ -299,7 +299,7 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
         windowDidShow()
     }
 
-    /// Closing hides the window. The app and the connection keep running (STA-12).
+    /// Closing hides the window. The app and the connection keep running.
     func closeWindow() { window?.performClose(nil) }
 
     /// The height, in points, the status view needs at the window's first width to show everything without
@@ -361,7 +361,7 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
     // MARK: Clicks
 
     /// A click retains its meaning if a background transition replaces its account or connection: a control acts
-    /// only while the current display still offers the same action (STA-3).
+    /// only while the current display still offers the same action.
     func activate(_ command: StatusCommand, from shown: StatusSnapshot) {
         let current = readSnapshot()
         let allowed: Bool
@@ -397,7 +397,7 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
             guard keepingPanelOpen({ confirmRenewal(alert) }) else { return }
             guard readSnapshot().display.actions.contains(.renewSession(times)) else { update(); staleAction(); return }
         // macOS asks for Keychain access in its own dialog, from where the person is: the panel stays open behind it,
-        // so the person sees what the click changed (STA-19).
+        // so the person sees what the click changed.
         case .fix(.allowKeychainAccess), .readinessFix(_, .allowKeychainAccess):
             keepingPanelOpen { perform(command) }
             update()

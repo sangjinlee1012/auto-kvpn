@@ -32,7 +32,6 @@ struct SetupTests {
 
     /// A saved account shows no field to fill in, readable or waiting for permission. The form is there with no
     /// account saved, and after Change Account or Password….
-    /// Checks RDY-5.
     @Test @MainActor func aSavedAccountShowsNoPasswordFieldUntilThePersonChoosesToChangeIt() {
         _ = NSApplication.shared
         func model(_ password: PasswordCheck) -> SetupModel {
@@ -53,7 +52,6 @@ struct SetupTests {
 
     /// The change form belongs to the saved account it was opened for. With no account saved, or with another
     /// account saved, the form is the new account's, without Cancel, whatever was chosen before.
-    /// Checks RDY-5.
     @Test func theChangeFormBelongsToTheAccountItWasOpenedFor() {
         func readiness(_ password: PasswordCheck) -> Readiness {
             let model = Self.model(ControllerFixture(), checks: SetupChecks(
@@ -101,7 +99,6 @@ struct SetupTests {
 
     /// After the Keychain's dialog for Allow Keychain Access or Save, whether it was allowed or refused, the window
     /// that was key comes back to the front, so Settings shows the result instead of falling behind another app.
-    /// Checks STA-19.
     @MainActor @Test func theKeychainDialogReturnsToTheWindowThatAsked() throws {
         _ = NSApplication.shared
         let settings = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled],
@@ -167,12 +164,11 @@ struct SetupTests {
         model.refresh()
         model.allowKeychainAccess()
         #expect(model.readiness.readyToConnect)
-        // Setup sends no helper request of its own (RDY-1).
+        // Setup sends no helper request of its own.
         #expect(fixture.requests == before)
         #expect(fixture.controller.display.connection == .connected)
     }
 
-    /// Checks RDY-1.
     @Test func automaticSMSOffIsSavedSkipsMessagesAndReachesTheNextSignIn() throws {
         let fixture = ControllerFixture()
         var messageChecks = 0
@@ -220,7 +216,6 @@ struct SetupTests {
         #expect(model.readiness.lineAction == .fix(.notifications, .notificationSettings))
     }
 
-    /// Checks STA-4.
     @Test func notificationTestUsesTheCurrentDeliveryModeWithoutTouchingTheTunnel() {
         let fixture = ControllerFixture()
         fixture.controller.connect()
@@ -267,7 +262,6 @@ struct SetupTests {
     /// the place replaces it, leaving the tab, closing Settings or opening the panel again ends it, and it ends
     /// `Feedback.lifetime` seconds after it appeared. The places: Setup's test notification and Automatic SMS,
     /// Account's Save and Allow Keychain Access, Activity's Clear Activity and the panel's comparison note.
-    /// Checks STA-18.
     @Test func everyFeedbackEndsByOneRule() throws {
         let fixture = ControllerFixture()
         var refuse = false
@@ -340,7 +334,6 @@ struct SetupTests {
         #expect(model.testNotification == .unavailable)
     }
 
-    /// Checks RDY-3.
     @Test func installationNoticeIsConsumedOnce() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -351,7 +344,6 @@ struct SetupTests {
         #expect(!InstallationNotice.consume(in: directory.path))
     }
 
-    /// Checks RDY-3.
     @Test func theFirstRunAndEachInstallationOpenSetup() {
         let checks = SetupChecks(password: { _ in .readable }, messages: { $0(.failed) }, notifications: { $0(.enabled) })
         let firstRun = SetupModel(controller: ControllerFixture(settings: AccountSettings()).controller, checks: checks)
@@ -387,7 +379,6 @@ struct SetupTests {
         #expect(model.readiness.summary == "Ready")
     }
 
-    /// Checks RDY-3.
     @Test func firstAccountSaveReturnsToSetupWithoutStartingAuthentication() throws {
         let fixture = ControllerFixture()
         fixture.initial = AccountSettings()

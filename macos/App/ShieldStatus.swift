@@ -1,5 +1,5 @@
 // The state shield: each connection state's symbol and colors, drawn in the menu bar, on the Dock icon's badge
-// (STA-1) and beside the state in the status view.
+// and beside the state in the status view.
 import AppKit
 import SwiftUI
 
@@ -33,7 +33,7 @@ struct ShieldStatus {
     /// The shield's look, from the mover: Setup required reads as only the person.
     var look: ShieldLook { needsSetup ? .actionRequired : ShieldLook(connection: connection, mover: mover) }
     var title: String { needsSetup ? "Setup required" : headline }
-    /// "Auto KVPN: Connected": the shield's accessibility label and the status window's title (STA-11).
+    /// "Auto KVPN: Connected": the shield's accessibility label and the status window's title.
     var label: String { "Auto KVPN: \(title)" }
     var symbol: String { look.symbol }
     var tint: Color { look.tint }
@@ -42,7 +42,7 @@ struct ShieldStatus {
         guard let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label) else { return nil }
         if style == .color, let color = look.statusColor {
             // The filled shield and lock occupy separate symbol layers. Both colors resolve for the menu bar's own
-            // appearance when the shield is drawn, not the Appearance setting's (STA-14).
+            // appearance when the shield is drawn, not the Appearance setting's.
             let palette: [NSColor] = look == .connected ? [Palette.Drawing.shieldLock, color] : [color]
             if let colored = image.withSymbolConfiguration(.init(paletteColors: palette)) {
                 colored.isTemplate = false
@@ -53,9 +53,9 @@ struct ShieldStatus {
         return image
     }
 
-    /// The app icon with the state's shield on a round badge in its lower right corner (STA-1). The badge is
+    /// The app icon with the state's shield on a round badge in its lower right corner. The badge is
     /// white, so the shield keeps one look on any Dock background, and it is drawn in the light appearance whatever
-    /// the Appearance setting (STA-14). Monochrome draws the shield in black.
+    /// the Appearance setting. Monochrome draws the shield in black.
     func dockImage(base: NSImage, style: StatusIconStyle) -> NSImage {
         let color = style == .color ? look.statusColor : nil
         let palette: [NSColor] = color.map { look == .connected ? [Palette.Drawing.shieldLock, $0] : [$0] }
@@ -90,7 +90,7 @@ struct ShieldStatus {
     }
 }
 
-/// How the shield looks, one per state the person tells apart at a glance (STA-1). The middle kind of `Mover` is amber
+/// How the shield looks, one per state the person tells apart at a glance. The middle kind of `Mover` is amber
 /// and only the person is red, so "Action required" stands out. Each look has its own symbol, so monochrome keeps
 /// the difference, except the middle kind, which shares Waiting's crossed shield, because it waits too.
 enum ShieldLook: CaseIterable {

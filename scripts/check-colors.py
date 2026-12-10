@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that every color in the app comes from its one owner, macos/App/Palette.swift (STA-14).
+"""Check that every color in the app comes from its one owner, macos/App/Palette.swift.
 
 A fixed color written in a view looks right in one appearance and may be unreadable in the other, and it escapes
 the contrast test, which reads only the palette's roles. So outside Palette.swift this check fails on a named hue

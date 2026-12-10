@@ -1,16 +1,20 @@
 # auto-kvpn
 
+[![Checks](https://github.com/sangjinlee1012/auto-kvpn/actions/workflows/checks.yml/badge.svg)](https://github.com/sangjinlee1012/auto-kvpn/actions/workflows/checks.yml)
+
 Auto KVPN keeps a Mac on the KAIST VPN (KVPN). Choose **Connect** once, and it signs in, renews the session and restores the connection after sleep and network moves until you choose **Disconnect**. It can read the SMS code that your iPhone forwards to Messages on this Mac, so a renewal at night can finish without you.
 
 It is for KAIST members who reach KAIST hosts from a Mac, such as over SSH, and do not want to reconnect and type codes by hand. It lives in the menu bar, in the Dock with a status window, or both, and offers an `auto-kvpn` command for scripts and AI coding agents.
+
+**Status:** maintained. Release 1.0.2 is tested live on macOS 27 with Apple silicon. [Compatibility](docs/user/compatibility.md) says what is tested, how, and when KAIST's sign-in last worked.
 
 Auto KVPN is an independent project. It is not affiliated with or endorsed by KAIST. It uses [OpenConnect](https://www.infradead.org/openconnect/) and KAIST's web sign-in.
 
 ## What it needs
 
-- A Mac. Auto KVPN is developed and used on macOS 27 with Apple silicon. Other macOS versions and Intel Macs are untested.
+- A Mac. Auto KVPN is developed and used on macOS 27 with Apple silicon. Other macOS versions and Intel Macs are untested: see [compatibility](docs/user/compatibility.md).
 - A KAIST VPN account. Check that unattended use fits KAIST's rules for your VPN account.
-- For automatic SMS codes: an iPhone with **Text Message Forwarding** to this Mac, and Full Disk Access for Auto KVPN. Without them you type each code. [What these grant](docs/usage.md#first-connection).
+- For automatic SMS codes: an iPhone with **Text Message Forwarding** to this Mac, and Full Disk Access for Auto KVPN. Without them you type each code. [What these grant](docs/user/usage.md#first-connection).
 - Apple's Command Line Tools and Homebrew, because the app is built and signed on your Mac. No paid Apple Developer membership is needed. There is no prebuilt download.
 
 ## Install
@@ -23,22 +27,19 @@ cd auto-kvpn
 ./scripts/install.sh
 ```
 
-The installer asks once for your Mac administrator password, in Terminal. Auto KVPN then opens **Setup**: save your KAIST account and choose **Connect**. The [installation guide](docs/installation.md) has the details, upgrades and removal.
+The installer asks once for your Mac administrator password, in Terminal. Auto KVPN then opens **Setup**: save your KAIST account and choose **Connect**. The [installation guide](docs/user/installation.md) has the details, upgrades and removal.
 
 ## Guides
 
 | What you need | Guide |
 | --- | --- |
-| Install, upgrade or remove the app | [Installation](docs/installation.md) |
-| Connect for the first time, read the status, fix a problem | [Using Auto KVPN](docs/usage.md) |
-| Read the history, Activity and performance | [History, Activity and performance](docs/status-details.md) |
-| Understand automatic recovery and its limits | [Failure and recovery model](docs/recovery.md) |
-| Work on the project | [Development and verification](docs/development.md) |
-| Check the installed app on a real network | [Live checks](docs/live-checks.md) |
-| See what the program must do | [Requirements](docs/requirements/index.md) |
-| Understand the processes, privileges and data | [Architecture and security](docs/architecture.md) |
-| See the connection's states and the controls each offers | [The connection's states and controls](docs/connection.md) |
-| Understand the root helper, its protocol and its routes | [The root helper](docs/helper.md) |
+| Install, upgrade or remove the app | [Installation](docs/user/installation.md) |
+| Connect for the first time, read the status, fix a problem | [Using Auto KVPN](docs/user/usage.md) |
+| Read the history, Activity and performance | [History, Activity and performance](docs/user/status-details.md) |
+| Understand automatic recovery and its limits | [Failure and recovery model](docs/user/recovery.md) |
+| Check what Auto KVPN is tested on, and who maintains it | [Compatibility and maintenance](docs/user/compatibility.md) |
+| Work on the project | [Development](docs/developer/development.md), [Releasing](docs/developer/releasing.md), [Live checks](docs/developer/live-checks.md) |
+| Understand how it is built and what it must do | [Architecture](docs/architecture/README.md), in the twelve chapters of arc42 |
 
 [CHANGELOG.md](CHANGELOG.md) lists the changes of each version, and each of the [releases](https://github.com/sangjinlee1012/auto-kvpn/releases) says which live checks it has passed.
 
@@ -50,13 +51,13 @@ The installer asks once for your Mac administrator password, in Terminal. Auto K
 - There is no automatic updater. You upgrade by pulling the repository and running the installer again.
 - It depends on KAIST's sign-in pages, which KAIST can change, on iPhone forwarding for automatic codes, and on OpenConnect's experimental `nc` protocol (Juniper Network Connect), which KAIST's Ivanti gateway accepts.
 
-[Limits](docs/usage.md#limits) in the usage guide lists them all.
+[Limits](docs/user/usage.md#limits) in the usage guide lists them all.
 
 ## Problems and contributions
 
-Read [troubleshooting](docs/usage.md#troubleshooting) first. Report a reproducible problem through [GitHub Issues](https://github.com/sangjinlee1012/auto-kvpn/issues), with the version, the macOS version, what you expected and what happened. Review diagnostics before sharing them. Never post passwords, cookies, SMS codes or the Messages database. There is no guaranteed response time.
+Read [troubleshooting](docs/user/usage.md#troubleshooting) first. Report a reproducible problem through [GitHub Issues](https://github.com/sangjinlee1012/auto-kvpn/issues), with the version, the macOS version, what you expected and what happened. Review diagnostics before sharing them. Never post passwords, cookies, SMS codes or the Messages database. There is no guaranteed response time.
 
-A change includes its tests and documentation. The [development guide](docs/development.md) explains the tools, the offline checks, the build and the release.
+A change includes its tests and documentation. The [development guide](docs/developer/development.md) explains the tools, the offline checks, the build and the release.
 
 ## License
 

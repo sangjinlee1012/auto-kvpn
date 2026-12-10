@@ -1,4 +1,4 @@
-// The one owner of Auto KVPN's text fonts (STA-16). Each role names what a text means where the app shows it, and
+// The one owner of Auto KVPN's text fonts. Each role names what a text means where the app shows it, and
 // is built from a system text style with its weight and digit style fixed, so every place with one meaning looks
 // the same and the text follows the system's text settings. Views give text a role with `.textRole(_:)`, on the
 // text itself or on a container whose texts share it, and scripts/check-text.py fails on a font, weight or digit
@@ -8,7 +8,7 @@
 // no role, because the system's default is already one owner.
 //
 // Buttons are not given a role: their titles take the system font of their control size from Controls.swift
-// (STA-15), which resets any font set around them.
+//, which resets any font set around them.
 //
 // The sizes, on macOS: title3 15 pt, headline 13 pt bold, callout 12 pt, subheadline 11 pt, caption 10 pt and
 // caption2 10 pt medium.

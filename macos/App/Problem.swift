@@ -6,7 +6,7 @@ import Security
 
 /// Everything that stops, interrupts or holds the requested connection. Closed: a new cause is a new case.
 enum Problem: Equatable {
-    // The path before sign-in (REC-5). `service` is the network service name as System Settings shows it.
+    // The path before sign-in. `service` is the network service name as System Settings shows it.
     case noNetwork
     /// The network gave no usable address. `savedOn` names another service of the same port that holds the
     /// settings this one lacks, as when a dock is plugged into a different port.
@@ -57,7 +57,7 @@ enum SignInFailure: Equatable {
     /// The sign-in service answered with an HTTP status that a retry does not change.
     case serviceRejected(httpStatus: Int)
     case accountRejected
-    /// KAIST's reply to the code request was an unambiguous refusal, so no text comes (SGN-11).
+    /// KAIST's reply to the code request was an unambiguous refusal, so no text comes.
     case codeRequestRefused
     /// The attempt ended while waiting for the code. The reason Messages could not be read, if any.
     case codeTimedOut(unreadable: SMSReason?)
@@ -153,7 +153,7 @@ enum Fix: String {
     case restartReplacement = "restart-replacement"
     /// Ask macOS to allow Auto KVPN's notifications, the first time.
     case allowNotifications = "allow-notifications"
-    /// Show macOS's Keychain dialog for the saved password, at once, from where the person is (INS-4).
+    /// Show macOS's Keychain dialog for the saved password, at once, from where the person is.
     case allowKeychainAccess = "allow-keychain-access"
     /// Open Notifications in System Settings, after notifications were turned off there.
     case notificationSettings = "notification-settings"
@@ -232,7 +232,7 @@ extension Problem {
         case .captivePortal: return .appOrPerson(.networkSignIn)
         case .network(let failure): return failure.retryable ? .app : .person(.action)
         case .signIn(.serviceUnreachable(_, afterSMS: false)): return .app
-        // Messages is still read until the deadline, and a typed code finishes the sign-in as well (SGN-1).
+        // Messages is still read until the deadline, and a typed code finishes the sign-in as well.
         case .signIn(.textNotArrived): return .appOrPerson(.smsCode)
         // The helper is asked every ten seconds, so one that answers again, as after launchd restarts it, is found.
         case .helperUnanswered: return .appOrPerson(.helper)
@@ -290,7 +290,7 @@ extension Problem {
             switch problem {
             case .interactionPolicy: return "Keychain access could not be prepared. Choose Allow Keychain Access… to try again."
             case .missing: return "No KAIST password is saved. Save it in Account Settings."
-            // Each reinstall of the locally signed app loses its silent Keychain access (INS-4). The status number
+            // Each reinstall of the locally signed app loses its silent Keychain access. The status number
             // stays in the renewal evidence, never in the sentence.
             case .denied:
                 return "Auto KVPN was reinstalled, so macOS needs your permission again to read the KAIST password. Choose "
@@ -404,7 +404,7 @@ extension Problem {
 extension SignInFailure {
     /// A text that is missing on this Mac is either not forwarded, or it never reached the iPhone because KAIST did
     /// not send it or it is late. The person tells them apart on the iPhone, so every sentence about a missing text
-    /// says both (SGN-12).
+    /// says both.
     static let missingOnIPhoneToo = " If the KVPN text is not on your iPhone either, KAIST did not send it or it has not arrived yet."
     private static let restart = " Start a new sign-in to continue. KAIST may send another text and ask for confirmation again."
     private static let retry = " If it repeats, report it at \(Problem.reportPlace) or use KAIST's official client, Ivanti Secure Access."

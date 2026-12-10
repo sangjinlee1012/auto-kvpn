@@ -13,5 +13,5 @@ with `./scripts/test.sh`.
   and the packaged runtime. `support.py` makes the repository's Python modules importable. The packaged-runtime
   tests in `test_runtime.py` need a build, so `./scripts/build.sh` runs them and `test.sh` skips them.
 
-A test that checks a requirement names it, such as `/// Checks SGN-3.`. [Tests](../docs/development.md#tests) in
+The [quality scenarios](../docs/architecture/10-quality-requirements.md) link the test files that check them. [Tests](../docs/developer/development.md#tests) in
 the development guide explains how the tests are built and what they cannot show.

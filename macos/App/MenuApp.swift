@@ -83,7 +83,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             }, closed: { [weak self] in
                 self?.setup.installationComplete = false
             })
-            // Applied now and at each change, without a restart (STA-14).
+            // Applied now and at each change, without a restart.
             appearanceUpdates = displayPreferences.$appearance.sink { [weak self] choice in
                 self?.applyAppearance(choice)
             }
@@ -95,7 +95,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
                 guard let self, item != nil else { return }
                 updateShield(style: style)
             }
-            // The choice applies at once, without a restart (STA-10).
+            // The choice applies at once, without a restart.
             presenceUpdates = displayPreferences.$presence.dropFirst().sink { [weak self] choice in
                 self?.applyPresence(choice)
             }
@@ -155,7 +155,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         if !quitRequested { exit(EX_TEMPFAIL) }
     }
 
-    /// A Quit from the Dock asks first, while the app has a Dock icon (STA-12).
+    /// A Quit from the Dock asks first, while the app has a Dock icon.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard item != nil else { return .terminateNow }
         switch displayPreferences.presence.termination(quitChosen: quitRequested, systemEnding: systemIsEnding) {
@@ -174,7 +174,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         return event.attributeDescriptor(forKeyword: kAEQuitReason) != nil
     }
 
-    /// Closing the window keeps the app and the connection running (STA-12).
+    /// Closing the window keeps the app and the connection running.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     /// ⌘Q and the Dock's Quit: "Quit Auto KVPN and disconnect KVPN?"
@@ -184,7 +184,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     }
 
     /// The Dock icon's menu: Connect or Disconnect, Renew Session… and Settings…, enabled from the display it
-    /// was built from, and acting only while the current display still offers the same (STA-3, STA-12).
+    /// was built from, and acting only while the current display still offers the same.
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let shown = readStatus()
         let menu = NSMenu()
@@ -252,8 +252,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
 
     @objc private func showStatusWindow() { showConnectionStatus() }
 
-    /// The first run and each installation open Setup once its first check round has answered (RDY-3). In the
-    /// Dock, a login launch opens the window only when something needs the person (STA-13). Login and renewal
+    /// The first run and each installation open Setup once its first check round has answered. In the
+    /// Dock, a login launch opens the window only when something needs the person. Login and renewal
     /// update the shield.
     private var checkedOnce = false
     private func setupChecked() {
@@ -378,7 +378,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         case .reinstall:
             if let url = Bundle.main.url(forResource: "installation", withExtension: "html") { NSWorkspace.shared.open(url) }
         case .allowNotifications:
-            // macOS asks in its own prompt, after which the window that asked comes back (STA-19).
+            // macOS asks in its own prompt, after which the window that asked comes back.
             let returnToWindow = HandOff.app.returnLater()
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] _, _ in
                 DispatchQueue.main.async {
@@ -437,7 +437,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             administratorError = "The administrator dialog could not be created."
             return false
         }
-        // macOS's administrator dialog is another process, so the window that asked comes back after it (STA-19).
+        // macOS's administrator dialog is another process, so the window that asked comes back after it.
         HandOff.app.returning { _ = script.executeAndReturnError(&error) }
         administratorError = error?[NSAppleScript.errorMessage] as? String ?? "The administrator operation could not be completed."
         return error == nil
@@ -460,7 +460,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     // MARK: Commands
 
     @objc private func openSettings() { showSettings(tab: nil) }
-    /// A click on the Dock icon, or opening the app from Finder or Spotlight while it runs (STA-12).
+    /// A click on the Dock icon, or opening the app from Finder or Spotlight while it runs.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         guard item != nil else { return true }
         switch displayPreferences.presence.reopenShows(connectBlocked: setup.readiness.connectBlocker != nil) {
@@ -475,7 +475,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         if checkedOnce { setup.refresh() }
     }
 
-    /// The current status in the window when the app has one, otherwise in the panel at the shield (STA-4).
+    /// The current status in the window when the app has one, otherwise in the panel at the shield.
     private func showConnectionStatus() {
         guard let button = item?.button else { return }
         switch displayPreferences.presence.statusSurface {
@@ -509,7 +509,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
-    /// The code dialog for the prompt the person saw. It shows until when the code is accepted (SGN-6), and
+    /// The code dialog for the prompt the person saw. It shows until when the code is accepted, and
     /// closes when the prompt ends.
     private func enterCode(_ prompt: WorkID<PromptWork>) {
         guard codeEntry == nil, controller.display.codePrompt == prompt else { return }

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Write the connection's state diagram into docs/connection.md, generated from the states the connection machine
+# Write the connection's state diagram into docs/architecture/06-runtime-view.md, generated from the states the connection machine
 # reaches (tests/StateDiagram.swift). ./scripts/test.sh fails while the committed diagram differs from this one.
 #
 # Usage: ./scripts/generate-state-diagram.sh

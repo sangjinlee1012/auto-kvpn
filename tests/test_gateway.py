@@ -173,7 +173,6 @@ class CodeRequestReplyTests(unittest.TestCase):
         return reply
 
     def test_an_accepted_reply_keeps_its_keys_flags_and_short_texts(self):
-        """Checks SGN-10."""
         reply = self.request_code('{"result": true, "message": "sent", "count": 1, "rate": 0.5, "data": null}')
         self.assertEqual(reply.event(), {"http_status": 200, "json": True, "length": 74, "shape": {"object": [
             {"key": {"string": "result"}, "value": {"boolean": True}},
@@ -183,12 +182,11 @@ class CodeRequestReplyTests(unittest.TestCase):
             {"key": {"string": "data"}, "value": {"null": True}}]}})
 
     def test_a_reply_that_is_not_json_keeps_only_its_status_and_length(self):
-        """Checks SGN-10."""
         reply = self.request_code("<html><body>synthetic page</body></html>", status=302)
         self.assertEqual(reply.event(), {"http_status": 302, "json": False, "length": 40, "shape": None})
 
     def test_phone_numbers_codes_and_tokens_keep_only_their_length(self):
-        """Checks SGN-10: no phone number, code or token is kept, also as a key or an integer."""
+        """No phone number, code or token is kept, also as a key or an integer."""
         body = json.dumps({"phone": "010-0000-0000", "otp": "000000", "pin": 100000,
                            "token": "x" * 41, "01000000000": True, "list": ["Sent to 010-0000-0000"]})
         shape = json.dumps(self.request_code(body).event())
@@ -199,7 +197,7 @@ class CodeRequestReplyTests(unittest.TestCase):
         self.assertIn('{"key": {"string": "pin"}, "value": {"number": true}}', shape)
 
     def test_only_an_unambiguous_reply_is_a_refusal(self):
-        """Checks SGN-11: an explicit false flag or a present error refuses. Every other reply proceeds."""
+        """An explicit false flag or a present error refuses. Every other reply proceeds."""
         for body, refused in [('{"result": false}', True), ('{"success": false, "message": "synthetic"}', True),
                               ('{"ok": false}', True), ('{"error": "synthetic"}', True), ('{"errorCode": "E01"}', True),
                               ('{"error_code": 7}', True), ('{"result": true}', False), ('{"result": "fail"}', False),
@@ -211,7 +209,7 @@ class CodeRequestReplyTests(unittest.TestCase):
                 self.assertNotIn("refused", self.request_code(body).event())
 
     def test_a_large_reply_is_bounded(self):
-        """Checks SGN-10: the event stays far below the 16 KiB line the app reads, also for non-ASCII texts."""
+        """The event stays far below the 16 KiB line the app reads, also for non-ASCII texts."""
         for body in ({"items": list(range(5000)), "more": True},
                      {"메시지%d" % number: "인증번호를 보냈습니다" for number in range(500)}):
             with self.subTest(first=next(iter(body))):

@@ -50,7 +50,6 @@ struct LayoutTests {
     /// General, Setup and Account each give the Settings window their own height on the smallest screen, and the
     /// window shows the whole tab: its page does not scroll and the tab view, its tab bar included, lies inside the
     /// window's content.
-    /// Checks STA-17.
     @Test func eachSettingsTabFitsItsWindow() async throws {
         _ = NSApplication.shared
         var settings = AccountSettings(username: "synthetic")
@@ -113,7 +112,6 @@ struct LayoutTests {
 
     /// The status panel in every state the view pictures show, with its sections closed, takes its content's height
     /// within the smallest screen and does not scroll. The status window opens tall enough for the same content.
-    /// Checks STA-17.
     @Test func theStatusFitsThePanelAndTheWindowInEveryState() throws {
         _ = NSApplication.shared
         let preferences = preferences("AutoKVPN.LayoutTests.Status")
@@ -237,7 +235,6 @@ struct LayoutTests {
     /// status window on a screen with room for it: the window takes its content's height each time, with its top
     /// edge in place, so the heading or control just clicked, and everything above it, stays where it was on screen.
     /// The window cannot be made taller or shorter by hand, and has a greatest width.
-    /// Checks STA-11 and STA-17.
     @Test func theWindowFollowsItsContentWithItsTopEdgeInPlace() async throws {
         _ = NSApplication.shared
         let shown = try structuralState()
@@ -277,7 +274,7 @@ struct LayoutTests {
             #expect(overflows(in: content).filter { $0 > rounding }.isEmpty, "\(name): the window scrolls.")
             #expect(window.contentMinSize.height == window.contentMaxSize.height || window.minSize.height == window.maxSize.height,
                     "\(name): the window's height can be changed by hand.")
-            // Fill, Zoom and tiling take a window to its greatest size, so the width has one (STA-11).
+            // Fill, Zoom and tiling take a window to its greatest size, so the width has one.
             #expect(window.contentMaxSize.width == StatusLayout.widestWindow, "\(name): greatest width \(window.contentMaxSize.width).")
             heights.insert(content.bounds.height)
         }
@@ -289,7 +286,6 @@ struct LayoutTests {
     /// open and the view scrolled down, closing a section or hiding Recent Problems leaves the top edge in place and
     /// gives the window or panel its content's height, up to the room. The content then ends at the area's end, with
     /// no empty room below it, as in every macOS scroll view.
-    /// Checks STA-17.
     @Test func closingWhileScrolledShowsTheContentToItsEnd() async throws {
         _ = NSApplication.shared
         let shown = try structuralState()
@@ -360,7 +356,6 @@ struct LayoutTests {
     /// ticks of 1, 3 and 10 merged events, with each of them selected, with the pointer on one while another is
     /// selected, and with a time selected, in every period. Nothing else in the panel changes with the pointer or
     /// the selection, so the history's own height decides the panel's.
-    /// Checks STA-18.
     @Test func hoverAndSelectionNeverChangeTheHistorysHeight() async throws {
         _ = NSApplication.shared
         let width = Double(StatusLayout.width - 2 * StatusLayout.margin)
@@ -410,7 +405,6 @@ struct LayoutTests {
     /// What changes on its own within one connection state, a readiness check that answers with a fix, a first
     /// recovery, a selected time, a test notification's feedback and Account's result, never changes the size of
     /// the panel or a Settings tab.
-    /// Checks STA-18.
     @Test func transientStatesKeepEachSurfacesSize() async throws {
         _ = NSApplication.shared
         let preferences = preferences("AutoKVPN.LayoutTests.Transient")

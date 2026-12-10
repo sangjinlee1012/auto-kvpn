@@ -1,8 +1,10 @@
-# The connection's states and controls
+# 6. Runtime View
 
-This page explains, for a developer, the states the connection machine holds, what each shows and which controls it offers. [Architecture](architecture.md#the-connection-machine) explains how the machine decides and runs, and the [requirements](requirements/status.md) say what the person must see.
+How the building blocks act together: the states the connection machine holds and the controls each offers, how the machine runs, and the sign-in, recovery, renewal and upgrade sequences.
 
-## Regions and phases
+## The connection's states and controls
+
+### Regions and phases
 
 The machine holds the connection in exactly one of three regions:
 
@@ -27,9 +29,9 @@ The machine holds the connection in exactly one of three regions:
 | Blocked | Only the person can fix the cause, or the fix is observed from outside, such as a reinstall | Action required or Reinstall needed, or Helper stopped while the helper may answer again |
 | Asleep | The Mac sleeps, and nothing runs | Waiting |
 
-## Who moves a state forward
+### Who moves a state forward
 
-Every state is of one kind, `Mover` in [`ConnectionDisplay.swift`](../macos/App/ConnectionDisplay.swift), and `Machine.mover` is the one place that decides it. The headline, its color, the shield, the history's color, the notification's title and `status --json`'s `mover` field read it.
+Every state is of one kind, `Mover` in [`ConnectionDisplay.swift`](../../macos/App/ConnectionDisplay.swift), and `Machine.mover` is the one place that decides it. The headline, its color, the shield, the history's color, the notification's title and `status --json`'s `mover` field read it.
 
 | Kind | Meaning | Headlines | Color | History |
 | --- | --- | --- | --- | --- |
@@ -38,13 +40,13 @@ Every state is of one kind, `Mover` in [`ConnectionDisplay.swift`](../macos/App/
 | Auto KVPN or the person | It may move on by itself, and the person can help or may have to | What it awaits: Waiting for the SMS code, Helper stopped, Waiting for the helper, Waiting for network sign-in, Waiting for network settings, Waiting for DNS | Amber | Recovering, because it may end without the person |
 | Only the person | Nothing moves without the person | Action required, Reinstall needed | Red | Awaiting your action |
 
-A pause and a refused Keychain read are only the person whatever their problem, so no text is sent without a click. A failure that only the person fixes, waiting after **Retry Now** sent its stop, is Auto KVPN alone, because the helper's answer moves it on. [`ReachableStatesTests`](../tests/ReachableStatesTests.swift) checks each reachable state's kind against the causes that leave it. *Progress* there is a move to a higher rank along the way to Connected, or from Disconnecting to Off, by a cause that is not the person's and that the real worker or helper can send in that state. Only the person has no such cause. The other two have progress, or a pending step of their own work that moves them.
+A pause and a refused Keychain read are only the person whatever their problem, so no text is sent without a click. A failure that only the person fixes, waiting after **Retry Now** sent its stop, is Auto KVPN alone, because the helper's answer moves it on. [`ReachableStatesTests`](../../tests/ReachableStatesTests.swift) checks each reachable state's kind against the causes that leave it. *Progress* there is a move to a higher rank along the way to Connected, or from Disconnecting to Off, by a cause that is not the person's and that the real worker or helper can send in that state. Only the person has no such cause. The other two have progress, or a pending step of their own work that moves them.
 
 Two values outlive phases inside Requested. The *renewal record* follows one renewal until its new tunnel answers KAIST, through pauses, sleep and recovery, so one Activity row describes it. The *credential* says whether the password is in memory, not read yet, or unavailable.
 
-## Controls
+### Controls
 
-What the person sees is one value, `Display` in [`ConnectionDisplay.swift`](../macos/App/ConnectionDisplay.swift), a pure function of the machine and the time. It holds the headline, the shown state, the sentence, the problem with its fix, a warning such as the renewal that needs Keychain access, the code or consent deadline, and the set of controls that can act now, `Display.actions`. A control is enabled only when that set holds it, and each action carries what the person saw: the session to renew, the sign-in to continue, the code prompt to answer. A click is carried out only while the current display still holds the same action, so a background change cannot turn it into something else. The panel, the window, the Dock menu, Setup's footer and `auto-kvpn status` all read this one value.
+What the person sees is one value, `Display` in [`ConnectionDisplay.swift`](../../macos/App/ConnectionDisplay.swift), a pure function of the machine and the time. It holds the headline, the shown state, the sentence, the problem with its fix, a warning such as the renewal that needs Keychain access, the code or consent deadline, and the set of controls that can act now, `Display.actions`. A control is enabled only when that set holds it, and each action carries what the person saw: the session to renew, the sign-in to continue, the code prompt to answer. A click is carried out only while the current display still holds the same action, so a background change cannot turn it into something else. The panel, the window, the Dock menu, Setup's footer and `auto-kvpn status` all read this one value.
 
 Each control is named by what the click does, decided in one place:
 
@@ -55,7 +57,7 @@ Each control is named by what the click does, decided in one place:
 
 No sentence names a control that its state does not offer. A paused sign-in's sentence names no retry control, because the control's name says what it does.
 
-## State diagram
+### State diagram
 
 Two diagrams show the same headlines and what moves between them. The first holds what the person can do, each control by its name, with the end controls each headline offers. The second holds what happens by itself, each cause by where it comes from: the helper, the network, the path check, the sign-in worker, KAIST's check through the tunnel, sleep, wake and timers. Both are generated from every state the connection reaches, so they cannot differ from the code.
 
@@ -155,3 +157,42 @@ stateDiagram-v2
 ```
 
 <!-- End of the generated diagram. -->
+
+## Running the machine
+
+### Stale replies
+
+Each piece of asynchronous work gets a `WorkID` when it starts, and its result carries that ID back. The state holds the IDs it waits for. A reply whose ID the state does not hold changes nothing. IDs are typed by kind of work, so a probe's ID cannot answer a path check, and they are never reused in one run of the app. This is how a late sign-in result after Disconnect, or a path report from before a network change, is ignored.
+
+### One timer
+
+Time is data in the state: a retry time, a sign-in deadline, the next KAIST probe, the next helper poll. `Machine.nextDeadline` is the earliest of them. The runner keeps one timer at that time and sends a clock event when it fires. The timer runs in the common run-loop modes, so menu tracking and modal dialogs do not pause connection management.
+
+### The runner
+
+`Controller` owns no decisions. It writes the saved Connect or Disconnect choice before telling the machine, then feeds events one at a time, executes the returned effects in order, and turns each result back into an event. It holds the KAIST password in memory, because the machine must never contain a secret. It also observes macOS: network changes are coalesced into one event per real change, because a dock produces bursts of path updates.
+
+The status panel, the menu bar icon, Settings, notifications and `auto-kvpn status` read the machine through one value, `Display` in `ConnectionDisplay`, a pure function of the machine and the time, which [the connection's states and controls](#controls) describes. Nothing displayed is stored separately, so the display cannot disagree with the state.
+
+## Sign-in
+
+The sign-in worker follows KAIST's web sign-in in [`kvpn_gateway.py`](../../signin/kvpn_gateway.py) and reports each step to the app. It announces the SMS request before making it, because the text may arrive even if the reply is lost. From that moment every failure pauses automatic sign-in instead of retrying, so that one problem cannot send many texts, and no control may start another sign-in. It then sends KAIST's redacted reply (`CodeRequestReply`) in `code-requested`, which the app saves with the sign-in's Activity row. A reply that refuses unambiguously ends the sign-in with the error kind `code-refused`.
+
+The code comes from Messages when the app has Full Disk Access: [`kvpn_sms.py`](../../signin/kvpn_sms.py) reads the Messages database read-only every two seconds and takes the newest code from the KVPN sender that arrived after the request. Without access, when the sender is not known, or with **Automatic SMS** off, the app asks the person to type it. A typed code is accepted during the whole wait, also while Messages is read: the worker takes whichever code comes first and announces a code it read with `code-read`, so the app sends no typed code after it. When no text has reached the Mac 20 s after the request (`SignIn.textExpected`), the machine marks the wait late on its one timer, and the panel asks for the code from the iPhone. Automatic reading and typing share one deadline, the end of the whole attempt, five minutes after it started.
+
+When KAIST reports another active session, the worker stops inside its verified exchange and asks for consent. **Replace Other Session** sends an explicit confirmation through the worker's input and the same sign-in continues without a second SMS. Consent is never given at worker start, saved, or inferred.
+
+Apart from that reply, the worker reports only codes: an error kind and reason, an HTTP status, a Python exception type, or why Messages could not be read (`permission`, `no-messages`, `no-sender`, `database`). The app turns them into a [`Problem`](08-cross-cutting-concepts.md#problems).
+
+## Recovery and renewal
+
+- **Path check.** Before a sign-in or resume, [`PathCheck.swift`](../../macos/App/PathCheck.swift) checks the links Network › Internet › KVPN server in order, bound to the physical interface, and reports the first broken one. It connects in both address families, the network's own first ([A network without its own IPv4 is checked over IPv6](quality-scenarios/recovery.md#a-network-without-its-own-ipv4-is-checked-over-ipv6)). No SMS is requested before the server answers. Apple's captive check is supporting evidence only and cannot block a reachable server.
+- **Resume first.** After wake or a network change, the helper's held session is resumed before any new sign-in is considered, so a move costs no SMS while KAIST accepts the session.
+- **Retries and the KAIST probe** follow the [failure and recovery model](../user/recovery.md#retries-and-the-kaist-check), with the delays in [`Recovery.swift`](../../macos/Shared/Recovery.swift).
+- **Renewal at expiry.** A working session is never ended early. Past the session's expiry, the app waits until KAIST ends the session and the transport closes, then signs in again without a logout, because the session is already gone. The helper refuses to restart an expired session, so a tunnel that stops answering after expiry also leads to a sign-in.
+- **Requested renewal.** **Renew Session…** acts only on the session the person saw. It reads the password first and keeps the tunnel if that fails, then stops the transport, removes routes and DNS, logs out and signs in.
+- **Counting.** A renewal or recovery counts once its new tunnel answers KAIST, with whether it needed the person, the same in History, Activity and `status --json`.
+
+## Upgrades keep the session
+
+Before the installer stops the installed helper, it asks that helper to hand over. The helper writes the session cookie and its times to `/var/run/auto-kvpn-helper/session.json`, readable by root only, and closes OpenConnect without a logout. The new helper reads and deletes the file at start. It ignores a file that is not a private root-owned regular file, that was written before the Mac last started or more than ten minutes ago, or whose session has expired or claims more than ten hours ([`SessionHandoff.swift`](../../macos/Helper/SessionHandoff.swift)). The restarted app then finds a held session and resumes it. Disconnect, removal and a restart of the Mac do not hand over, so they log out.

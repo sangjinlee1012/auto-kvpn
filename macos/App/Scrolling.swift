@@ -1,4 +1,4 @@
-// The one owner of scrolling in Auto KVPN's windows and panel (STA-17). A window or the panel is sized by its
+// The one owner of scrolling in Auto KVPN's windows and panel. A window or the panel is sized by its
 // content, so it shows everything without scrolling. Content scrolls only in two cases: a list of unbounded length,
 // such as Activity's entries or the diagnostic messages, and content taller than the screen leaves room for, such as
 // the status panel with Performance open on a small display.

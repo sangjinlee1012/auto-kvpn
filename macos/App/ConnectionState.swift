@@ -72,7 +72,7 @@ struct Machine: Equatable {
     var comparisonNotice: ComparisonNotice?
 
     /// What the last automatic code wait showed about KVPN texts reaching this Mac, for the readiness list
-    /// (RDY-2). Kept across requests, because forwarding stays broken after Disconnect. Nil until a wait ends.
+    ///. Kept across requests, because forwarding stays broken after Disconnect. Nil until a wait ends.
     var requestedText: RequestedText?
 
     /// The app version and commit, kept in each renewal's evidence.
@@ -126,17 +126,17 @@ struct Requested: Equatable {
     var phase: Phase
 
     /// The renewal in progress, from its start until the new tunnel answers KAIST or the request ends. It
-    /// survives pauses, sleep and recovery, so one Activity row records the whole renewal (RNW-4).
+    /// survives pauses, sleep and recovery, so one Activity row records the whole renewal.
     var renewal: RenewalRecord?
 
-    /// Whether this request's password is in memory (SGN-8). Independent of the phase.
+    /// Whether this request's password is in memory. Independent of the phase.
     var credential = Credential.notRead
 
-    /// Delays after automatic failures: 2, 5, 10, 20, then 30 s. Reset by a network change and by Connected (REC-3).
+    /// Delays after automatic failures: 2, 5, 10, 20, then 30 s. Reset by a network change and by Connected.
     var backoff = RecoveryPolicy()
 
     /// KAIST's reply to the code request of the current or last failed sign-in, which the runner saves with the
-    /// Activity row of the problem (SGN-10). Cleared when a sign-in starts and when KAIST returns a session.
+    /// Activity row of the problem. Cleared when a sign-in starts and when KAIST returns a session.
     var codeRequest: CodeRequestReply?
 
     init(phase: Phase) { self.phase = phase }
@@ -148,7 +148,7 @@ enum Credential: Equatable {
     /// The password is in the runner's memory, until Disconnect, an account change or an account rejection.
     case held
 
-    /// A silent read failed. Only Save or Allow Keychain Access may show a Keychain dialog (SGN-8).
+    /// A silent read failed. Only Save or Allow Keychain Access may show a Keychain dialog.
     case unavailable(KeychainProblem)
 }
 
@@ -158,7 +158,7 @@ struct RenewalRecord: Equatable {
     let startedAt: Date
     var evidence: RenewalEvidence
 
-    /// Set the first time the renewal needs the person. It then counts as renewed after action (RNW-4).
+    /// Set the first time the renewal needs the person. It then counts as renewed after action.
     var neededAction = false
 
     var trigger: RenewalTrigger { evidence.trigger }
@@ -170,17 +170,17 @@ enum Phase: Equatable {
     /// Any status reply decides, whichever request it answers.
     case observing
 
-    /// Checking network, internet and KVPN server before a sign-in or a resume (REC-5).
+    /// Checking network, internet and KVPN server before a sign-in or a resume.
     case checkingPath(PathCheck)
 
     /// Reading the password from Keychain without a dialog, before the step that needs it.
     case readingPassword(PasswordRead)
 
-    /// Rebuilding the transport with the held session (REC-1, REC-4).
+    /// Rebuilding the transport with the held session.
     case recovering(Recovery)
 
     /// Stopping the transport, removing routes and DNS and logging out before a new sign-in: a requested
-    /// renewal (RNW-3) or an account change.
+    /// renewal or an account change.
     case closingSession(Closing)
 
     /// The sign-in worker runs.
@@ -198,10 +198,10 @@ enum Phase: Equatable {
     /// An automatic retry is pending.
     case waiting(Waiting)
 
-    /// Automatic sign-in is paused until Retry Now, to avoid sending more texts (SGN-5).
+    /// Automatic sign-in is paused until Retry Now, to avoid sending more texts.
     case paused(Pause)
 
-    /// A sign-in or renewal needs the password, and Keychain refused a silent read (INS-4).
+    /// A sign-in or renewal needs the password, and Keychain refused a silent read.
     case needsKeychainPermission(KeychainWait)
 
     /// Only the person can fix the cause, or the fix is observed from outside, such as a reinstall.
@@ -221,7 +221,7 @@ struct PathCheck: Equatable {
 struct PasswordRead: Equatable {
     let then: AfterPassword
 
-    /// The working tunnel a requested renewal keeps if the read fails (RNW-3: credentials are checked first).
+    /// The working tunnel a requested renewal keeps if the read fails, because credentials are checked first.
     let keeping: Connected?
 }
 
@@ -269,12 +269,12 @@ enum ClosingReason: Equatable {
 /// One sign-in, from worker start to an accepted session.
 struct SignIn: Equatable {
     /// The whole attempt's length: long enough to notice the notification and type a code, and bounded so a
-    /// stuck sign-in cannot hold a renewal (SGN-9). The worker accepts a code until the same end.
+    /// stuck sign-in cannot hold a renewal. The worker accepts a code until the same end.
     static let attemptLength: TimeInterval = 300
 
     /// Seconds after the SMS request by which Messages has normally supplied the code. Observed automatic
     /// arrivals took about 7 s. After this the person is asked to type the code if it is on the iPhone, while
-    /// automatic reading continues until the attempt's end (SGN-1).
+    /// automatic reading continues until the attempt's end.
     static let textExpected: TimeInterval = 20
 
     let id: WorkID<SignInWork>
@@ -285,8 +285,8 @@ struct SignIn: Equatable {
 
     var step: SignInStep
 
-    /// Whether the worker has announced its SMS request. From then on every failure pauses (SGN-5), and no
-    /// control may start another sign-in (SGN-4).
+    /// Whether the worker has announced its SMS request. From then on every failure pauses, and no
+    /// control may start another sign-in.
     var smsRequested: Bool {
         if case .started = step { return false }
         return true
@@ -303,7 +303,7 @@ enum SignInStep: Equatable {
     /// The text was requested. The code comes from Messages or from the person.
     case awaitingCode(CodeWait)
 
-    /// KAIST verified the code and reports another active session (SGN-7).
+    /// KAIST verified the code and reports another active session.
     case awaitingConsent(Consent)
 
     /// A typed code or the consent was sent. Waiting for the session.
@@ -315,18 +315,18 @@ enum Finishing: Equatable {
     /// A code, read from Messages or typed while the KVPN text was not yet due.
     case code
     /// A code the person typed after the KVPN text was due and had not reached this Mac, while Messages was read.
-    /// KAIST accepting it shows that the text reached the iPhone and not this Mac (RDY-2).
+    /// KAIST accepting it shows that the text reached the iPhone and not this Mac.
     case lateTextTyped
     case consent
 }
 
 struct CodeWait: Equatable {
-    /// When the worker stops accepting a code, as the worker reports it: the attempt's end (SGN-9).
+    /// When the worker stops accepting a code, as the worker reports it: the attempt's end.
     /// Automatic reading and manual entry share it.
     let deadline: Date
 
     /// The prompt a typed code answers. A code can be typed during the whole wait, also while Messages is
-    /// read, and the prompt ties the dialog to this wait (SGN-1).
+    /// read, and the prompt ties the dialog to this wait.
     let prompt: WorkID<PromptWork>
 
     /// When the KVPN text should have reached this Mac: the SMS request plus `SignIn.textExpected`.
@@ -367,7 +367,7 @@ struct Connected: Equatable {
     var probe: KAISTProbe
 }
 
-/// The check of KAIST's DNS through the tunnel (REC-4), with one sample of the internet path beside it.
+/// The check of KAIST's DNS through the tunnel, with one sample of the internet path beside it.
 struct KAISTProbe: Equatable {
     /// One minute between checks while KAIST answers.
     static let interval: TimeInterval = 60
@@ -426,7 +426,7 @@ enum Hold: Equatable {
 
 /// The root helper, as its replies describe it.
 struct HelperLink: Equatable {
-    /// Ten seconds between status polls while awake (NET-5).
+    /// Ten seconds between status polls while awake.
     static let pollInterval: TimeInterval = 10
 
     /// A loaded Mac can delay one reply, so the helper counts as unanswered only after three in a row (30 s).
@@ -480,7 +480,7 @@ struct Comparison: Equatable {
     let destination: String
 }
 
-/// Whether the text of an SMS request reached this Mac while Messages was read for it (RDY-2).
+/// Whether the text of an SMS request reached this Mac while Messages was read for it.
 enum RequestedText: Equatable {
     /// Messages supplied the requested code at this time.
     case arrived(Date)

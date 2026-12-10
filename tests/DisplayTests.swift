@@ -24,7 +24,7 @@ struct DisplayTests {
         let fix: Fix?
         /// The controls besides the end control.
         let actions: Set<Action>
-        /// The end control, by what is held and outstanding (STA-3).
+        /// The end control, by what is held and outstanding.
         let end: EndControl
         /// Whether the helper's last status holds a session, as it does while connected.
         var held = true
@@ -133,7 +133,6 @@ struct DisplayTests {
     }
 
     /// Each phase shows its state, its sentence or its problem's own sentence, its fix and exactly its controls.
-    /// Checks PRG-3 and STA-3.
     @Test(arguments: rows)
     func eachPhaseShowsItsSentenceFixAndControls(_ row: Row) {
         let display = Display(Self.machine(row.phase, held: row.held), at: Self.now)
@@ -152,7 +151,6 @@ struct DisplayTests {
     /// Off and a stop the helper has not confirmed offer Connect and no end control. The stop has its own headline.
     /// Its controls appear only where one is needed: Disconnect again when that choice could not be saved, and
     /// Retry Now when the helper did not finish the stop.
-    /// Checks STA-3.
     @Test func offAndDisconnectingOfferConnect() {
         var machine = Self.machine(.observing)
         machine.connection = .off(Off(problem: nil))
@@ -186,7 +184,6 @@ struct DisplayTests {
     }
 
     /// Progress during a renewal is Renewing. A problem during it keeps its own state.
-    /// Checks STA-1 and RNW-2.
     @Test func progressDuringARenewalIsRenewing() {
         for row in Self.rows {
             let display = Display(Self.machine(row.phase, renewal: UUID(), held: row.held), at: Self.now)
@@ -198,7 +195,6 @@ struct DisplayTests {
     }
 
     /// A control of the machine is offered only until its deadline, and its fix with it.
-    /// Checks STA-3, SGN-6 and SGN-7.
     @Test func aPassedDeadlineWithdrawsItsControl() {
         let typed = Self.machine(Self.signingIn(.awaitingCode(Self.codeWait(.manual(unreadable: nil)))))
         let late = Self.machine(Self.signingIn(.awaitingCode(Self.codeWait(.automatic(late: true)))))
@@ -213,7 +209,6 @@ struct DisplayTests {
     }
 
     /// The code and consent deadlines the sign-in holds are the ones shown, with what they ask for.
-    /// Checks SGN-6, SGN-7 and SGN-9.
     @Test func theSignInsDeadlineIsShown() {
         let cases: [(SignInStep, Deadline.Kind, String)] = [
             (.awaitingCode(Self.codeWait(.automatic(late: false))), .automaticCode, "Waiting for the KVPN text until"),
@@ -234,8 +229,7 @@ struct DisplayTests {
     }
 
     /// A Keychain warning on a working tunnel shows Connected with the warning and its fix, and no renewal.
-    /// INS-4: the denial after a reinstall names the reinstall, never the error number.
-    /// Checks RNW-3 and INS-4.
+    /// The denial after a reinstall names the reinstall, never the error number.
     @Test func aKeychainWarningOnAWorkingTunnelShowsConnected() {
         var machine = Self.machine(.connected(Self.up))
         guard case .requested(var request) = machine.connection else { return }
@@ -258,7 +252,6 @@ struct DisplayTests {
 
     /// The status view's one action row: the leading buttons in a fixed order, the end control alone at the trailing
     /// edge whenever it is offered, named by what ending costs, and at most one prominent button, the fix, which leads.
-    /// Checks STA-15.
     @Test func eachStateShowsOneOrderedActionRow() {
         let order = ["Enter Verification Code…", "Retry Now", "Request New Code", "Renew Session…", "Connect"]
         let expected: [String: [String]] = [
@@ -304,7 +297,6 @@ struct DisplayTests {
     }
 
     /// While the SMS is outstanding, Save of another account is withheld, and Settings says why.
-    /// Checks SGN-4.
     @Test func anotherAccountIsWithheldWhileTheSMSIsOutstanding() {
         let display = Display(Self.machine(Self.signingIn(.requestingSMS(at: Self.now))), at: Self.now)
         #expect(!display.actions.contains(.changeAccount))

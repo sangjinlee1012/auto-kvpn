@@ -1,5 +1,5 @@
 // The one owner of what is in front after Auto KVPN hands the person to a dialog of macOS and gets them back
-// (STA-19).
+//.
 //
 // Some steps show a dialog that another process of macOS draws: the Keychain's password dialog when the person
 // allows access to the saved password or saves a new one, the administrator dialog when the helper is repaired or

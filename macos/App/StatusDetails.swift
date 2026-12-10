@@ -1,7 +1,7 @@
 // Expanded readings for the status panel. The controller and Statistics own the measurements.
 import SwiftUI
 
-/// The Performance section: the routine checks' delays and the route comparison (STA-9).
+/// The Performance section: the routine checks' delays and the route comparison.
 struct PerformanceDetails: View {
     let snapshot: StatusSnapshot
     let period: HistoryPeriod
@@ -72,7 +72,7 @@ private struct RouteComparisonReading: View {
             Text(value == 0 ? "Same measured delay" : "\(difference(value)) through KVPN")
                 .textRole(.figure)
         } else {
-            // The reason each route gave no answer, as the probe observed it (PRG-3).
+            // The reason each route gave no answer, as the probe observed it.
             Text((result.failures + ["Comparison unavailable."]).joined(separator: " "))
                 .textRole(.sentence).fixedSize(horizontal: false, vertical: true)
         }

@@ -134,7 +134,6 @@ struct ReachableStatesTests {
     /// Every reachable state offers a way forward, one name per event, the end control by what is held and
     /// outstanding, sentences that name only offered controls, and controls that act, and its mover matches the
     /// causes that leave it.
-    /// Checks STA-1 and STA-3.
     @Test func everyReachableStateOffersTheRightControls() {
         let clock = ContinuousClock()
         let started = clock.now
@@ -147,12 +146,11 @@ struct ReachableStatesTests {
         }
     }
 
-    /// The state diagram in docs/connection.md is the one the reachable states give. With AUTO_KVPN_WRITE_DIAGRAM=1 the
+    /// The state diagram in docs/architecture/06-runtime-view.md is the one the reachable states give. With AUTO_KVPN_WRITE_DIAGRAM=1 the
     /// test writes it into the page instead, as ./scripts/generate-state-diagram.sh does.
-    /// Checks STA-3.
     @Test func theCommittedStateDiagramIsTheGeneratedOne() throws {
         let text = try String(contentsOf: StateDiagram.page, encoding: .utf8)
-        let committed = try #require(StateDiagram.committed(in: text), "docs/connection.md has no generated diagram")
+        let committed = try #require(StateDiagram.committed(in: text), "docs/architecture/06-runtime-view.md has no generated diagram")
         let generated = StateDiagram.block(Self.explored)
         // Every cause belongs to one of the two diagrams on purpose, so a new one cannot fall out of both.
         let unplaced = StateDiagram.causes(Self.explored).subtracting(StateDiagram.automatic).subtracting(StateDiagram.chosen)

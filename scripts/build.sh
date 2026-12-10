@@ -87,7 +87,7 @@ product_version() {
 }
 
 # The oldest Python that runs the sign-in worker, whose annotations such as `str | None` need 3.10. The one owner
-# of this number: docs/installation.md states it, and scripts/check-docs.py fails when the two differ.
+# of this number: docs/user/installation.md states it, and scripts/check-docs.py fails when the two differ.
 minimum_python=3.10
 
 # Sets `python` to the python3 on PATH, which the app records and runs the sign-in worker with, or fails with one

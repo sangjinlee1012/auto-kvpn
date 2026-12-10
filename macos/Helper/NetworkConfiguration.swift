@@ -5,11 +5,11 @@ import Foundation
 /// route of the tunnel could capture the server's own traffic, so it is one explicit type, validated at the hook.
 enum ServerAddress: Equatable {
     /// A dotted IPv4 address. The tunnel's IPv4 routes can cover it, as KAIST's 143.248.0.0/16 does, so a host
-    /// route keeps it on the physical network (NET-1).
+    /// route keeps it on the physical network.
     case ipv4(String)
     /// The canonical text of an IPv6 address, such as 64:ff9b::8ff8:75a5, the server's IPv4 address behind the
     /// NAT64 prefix of an IPv6-only network. The helper installs IPv4 routes only, so none can capture it, and
-    /// the server needs no route of its own (NET-7).
+    /// the server needs no route of its own.
     case ipv6(String)
 
     /// Nil for anything but a dotted IPv4 address or an IPv6 address `canonicalIPv6` accepts.
@@ -145,7 +145,7 @@ private struct OwnedRoute {
 }
 
 /// Installs and removes the tunnel's routes and DNS, recording every route in the journal before it exists, so
-/// cleanup removes exactly the routes this helper owns (NET-3, PRG-4).
+/// cleanup removes exactly the routes this helper owns.
 final class NetworkConfiguration {
     /// Cleanup stops starting deletions after this long, so the helper's lock and launchd's exit limit
     /// are not held up. Routes it did not reach stay in the journal for the next pass.

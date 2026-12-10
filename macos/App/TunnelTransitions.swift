@@ -1,5 +1,5 @@
 // The connection machine's tunnel rows: closing a session before a new sign-in, recovering a transport,
-// starting the tunnel with a new session, and checking KAIST through it (REC-4).
+// starting the tunnel with a new session, and checking KAIST through it.
 import Foundation
 
 extension Machine {
@@ -135,7 +135,7 @@ extension Machine {
 
     // MARK: Checking KAIST through the tunnel
 
-    /// The tunnel is configured. KAIST must answer through it before the connection counts (REC-4).
+    /// The tunnel is configured. KAIST must answer through it before the connection counts.
     mutating func verify(_ transport: TransportID, _ network: TunnelNetwork, at now: Date) -> [Effect] {
         let effects = cancelWork() + milestone(.tunnelConfigured, at: now)
         phase = .verifying(Verifying(tunnel: transport, network: network, probe: KAISTProbe()))
@@ -189,7 +189,7 @@ extension Machine {
             phase = .connected(up)
             return effects
         case .renewSession(let times):
-            // Only for the session the person saw, once, and with a password that can be read (RNW-3).
+            // Only for the session the person saw, once, and with a password that can be read.
             guard helper.status?.session.times == times, request.renewal == nil else { return [] }
             if case .unavailable = request.credential { return [] }
             return beginRenewal(.requested, at: now)
@@ -260,7 +260,7 @@ extension Machine {
         }
     }
 
-    /// The new tunnel answered KAIST, so the renewal is complete (RNW-4).
+    /// The new tunnel answered KAIST, so the renewal is complete.
     private mutating func completeRenewal(at now: Date) -> [Effect] {
         guard let renewal = request.renewal else { return [] }
         request.renewal = nil

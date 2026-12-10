@@ -5,7 +5,6 @@ import Testing
 @testable import KVPNCore
 
 struct SettingsTests {
-    /// Checks STA-2.
     @Test func displayRefreshDefaultsAndPersistsWithoutChangingAccountSettings() {
         let name = "AutoKVPN.DisplayTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
@@ -20,7 +19,6 @@ struct SettingsTests {
 
     /// System by default, each choice kept, an unknown value read as System and left as written, and each
     /// choice's appearance.
-    /// Checks STA-14.
     @Test func appearanceDefaultsToSystemAndPersists() {
         let name = "AutoKVPN.AppearanceTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
@@ -39,7 +37,6 @@ struct SettingsTests {
     }
 
     /// Formats 1 and 2.0 are read with Automatic SMS on, 2.1 keeps its choice, and saving writes 2.1.
-    /// Checks PRG-1.
     @Test func existingSettingsKeepAccountAndIntentWhenUpgraded() throws {
         let formats = [#"{"username":"example","realm":"KAIST Members","desired":true,"signIns":[10,20,30]}"#,
                        #"{"formatVersion":2,"username":"example","realm":"KAIST Members","desired":true}"#,
@@ -84,7 +81,6 @@ struct SettingsTests {
         }
     }
 
-    /// Checks PRG-1.
     @Test func savingAndLoadingRetainAnExplicitStop() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

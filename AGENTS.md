@@ -5,17 +5,20 @@ would stop Claude Code from reading nested AGENTS.md files.
 
 ## Where things are
 
-- What the program must do: `docs/requirements/index.md`, one program page and one page per
-  system. A change is accepted against these pages, and an agreed decision changes them in the
-  same commit.
-- How it is built: `docs/architecture.md`. How it is checked: `docs/development.md`, which also
-  lists the project's tools, and `docs/live-checks.md` for what only the installed app can show.
+- What the program must do: the quality scenarios of `docs/architecture/10-quality-requirements.md`, one page
+  per part in `docs/architecture/quality-scenarios/`. A change is accepted against them, and an agreed decision
+  changes them in the same commit.
+- How it is built and why: `docs/architecture/`, the twelve arc42 chapters, with decision records in
+  `docs/architecture/decisions/`. Known risks and open facts: chapter 11.
+- How it is checked and released: `docs/developer/development.md`, which also lists the project's tools,
+  `docs/developer/releasing.md`, and `docs/developer/live-checks.md` for what only the installed app can show.
+- What it is tested on: `docs/user/compatibility.md`, which every release updates.
 - Source: the app, helper and command in `macos/`, the sign-in worker in `signin/`, tools in
   `scripts/`, tests in `tests/`. The root holds no source or script, which `scripts/check-docs.py`
   enforces, so that a reader sees the project's shape at once.
-- Users' guides: `docs/installation.md`, `docs/usage.md`, `docs/recovery.md`.
+- Users' guides: `docs/user/`.
 - Work in progress: the design and plan of a change stay out of `docs/`, because the pages
-  describe only the system as it is.
+  describe only the system as it is. A decision, once made, becomes a record in `docs/architecture/decisions/`.
 
 ## Invariants
 

@@ -49,7 +49,6 @@ struct AuthenticationTests {
     }
 
     /// The request line carries the Automatic SMS setting, with exactly the keys `auth_worker.py` accepts.
-    /// Checks RDY-1.
     @Test func theWorkerRequestCarriesTheAutomaticSMSSetting() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -89,7 +88,6 @@ struct AuthenticationTests {
 
     /// A worker that dies before its result, as on an interpreter too old for its syntax, leaves its exit status
     /// and the names in its traceback in the diagnostic messages, and none of the values in the traceback.
-    /// Checks PRG-3.
     @Test @MainActor func aWorkerThatEndsWithoutAResultLeavesItsExitAndTracebackNames() async throws {
         let traceback = """
             printf '%s\\n' 'Traceback (most recent call last):' \

@@ -4,7 +4,6 @@ import Testing
 @testable import KVPNCore
 
 struct NativeTests {
-    /// Checks NET-6.
     @Test(arguments: [
         "Failed to spawn script 'network-hook' for disconnect: Interrupted system call",
         "Script 'network-hook' returned error 1",
@@ -50,7 +49,7 @@ struct NativeTests {
         #expect(final.network == .clean)
         #expect(final.lastStop?.logout?.outcome == .succeeded)
         #expect(fixture.authentication.starts == 1)
-        // The requested renewal signs in, shown as the planned interruption it is (RNW-2).
+        // The requested renewal signs in, shown as the planned interruption it is.
         #expect(fixture.controller.display.connection == .renewing)
         #expect(system.journal.isEmpty)
         #expect(final.lastStop?.transport?.hookFailure?.stage == .disconnect)
@@ -76,7 +75,6 @@ struct NativeTests {
         #expect(system.tunnelRoutes.isEmpty)
     }
 
-    /// Checks NET-6.
     @Test(arguments: [
         "Failed to spawn script 'network-hook' for connect: Interrupted system call",
         "Script 'network-hook' returned error 1",
@@ -127,7 +125,6 @@ struct NativeTests {
         #expect(fixture.controller.display.connection == .connected)
     }
 
-    /// Checks NET-3.
     @Test func failedJournalCommitNeverConfirmsCleanup() throws {
         let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
@@ -153,7 +150,6 @@ struct NativeTests {
         #expect(system.tunnelRoutes.isEmpty)
     }
 
-    /// Checks NET-3.
     @Test func anotherClientsMoreSpecificRouteIsKeptWhileOwnedRoutesAreRemoved() throws {
         let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
@@ -165,7 +161,6 @@ struct NativeTests {
         #expect(system.journal.isEmpty)
     }
 
-    /// Checks NET-4.
     @Test func anExistingRouteToAPushedNetworkIsAConflictAndNothingIsInstalled() throws {
         let system = SimulatedKernel()
         _ = try system.run("/sbin/route", ["-n", "add", "-net", "128.0.0.0/1", "-interface", "utun9"])
@@ -190,7 +185,6 @@ struct NativeTests {
         #expect(system.dns.isEmpty)
     }
 
-    /// Checks NET-3.
     @Test func corruptJournalIsNotTreatedAsAnEmptyJournal() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -204,7 +198,6 @@ struct NativeTests {
         #expect(try Data(contentsOf: file) == corrupt)
     }
 
-    /// Checks NET-3.
     @Test func cleanupRetriesWithoutAUserRequestAndLogoutWaitsForSuccess() async throws {
         let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
@@ -355,7 +348,6 @@ struct NativeTests {
         return try TunnelConfiguration(values)
     }
 
-    /// Checks REC-3.
     @Test func testRetriesAreBoundedAndNetworkChangeResetsDelay() {
         var policy = RecoveryPolicy()
         let observed = (0..<10).map { _ in policy.delayAfterFailure() }
@@ -364,7 +356,6 @@ struct NativeTests {
         #expect(policy.delayAfterFailure() == 2)
     }
 
-    /// Checks NET-4.
     @Test func testRejectsMalformedNetworkInputBeforeEffects() {
         for changes in [["TUNDEV": "en0"], ["TUNDEV": "utun7; command"], ["INTERNAL_IP4_ADDRESS": "10.0.0.999"],
                         ["INTERNAL_IP4_DNS": "143.248.1.177\nremove"], ["CISCO_SPLIT_INC": "257"],
@@ -376,7 +367,6 @@ struct NativeTests {
     /// The server address may be IPv4 or IPv6, and the IPv6 form is held as strictly as the IPv4 one: inet_pton
     /// must take the whole text, which may hold no zone index, bracket, port or other text, and only an address a
     /// server on the internet can have is taken, in one canonical spelling.
-    /// Checks NET-7.
     @Test func theServerAddressIsIPv4OrOneCanonicalIPv6Address() throws {
         #expect(try configuration().server == .ipv4("203.0.113.9"))
         for (given, canonical) in [("64:ff9b::8ff8:75a5", "64:ff9b::8ff8:75a5"), ("64:FF9B:0:0:0:0:8FF8:75A5", "64:ff9b::8ff8:75a5"),
@@ -395,7 +385,6 @@ struct NativeTests {
         }
     }
 
-    /// Checks PRG-4.
     @Test func testDefaultTunnelKeepsPhysicalDefaultAndCleansOnlyItsRoutes() throws {
         let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
@@ -409,7 +398,6 @@ struct NativeTests {
         #expect(system.journal == [])
     }
 
-    /// Checks NET-2.
     @Test func splitTunnelSendsOnlyKAISTNamesToTheTunnelDNS() throws {
         let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
@@ -420,7 +408,6 @@ struct NativeTests {
         #expect(network.applied?.full == false)
     }
 
-    /// Checks NET-2.
     @Test func fullTunnelSendsEveryNameToTheTunnelDNS() throws {
         let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
@@ -429,7 +416,6 @@ struct NativeTests {
         #expect(throws: (any Error).self) { try configuration(["CISCO_SPLIT_DNS": "kaist.ac.kr,bad_name.kaist.ac.kr"]) }
     }
 
-    /// Checks NET-4.
     @Test func aRouteThatFailsToInstallRollsBackEarlierAdditions() throws {
         let system = SimulatedKernel()
         system.failNetwork = "128.0.0.0/1"
@@ -444,7 +430,6 @@ struct NativeTests {
         #expect(network.applied == nil)
     }
 
-    /// Checks PRG-4.
     @Test func testLocationChangeDoesNotDeleteReplacementRoutes() throws {
         let system = SimulatedKernel()
         let network = NetworkConfiguration(system: system)
@@ -483,7 +468,6 @@ struct NativeTests {
         #expect(result.1.utf8.count == 65_536)
     }
 
-    /// Checks PRG-5.
     @Test func testCookiesCannotInjectAdditionalInputLines() {
         #expect(validCookie("synthetic-cookie"))
         for value in ["short", "cookie\npassword", "cookie;command", String(repeating: "a", count: 2049)] {

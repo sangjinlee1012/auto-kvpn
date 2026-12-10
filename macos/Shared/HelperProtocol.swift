@@ -4,7 +4,7 @@
 import Foundation
 
 /// One request to the root helper. Each case is a fixed operation. None can name a program, a route or a
-/// server (PRG-6).
+/// server.
 enum HelperRequest: Equatable {
     case status
     case start(SessionGrant)
@@ -33,7 +33,7 @@ struct SessionGrant: Equatable, CustomStringConvertible, CustomDebugStringConver
         self.lifetime = lifetime
     }
 
-    // The cookie is a secret, so a printed grant never shows it (PRG-5).
+    // The cookie is a secret, so a printed grant never shows it.
     var description: String { "SessionGrant(cookie: <redacted>, lifetime: \(lifetime))" }
     var debugDescription: String { description }
 }

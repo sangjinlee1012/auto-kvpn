@@ -1,6 +1,6 @@
 // The one owner of how Auto KVPN's views hold content whose amount changes, and of its framed lists.
 //
-// Slots (STA-18). Within one connection state and one structural choice, such as a tab, an open section or a
+// Slots. Within one connection state and one structural choice, such as a tab, an open section or a
 // history period, what changes on its own or under the pointer never moves another view or resizes a window or
 // the panel: a hovered or selected history tick, a readiness check that answers, a fix button that appears, a
 // result or feedback sentence, a recovery that is recorded. So each such place is a slot that keeps the room of
@@ -97,7 +97,7 @@ struct Feedback: Equatable {
 
 /// A feedback sentence drawn in the place of `resting`, a line that is there anyway, while the feedback is current,
 /// and gone when its time ends, without waiting for another redraw. The place keeps the resting line's own size,
-/// so feedback never moves a view (STA-18) and no room waits empty for it: a slot that rests empty between rows
+/// so feedback never moves a view and no room waits empty for it: a slot that rests empty between rows
 /// reads as a hole in the page. Feedback longer than the resting line's room shrinks a little, then is shortened
 /// at its end, so only short sentences go here.
 struct FeedbackSentence: View {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that every text's font comes from its one owner, macos/App/Typography.swift (STA-16).
+"""Check that every text's font comes from its one owner, macos/App/Typography.swift.
 
 A size, weight or digit style chosen at a call site drifts from the places that mean the same, and a fixed point
 size does not follow the system's text settings. So outside the owners this check fails on a font set by hand
@@ -9,7 +9,7 @@ size does not follow the system's text settings. So outside the owners this chec
 `.textRole(_:)`.
 
 Two files are exempt. Typography.swift names every text role. Controls.swift resets a button's font to its control
-size's (STA-15), because a button's title takes its size from its control, not from a text role, so that reset
+size's, because a button's title takes its size from its control, not from a text role, so that reset
 belongs to the owner of button sizes. Strings and `//` comments are skipped, because prose such as "the .font( of a
 label" is no code. docs/development.md lists this check with the project's tools.
 

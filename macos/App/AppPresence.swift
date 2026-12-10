@@ -1,4 +1,4 @@
-// Where Auto KVPN shows itself: the menu bar, the Dock with the status window, or both (STA-10). `AppPresence` is
+// Where Auto KVPN shows itself: the menu bar, the Dock with the status window, or both. `AppPresence` is
 // the person's choice, and its decisions are pure functions of it. `PresenceApplier` is the thin layer that
 // applies them to AppKit: the activation policy, the status item and the Dock icon.
 import AppKit
@@ -47,11 +47,11 @@ enum AppPresence: String, CaseIterable, Identifiable {
         case keep
     }
 
-    /// Where a notification click shows the current status (STA-4): the window when the app has one, otherwise
+    /// Where a notification click shows the current status: the window when the app has one, otherwise
     /// the panel at the menu bar shield.
     var statusSurface: StatusSurface { showsDock ? .window : .panel }
 
-    /// Whether the window opens once the first check round has answered after a launch (STA-13). A launch the
+    /// Whether the window opens once the first check round has answered after a launch. A launch the
     /// person asked for, from Finder or Spotlight, shows it. A login launch, and launchd's restart after an
     /// exit nobody chose, show it only when action is required or Setup has a problem, so a connection that
     /// simply comes up shows only the Dock icon.
@@ -60,7 +60,7 @@ enum AppPresence: String, CaseIterable, Identifiable {
         return openedByPerson || mover.asksPerson || !readiness.problems.isEmpty
     }
 
-    // MARK: Closing, reopening and quitting (STA-12)
+    // MARK: Closing, reopening and quitting
 
     /// What a click on the Dock icon, or opening the app from Finder or Spotlight while it runs, shows: the
     /// window when the app has one. Without one, Setup while Connect is blocked, otherwise the panel.
@@ -77,7 +77,7 @@ enum AppPresence: String, CaseIterable, Identifiable {
 
     /// Whether a request to terminate from outside the app quits at once or asks first. Quit and Disconnect
     /// has already chosen, and logout, restart and shutdown must not wait on a dialog. A Quit from the Dock asks,
-    /// because in a Dock app it is a habit and quitting disconnects (PRG-1). Without a Dock icon, the request
+    /// because in a Dock app it is a habit and quitting disconnects. Without a Dock icon, the request
     /// comes from macOS, such as the Quit & Reopen that System Settings sends, and launchd starts the app again.
     func termination(quitChosen: Bool, systemEnding: Bool) -> Termination {
         quitChosen || systemEnding || !showsDock ? .terminate : .ask
@@ -100,8 +100,8 @@ enum AppPresence: String, CaseIterable, Identifiable {
     }
 }
 
-/// One item of the Dock icon's menu (STA-12). A control is enabled only from `Display.actions`, as in the status
-/// view, and carries what the menu showed, so it acts only on that (STA-3).
+/// One item of the Dock icon's menu. A control is enabled only from `Display.actions`, as in the status
+/// view, and carries what the menu showed, so it acts only on that.
 struct DockMenuItem: Equatable {
     let title: String
     /// Nil when the item cannot act now, which disables it.
@@ -124,7 +124,7 @@ struct DockMenuItem: Equatable {
 }
 
 /// A copy opened from Finder or Spotlight hands over to launchd, which starts the app as at login. This empty,
-/// user-owned directory tells the started app that the person opened it, so it shows its window (STA-13).
+/// user-owned directory tells the started app that the person opened it, so it shows its window.
 enum OpenRequest {
     static func mark(in directory: String = AccountSettings.directory) {
         mkdir(directory + "/open-requested", 0o700)
@@ -179,7 +179,7 @@ enum LaunchdHandOver: Equatable {
     }
 }
 
-/// The two places the one status view is shown (STA-11).
+/// The two places the one status view is shown.
 enum StatusSurface: Equatable {
     case panel
     case window
@@ -212,7 +212,7 @@ final class PresenceApplier {
         return change
     }
 
-    /// The state in the menu bar shield and, while the app is in the Dock, on the Dock icon (STA-1).
+    /// The state in the menu bar shield and, while the app is in the Dock, on the Dock icon.
     func show(_ shield: ShieldStatus, detail: String, style: StatusIconStyle) {
         item.button?.image = shield.menuBarImage(style: style)
         item.button?.toolTip = "\(shield.label). \(detail)"

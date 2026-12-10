@@ -5,7 +5,7 @@ import Foundation
 extension Machine {
     // MARK: Starting a sign-in
 
-    /// Start the worker when the password is in memory. Called right after a path check (REC-5), so no SMS
+    /// Start the worker when the password is in memory. Called right after a path check, so no SMS
     /// is requested while the KVPN server cannot be reached.
     mutating func beginSignIn(at now: Date) -> [Effect] {
         guard !account.username.isEmpty else {
@@ -55,7 +55,7 @@ extension Machine {
                 phase = .needsKeychainPermission(KeychainWait(problem: problem, then: read.then))
                 return []
             }
-            // A requested renewal keeps the working tunnel when its password cannot be read (RNW-3). The
+            // A requested renewal keeps the working tunnel when its password cannot be read. The
             // renewal waits for Save or Allow Keychain Access, and it needed the person.
             var up = kept
             up.probe = KAISTProbe(nextAt: now)
@@ -76,7 +76,7 @@ extension Machine {
 
     // MARK: A renewal begins
 
-    /// Start a renewal (RNW-1, RNW-3). At expiry KAIST has already ended the session, so the path is checked
+    /// Start a renewal. At expiry KAIST has already ended the session, so the path is checked
     /// and a sign-in follows. A requested renewal closes the working session first, once its password is read.
     mutating func beginRenewal(_ trigger: RenewalTrigger, at now: Date) -> [Effect] {
         var effects: [Effect] = []
@@ -120,7 +120,7 @@ extension Machine {
             guard case .awaitingCode(let wait) = signIn.step, wait.prompt == prompt, now < wait.deadline else { return [] }
             signIn.step = .finishing(after: wait.entry == .automatic(late: true) ? .lateTextTyped : .code)
             phase = .signingIn(signIn)
-            // A typed code is the person's action, also while Messages was still read (RNW-4).
+            // A typed code is the person's action, also while Messages was still read.
             return [.submitCode(signIn.id, code)] + renewalNeededAction()
 
         case .replaceOtherSession(let id) where id == signIn.id:
@@ -130,7 +130,7 @@ extension Machine {
             return [.confirmReplacement(signIn.id)]
 
         case .clock:
-            // One deadline for a code, whether Messages or the person supplies it (SGN-9).
+            // One deadline for a code, whether Messages or the person supplies it.
             let failure: SignInFailure
             switch signIn.step {
             case .awaitingConsent(let consent):
@@ -138,7 +138,7 @@ extension Machine {
                 failure = .consentExpired
             case .awaitingCode(var wait):
                 guard now >= wait.deadline else {
-                    // No text yet: ask for a typed code, and keep reading Messages (SGN-1).
+                    // No text yet: ask for a typed code, and keep reading Messages.
                     guard wait.entry == .automatic(late: false), now >= wait.textDueAt else { return [] }
                     wait.entry = .automatic(late: true)
                     signIn.step = .awaitingCode(wait)
@@ -170,7 +170,7 @@ extension Machine {
             return milestone(.smsRequested, at: now)
 
         case .codeRequested(let reply):
-            // Saved with the renewal's row here, and with a problem's row by the runner (SGN-10).
+            // Saved with the renewal's row here, and with a problem's row by the runner.
             request.codeRequest = reply
             guard let renewal = request.renewal else { return [] }
             return [.record(.codeRequest(renewal.row, reply))]
@@ -245,7 +245,7 @@ extension Machine {
             }
             let problem = Problem.signIn(failure)
             // Before the SMS request a failure that no person must fix is retried after a path check. After
-            // it every failure pauses, so no automatic attempt sends another text (SGN-5).
+            // it every failure pauses, so no automatic attempt sends another text.
             if !signIn.smsRequested, problem.mover == .app {
                 phase = .waiting(Waiting(problem: problem, retryAt: now.addingTimeInterval(request.backoff.delayAfterFailure())))
             } else {
@@ -256,7 +256,7 @@ extension Machine {
     }
 
     /// KAIST accepted a code typed after the KVPN text was due, so the text reached the iPhone and not this Mac
-    /// (RDY-2).
+    ///.
     private mutating func noteTypedInstead(_ signIn: SignIn, at now: Date) {
         if signIn.step == .finishing(after: .lateTextTyped) { requestedText = .typedInstead(since: now) }
     }
@@ -270,7 +270,7 @@ extension Machine {
     }
 
     /// The failure when a code wait reaches the attempt's end, which the person sees and which the SMS code delivery
-    /// readiness item reads (SGN-9, RDY-2). Only a wait while Messages was read shows that the text did not come.
+    /// readiness item reads. Only a wait while Messages was read shows that the text did not come.
     private mutating func codeTimeout(_ entry: CodeEntry, at now: Date) -> SignInFailure {
         switch entry {
         case .automatic:

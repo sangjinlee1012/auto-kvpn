@@ -18,7 +18,7 @@ extension Result where Success == Double, Failure == ProbeFailure {
 }
 
 /// Why a probe gave no time. A closed set that every probe maps into, so the panel and the diagnostic messages
-/// name the cause rather than "failed", and a cause that was not observed is not guessed (PRG-3). `errno` and
+/// name the cause rather than "failed", and a cause that was not observed is not guessed. `errno` and
 /// `code` are the system's own error numbers, which the sentence names in the system's words.
 enum ProbeFailure: Error, Equatable {
     /// The interface the probe must use is missing, or is not the kind the check needs, such as a tunnel that
@@ -79,8 +79,8 @@ enum SocketStep: String, Equatable {
     case wait = "wait for a reply"
 }
 
-/// The one way Auto KVPN asks KAIST's DNS through the tunnel. The routine check (REC-4) and the tunnel side of a
-/// route comparison (STA-9) both ask from it, so they cannot differ in which server they ask or how long they wait.
+/// The one way Auto KVPN asks KAIST's DNS through the tunnel. The routine check and the tunnel side of a
+/// route comparison both ask from it, so they cannot differ in which server they ask or how long they wait.
 struct KAISTQuestion: Equatable {
     /// Seconds for one routine check over all its servers. Each server gets an even share of what is left, and
     /// each share sends three copies of the question, so one lost datagram does not fail a server. Five seconds

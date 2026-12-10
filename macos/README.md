@@ -13,4 +13,4 @@ new file needs no source list.
 | `RenderViews/` | The developer tool that draws the app's views to PNG files for review (`scripts/render-views.sh`) | `RenderViews`, never installed |
 
 A resource sits in the folder of the binary that ships it, and the build copies it from there.
-[docs/architecture.md](../docs/architecture.md) explains how the parts work together.
+[The building block view](../docs/architecture/05-building-block-view.md) explains how the parts work together.

@@ -6,7 +6,6 @@ import Testing
 struct AppPresenceTests {
     /// Each choice gives its activation policy, menu bar shield and window, and none hides both. The choice
     /// persists, an unknown stored value reads as Menu Bar, and changing it opens or closes the window at once.
-    /// Checks STA-10 and STA-4.
     @Test func eachChoiceGivesItsPolicyShieldAndWindowAndPersists() throws {
         #expect(AppPresence.allCases.map(\.title) == ["Menu Bar", "Dock and Window", "Both"])
         #expect(AppPresence.allCases.map(\.activationPolicy) == [.accessory, .regular, .regular])
@@ -37,7 +36,6 @@ struct AppPresenceTests {
     /// Closing the window sends no command, so the connection stays requested. The Dock icon and reopening show
     /// the window. A Quit from the Dock asks first while the app is in the Dock, never at logout or after Quit
     /// and Disconnect, and the question is the one the requirement states.
-    /// Checks STA-12.
     @MainActor @Test func closingIsNotQuittingAndQuitAsksFirst() {
         _ = NSApplication.shared
         var commands: [StatusCommand] = []
@@ -72,7 +70,6 @@ struct AppPresenceTests {
     /// The Dock menu offers the status's end control, named as there, or Connect, then Renew Session… and Settings…,
     /// enabled only from the display's actions and the readiness the status view's Connect needs, each carrying what
     /// the menu showed.
-    /// Checks STA-12 and STA-3.
     @Test func theDockMenuIsEnabledFromTheDisplay() {
         let times = DisplayTests.times
         let connected = Display(DisplayTests.machine(.connected(DisplayTests.up)), at: DisplayTests.now)
@@ -94,7 +91,6 @@ struct AppPresenceTests {
 
     /// A login launch in the Dock shows the window only when action is required or Setup has a problem. A
     /// launch the person asked for shows it, and the menu bar alone never opens one. The open mark is read once.
-    /// Checks STA-13.
     @Test func aLoginLaunchShowsTheWindowOnlyWhenNeeded() throws {
         let ready = Readiness(states: Dictionary(uniqueKeysWithValues: Readiness.Item.allCases.map { ($0, .ready("")) }))
         let off = Readiness.Shortfall(label: "Notifications off", detail: "", fix: .allowNotifications)

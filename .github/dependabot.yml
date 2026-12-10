@@ -1,0 +1,8 @@
+# Proposes updates to the GitHub Actions the workflows pin by commit, so pins do not age silently.
+# Swift and Python dependencies are not listed: the project has none beyond the toolchains.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

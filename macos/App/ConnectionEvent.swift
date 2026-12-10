@@ -13,10 +13,10 @@ enum Event: Equatable {
     /// Retry Now, and Sign In Again after an expired confirmation.
     case retryNow
 
-    /// Renew Session, for the session the person saw (RNW-3).
+    /// Renew Session, for the session the person saw.
     case renewSession(SessionTimes)
 
-    /// Replace Other Session, for the sign-in the person saw (SGN-7).
+    /// Replace Other Session, for the sign-in the person saw.
     case replaceOtherSession(WorkID<SignInWork>)
 
     /// A typed code for the prompt the person saw. The code's description is redacted.
@@ -96,7 +96,7 @@ enum WorkerMessage: Equatable {
     case failed(SignInFailure)
 }
 
-/// The session a sign-in returned. Its cookie is a secret, so its description is redacted (PRG-5).
+/// The session a sign-in returned. Its cookie is a secret, so its description is redacted.
 struct SignInSession: Equatable, CustomStringConvertible, CustomDebugStringConvertible {
     let cookie: String
 
@@ -108,7 +108,7 @@ struct SignInSession: Equatable, CustomStringConvertible, CustomDebugStringConve
     var debugDescription: String { description }
 }
 
-/// Six digits from a KVPN text. A secret, so its description is redacted (PRG-5).
+/// Six digits from a KVPN text. A secret, so its description is redacted.
 struct SMSCode: Equatable, CustomStringConvertible, CustomDebugStringConvertible {
     let digits: String
 
@@ -161,6 +161,6 @@ enum Measurement: Equatable {
     case internet(milliseconds: Double?)
     case comparison(RouteComparison)
 
-    /// A renewal whose new tunnel answered KAIST (RNW-4).
+    /// A renewal whose new tunnel answered KAIST.
     case renewal(RenewalTrigger)
 }

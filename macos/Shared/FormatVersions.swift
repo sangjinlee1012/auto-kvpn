@@ -26,7 +26,7 @@ enum FormatVersions {
 }
 
 /// A `major.minor` format version. A reader accepts its own major version with any minor version, and refuses
-/// another major version by name (INS-2). A minor version adds optional fields only.
+/// another major version by name. A minor version adds optional fields only.
 struct FormatVersion: Codable, Equatable, CustomStringConvertible {
     let major: Int
     let minor: Int

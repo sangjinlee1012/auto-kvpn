@@ -208,7 +208,7 @@ extension Machine {
             return effects + beginStop(choiceProblem: save.problem)
 
         case .connect:
-            // A repeated Connect never starts a sign-in (SGN-4). It retries only what waits for the person.
+            // A repeated Connect never starts a sign-in. It retries only what waits for the person.
             switch phase {
             case .paused, .blocked, .needsKeychainPermission: return retry(at: now)
             default: return []
@@ -241,7 +241,7 @@ extension Machine {
             return continueWithPassword(afterSave: false, at: now) ?? []
 
         case .passwordRead(let result):
-            // A read outside `readingPassword` is the check of an adopted session (INS-4). It fills only the
+            // A read outside `readingPassword` is the check of an adopted session. It fills only the
             // credential region, so a working tunnel stays Connected.
             if case .readingPassword = phase { return nil }
             switch result {
@@ -257,7 +257,7 @@ extension Machine {
 
     private mutating func networkChanged(_ presence: NetworkPresence, at now: Date) -> [Effect] {
         switch phase {
-        // A pause after an SMS request stays visible while offline and after the network returns (SGN-5).
+        // A pause after an SMS request stays visible while offline and after the network returns.
         // A closing session finishes in the helper whatever the network does. An observation waits for the
         // helper's status, which decides with the network as it then is.
         case .asleep, .paused, .needsKeychainPermission, .blocked, .closingSession, .observing:
@@ -276,7 +276,7 @@ extension Machine {
         request.backoff.networkChanged()
         // Without any status yet, nothing is known about a transport or a session to keep.
         guard helper.status != nil else { return effects + observe() }
-        // A running transport is rebuilt over the new network with the session it holds (REC-1). An expired
+        // A running transport is rebuilt over the new network with the session it holds. An expired
         // session is not resumed: the helper would refuse it, and its renewal follows when KAIST closes it.
         if let status = helper.status, status.transport.id != nil || status.session.heldTimes != nil,
            (status.session.times?.expiresAt).map({ $0 > now }) ?? true {
@@ -294,7 +294,7 @@ extension Machine {
         case .blocked(let blocked) where blocked.problem == problem:
             return []
         case .signingIn(let signIn) where signIn.smsRequested:
-            // After an SMS request every failure pauses (SGN-5).
+            // After an SMS request every failure pauses.
             phase = .paused(Pause(problem: problem, since: now))
             return [.cancelSignIn(signIn.id)]
         default:
@@ -337,8 +337,8 @@ extension Machine {
         return []
     }
 
-    /// Save never starts a sign-in while an SMS request is outstanding (SGN-4). Another account during one is
-    /// refused before it reaches the machine (SGN-4), so this path only sees it when none is outstanding.
+    /// Save never starts a sign-in while an SMS request is outstanding. Another account during one is
+    /// refused before it reaches the machine, so this path only sees it when none is outstanding.
     private mutating func accountSaved(_ saved: Account, passwordGiven: Bool, at now: Date) -> [Effect] {
         if saved == account {
             if passwordGiven { request.credential = .held }
@@ -365,7 +365,7 @@ extension Machine {
         switch phase {
         case .needsKeychainPermission(let wait):
             return afterPassword(wait.then, at: now)
-        // A requested renewal waited on a working tunnel for its password (RNW-3).
+        // A requested renewal waited on a working tunnel for its password.
         case .connected where request.renewal != nil:
             return afterPassword(.closeForRenewal, at: now)
         // The saved password is the fix for a rejected one. No SMS was requested before the rejection.
@@ -429,7 +429,7 @@ extension Machine {
             var effects = verify(id, network, at: now)
             // A session adopted from an earlier run of the app is renewed with a password this run has not read.
             // Reading it now, without a dialog, finds a Keychain grant lost with a reinstall while the person is
-            // likely present, not at expiry (INS-4).
+            // likely present, not at expiry.
             if request.credential == .notRead, !account.username.isEmpty { effects.append(.readPassword(account)) }
             return effects
         case .starting:
@@ -446,8 +446,8 @@ extension Machine {
     }
 
     /// The transport has stopped. KAIST ended the session at its expiry, so the sign-in is its renewal
-    /// (RNW-1). A held session is resumed after a path check. Without one, the path check leads to a sign-in,
-    /// which also replaces a session KAIST ended early (REC-2).
+    ///. A held session is resumed after a path check. Without one, the path check leads to a sign-in,
+    /// which also replaces a session KAIST ended early.
     mutating func afterTransportEnded(_ status: HelperStatus, at now: Date) -> [Effect] {
         if case .ended(let times) = status.session, now >= times.expiresAt {
             return beginRenewal(.scheduled, at: now)
@@ -692,7 +692,7 @@ extension Phase {
             switch signIn.step {
             case .awaitingConsent(let consent): return min(consent.deadline, signIn.deadline)
             case .awaitingCode(let wait):
-                // The time the text is expected wakes the timer once, to ask for a typed code (SGN-1).
+                // The time the text is expected wakes the timer once, to ask for a typed code.
                 let textDue = wait.entry == .automatic(late: false) ? wait.textDueAt : .distantFuture
                 return min(wait.deadline, signIn.deadline, textDue)
             default: return signIn.deadline

@@ -93,7 +93,7 @@ enum ServerObservation: Equatable {
 
 /// Links 1 to 3, checked before every sign-in so that no SMS code is requested while the server cannot be reached.
 /// Each probe resolves names in both families and connects in the family the network offers first, so a network
-/// without its own IPv4, such as a phone hotspot with NAT64, is checked over IPv6 (REC-7).
+/// without its own IPv4, such as a phone hotspot with NAT64, is checked over IPv6.
 struct PathReport: Equatable {
     var network: NetworkObservation?
     var internet: InternetObservation?

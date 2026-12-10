@@ -1,5 +1,5 @@
-// The report of `auto-kvpn status --json`: one declared, versioned format that agents and scripts read (CLI-2).
-// Built from `Display`, the helper's status and `Statistics`. It never holds a password, cookie or code (PRG-5).
+// The report of `auto-kvpn status --json`: one declared, versioned format that agents and scripts read.
+// Built from `Display`, the helper's status and `Statistics`. It never holds a password, cookie or code.
 import Foundation
 
 /// The machine-readable state. Every field has a fixed name and a base unit: seconds, milliseconds, bytes, and
@@ -20,7 +20,7 @@ struct StatusReport: Codable, Equatable {
     var message: String
     /// The fix the panel offers, or null.
     var fix: String?
-    /// Until when a code can be entered or a consent given, or null (SGN-6, SGN-7).
+    /// Until when a code can be entered or a consent given, or null.
     var deadline: Date?
     /// Each link of the path to KAIST: `ok`, `broken` or `unknown`.
     var path: [String: String]

@@ -45,7 +45,7 @@ enum FeedbackPlace: CaseIterable {
 }
 
 /// The readiness list's check round and the Setup and Account tabs' actions, shared by Settings and the menu.
-/// The list itself is `readiness`, which Setup and the status panel both read (RDY-1, RDY-4).
+/// The list itself is `readiness`, which Setup and the status panel both read.
 final class SetupModel: ObservableObject {
     @Published private(set) var checks = ReadinessChecks()
     @Published private(set) var testNotification: TestNotificationState? {
@@ -78,7 +78,7 @@ final class SetupModel: ObservableObject {
     /// Kept in memory until Auto KVPN quits, and added again at the next Allow Keychain Access, so nothing is lost.
     private var unsaved: (username: String, password: String)?
     private let sendTestAlert: (AlertAvailability, @escaping (Bool) -> Void) -> Void
-    /// Saving and allowing the password may show the Keychain's dialog, after which Settings comes back (STA-19).
+    /// Saving and allowing the password may show the Keychain's dialog, after which Settings comes back.
     private let handOff: HandOff
 
     init(controller: Controller, checks: SetupChecks = SetupChecks(), appVersion: String = applicationVersion,
@@ -105,7 +105,7 @@ final class SetupModel: ObservableObject {
 
     var alertAvailability: AlertAvailability { checks.notifications }
 
-    /// RDY-3: the first run, before an account is saved, and the first launch after each installation open
+    /// The first run, before an account is saved, and the first launch after each installation open
     /// Setup, which leads through the list to Connect.
     var opensAtLaunch: Bool { installationComplete || controller.settings.username.isEmpty }
 

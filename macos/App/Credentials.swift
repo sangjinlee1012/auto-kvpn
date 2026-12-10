@@ -38,7 +38,7 @@ func withKeychainInteraction<T>(_ allowed: Bool, operation: () throws -> T) thro
 }
 
 /// The saved KAIST password of `username`. Without `allowInteraction` a read that needs a Keychain dialog fails
-/// instead of showing it (SGN-8). `read` is the Keychain query, which tests replace.
+/// instead of showing it. `read` is the Keychain query, which tests replace.
 func passwordForAccount(_ username: String, allowInteraction: Bool = false,
                         read: (CFDictionary, UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus = SecItemCopyMatching) throws -> String {
     try withKeychainInteraction(allowInteraction) {
@@ -133,7 +133,7 @@ enum KeychainAllowance: Equatable {
     var sentence: String {
         switch self {
         case .lasting:
-            // Short, because it stands in the one line of the saved account's page (STA-18).
+            // Short, because it stands in the one line of the saved account's page.
             return "Keychain access is ready, also after Auto KVPN restarts."
         case .thisRunOnly:
             return "macOS allowed one read, but later reads still ask for permission. Choose Allow Keychain Access… again, "

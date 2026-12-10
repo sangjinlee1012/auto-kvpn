@@ -7,7 +7,6 @@ import Testing
 struct KeychainTests {
     /// A locked Keychain fails without a prompt and reads again after unlocking, and the silent check tells a
     /// saved password that does not read from one that is not saved.
-    /// Checks RDY-1.
     @Test func aLockedIsolatedKeychainFailsWithoutPromptAndCanBeReadAfterUnlock() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -45,7 +44,6 @@ struct KeychainTests {
         }
     }
 
-    /// Checks SGN-8.
     @Test func automaticReadsSuppressLegacyKeychainUIAndRestoreThePolicy() throws {
         try withKeychainInteraction(false) {
             var before = DarwinBoolean(false)
@@ -70,7 +68,6 @@ struct KeychainTests {
         }
     }
 
-    /// Checks SGN-8.
     @Test func deniedOrUnavailableKeychainDoesNotCreateAReplacement() {
         for status in [errSecInteractionNotAllowed, errSecAuthFailed, errSecNotAvailable, errSecUserCanceled] {
             var additions = 0
@@ -147,7 +144,6 @@ struct KeychainTests {
     /// Allow and Always Allow both end in lasting access: after the one read in macOS's dialog, the item is saved
     /// again from this build, and replaced when that is not enough, while the password is in hand. Each outcome is
     /// one of a closed set, and the password is returned whenever it is in hand.
-    /// Checks INS-4.
     @Test func allowingAccessOnceEndsInLastingAccess() {
         // Saving the item again gives this build access, as observed live after a reinstall.
         let saved = StandIn()
@@ -186,7 +182,6 @@ struct KeychainTests {
     }
 
     /// A dialog that is denied or closed, a missing item and another error change nothing and say so.
-    /// Checks INS-4.
     @Test func aRefusedAllowanceChangesNothing() {
         for (dialog, outcome) in [(errSecAuthFailed, KeychainAllowance.denied), (errSecUserCanceled, .cancelled),
                                   (errSecNotAvailable, .failed(errSecNotAvailable))] {
@@ -209,7 +204,6 @@ struct KeychainTests {
     /// On a disposable Keychain, an item that this process saves again, or replaces, reads without a dialog afterwards.
     /// It cannot show the case it exists for: an item whose access list names another build, because a test cannot
     /// sign as another build.
-    /// Checks INS-4.
     @Test func anItemThisProcessSavesReadsSilently() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

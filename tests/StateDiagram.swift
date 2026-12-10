@@ -1,4 +1,4 @@
-// The connection's state diagrams for docs/connection.md, generated from the reachable states that `StateExplorer`
+// The connection's state diagrams for docs/architecture/06-runtime-view.md, generated from the reachable states that `StateExplorer`
 // finds, at the level a reader can hold: the headlines the status shows and what moves between them. There are two
 // diagrams of the same states, because one with every cause on every arrow is true and unreadable: what the person
 // can do, with the end control each headline offers, and what happens by itself. `ReachableStatesTests` checks that
@@ -9,7 +9,7 @@ import Foundation
 enum StateDiagram {
     /// The page the diagram is written into, and the lines that enclose it there.
     static let page = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("docs/connection.md")
+        .appendingPathComponent("docs/architecture/06-runtime-view.md")
     static let begin = "<!-- Generated from the reachable states by tests/ReachableStatesTests.swift. "
         + "Regenerate with ./scripts/generate-state-diagram.sh, never by hand. -->"
     static let end = "<!-- End of the generated diagram. -->"

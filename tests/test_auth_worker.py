@@ -69,7 +69,7 @@ class FailureEventTests(unittest.TestCase):
 class CodeWaitTests(unittest.TestCase):
 
     def test_automatic_code_uses_the_mark_before_requesting_sms(self):
-        """Checks SGN-10: KAIST's reply to the request is reported, redacted, before the code wait."""
+        """KAIST's reply to the request is reported, redacted, before the code wait."""
         reader = Mock()
         reader.find_sender.return_value = "KAIST-SENDER"
         reader.mark.return_value = (42, 100)
@@ -90,7 +90,7 @@ class CodeWaitTests(unittest.TestCase):
                           {"event": "code", "automatic": True, "deadline": EXPIRES_AT}, {"event": "code-read"}])
 
     def test_a_typed_code_counts_while_messages_is_read_and_wins_a_tie(self):
-        """Checks SGN-1: a code typed during automatic reading is sent, and no code-read follows it."""
+        """A code typed during automatic reading is sent, and no code-read follows it."""
         reader = Mock()
         reader.find_sender.return_value = "KAIST-SENDER"
         reader.mark.return_value = (42, 100)
@@ -105,7 +105,7 @@ class CodeWaitTests(unittest.TestCase):
         self.assertNotIn({"event": "code-read"}, [call.args[0] for call in emit.call_args_list])
 
     def test_a_refused_request_ends_the_sign_in_after_reporting_the_reply(self):
-        """Checks SGN-11: no code wait follows a refusal, and the request is not repeated."""
+        """No code wait follows a refusal, and the request is not repeated."""
         sender = Mock(return_value=CodeRequestReply.read(200, '{"result": false}'))
         with patch.object(auth_worker, "SMSReader"), patch.object(auth_worker, "emit") as emit:
             with self.assertRaises(CodeRequestRefused):
@@ -127,7 +127,6 @@ class CodeWaitTests(unittest.TestCase):
                 auth_worker.obtain_code(send, EXPIRES_AT)
 
     def test_manual_code_works_without_messages_permission(self):
-        """Checks SGN-1."""
         reader = Mock()
         reader.find_sender.side_effect = SMSError("permission")
         incoming = io.StringIO('{"code":"654321"}\n')
@@ -142,7 +141,7 @@ class CodeWaitTests(unittest.TestCase):
                                                   "deadline": EXPIRES_AT})
 
     def test_with_automatic_sms_off_messages_is_never_opened(self):
-        """Checks RDY-1: a person who turned Automatic SMS off types the code, and Messages is not read."""
+        """A person who turned Automatic SMS off types the code, and Messages is not read."""
         incoming = io.StringIO('{"code":"654321"}\n')
         with patch.object(auth_worker, "SMSReader") as reader, \
              patch.object(auth_worker, "emit") as emit, patch.object(auth_worker.sys, "stdin", incoming), \
@@ -154,7 +153,7 @@ class CodeWaitTests(unittest.TestCase):
         self.assertEqual(emit.call_args.args[0], {"event": "code", "automatic": False, "deadline": EXPIRES_AT})
 
     def test_code_typed_after_two_minutes_is_accepted_until_the_attempts_end(self):
-        """Checks SGN-6: the code event carries the attempt's end, which the app shows."""
+        """The code event carries the attempt's end, which the app shows."""
         # A code typed late in the wait still counts until the attempt's end, which the code event reports.
         reader = Mock()
         reader.find_sender.side_effect = SMSError("no-sender")
@@ -178,7 +177,6 @@ class CodeWaitTests(unittest.TestCase):
                 auth_worker.obtain_code(Mock(return_value=ACCEPTED), EXPIRES_AT)
 
     def test_code_is_read_once_access_is_granted_while_waiting(self):
-        """Checks SGN-1."""
         reader = Mock()
         reader.find_sender.side_effect = [SMSError("permission"), "KAIST-SENDER"]
         reader.fresh_code.return_value = "123456"
@@ -193,7 +191,7 @@ class CodeWaitTests(unittest.TestCase):
         self.assertEqual(emit.call_args.args[0], {"event": "code-read"})
 
     def test_a_busy_messages_database_is_read_again_at_the_next_tick(self):
-        """Checks SGN-1. One query over its time budget does not end automatic reading for the attempt."""
+        """One query over its time budget does not end automatic reading for the attempt."""
         reader = Mock()
         reader.find_sender.return_value = "KAIST-SENDER"
         reader.mark.return_value = (10, 400)
@@ -221,7 +219,6 @@ class CodeWaitTests(unittest.TestCase):
         self.assertEqual(caught.exception.reason, "no-sender")
 
     def test_timeout_does_not_request_another_sms(self):
-        """Checks SGN-5."""
         sender = Mock(return_value=ACCEPTED)
         with patch.object(auth_worker, "SMSReader"), patch.object(auth_worker, "emit"), \
              patch.object(auth_worker.time, "time", return_value=NOW), \
@@ -312,7 +309,6 @@ class ExistingSessionTests(unittest.TestCase):
                 auth_worker.confirm_replacement(time.time() + 120)
 
     def test_only_an_explicit_boolean_confirmation_is_accepted(self):
-        """Checks SGN-7."""
         for message in ['{"replace":false}', '{"replace":1}', '{"replace":"true"}',
                         '{"replace":true,"command":"anything"}', '[]']:
             with self.subTest(message=message):
@@ -323,7 +319,6 @@ class ExistingSessionTests(unittest.TestCase):
                         auth_worker.confirm_replacement(time.time() + 120)
 
     def test_startup_request_cannot_grant_replacement_consent(self):
-        """Checks SGN-7."""
         incoming = io.StringIO('{"username":"u","password":"p","realm":"KAIST Members","replace":true}\n')
         with patch.object(auth_worker.sys, "stdin", incoming), patch.object(auth_worker, "emit") as emit, \
              patch.object(auth_worker, "sign_in") as login:

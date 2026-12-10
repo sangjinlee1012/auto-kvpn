@@ -1,4 +1,4 @@
-// The one owner of the size and style of Auto KVPN's buttons and controls (STA-15). There are two sizes:
+// The one owner of the size and style of Auto KVPN's buttons and controls. There are two sizes:
 //
 // - An action is a main action of a place, at the regular control size: the connection's action row, the Setup
 //   footer, Account's Save and Allow Keychain Access…, Activity's footer and Try Again, and the link-like titles

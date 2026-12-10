@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that every button's size and style come from their one owner, macos/App/Controls.swift (STA-15).
+"""Check that every button's size and style come from their one owner, macos/App/Controls.swift.
 
 A size or style chosen at a call site drifts from its neighbours: a button sized by its container's font is larger
 than the same kind of button elsewhere. So outside Controls.swift this check fails on a control size set by hand

@@ -127,7 +127,7 @@ func render<Content: View>(_ view: Content, size: NSSize, named name: String, in
     }
 }
 
-/// Draws `view` at its own size, as a window or the panel takes it (STA-17), in each appearance.
+/// Draws `view` at its own size, as a window or the panel takes it, in each appearance.
 func render<Content: View>(_ view: Content, named name: String, in folder: URL) throws {
     try render(view, size: NSHostingView(rootView: view).fittingSize, named: name, in: folder)
 }
@@ -291,7 +291,7 @@ struct RenderViews {
             try render(statusView(shown, layout: .panel, preferences: preferences), named: name, in: folder)
         }
         // The same panel with the merged mark of Connect and its sign-in selected, which shows the most lines under
-        // the bar. It has the size of the panel without a selection (STA-18).
+        // the bar. It has the size of the panel without a selection.
         try render(statusView(snapshot(machine(connected), statistics: history()), layout: .panel, preferences: preferences,
                               selectedTime: now.addingTimeInterval(-55 * 60)),
                    named: "status-connected-history-selected", in: folder)
@@ -299,7 +299,7 @@ struct RenderViews {
         // the panel's margin beside the readings.
         try render(statusView(snapshot(machine(connected), statistics: history()), layout: .panel, preferences: preferences,
                               openSections: [.performance]), named: "status-performance-scrolling", in: folder)
-        // Performance alone, after a comparison whose tunnel side gave no answer: the reason is named (PRG-3).
+        // Performance alone, after a comparison whose tunnel side gave no answer: the reason is named.
         var failedComparison = history()
         failedComparison.recordComparison(RouteComparison(time: now.addingTimeInterval(-30), destination: "143.248.1.177",
                                                           viaVPN: .failure(.noAnswer(seconds: 5)), direct: .success(28)))

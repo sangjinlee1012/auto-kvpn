@@ -92,9 +92,8 @@ struct ConnectionMachineTests {
         .willSleep, .didWake, .clock,
     ]
 
-    /// SGN-4: once the SMS was requested, no event other than the worker's starts another sign-in, at any step.
+    /// Once the SMS was requested, no event other than the worker's starts another sign-in, at any step.
     /// The controls neither cancel nor change the sign-in.
-    /// Checks SGN-4.
     @Test(arguments: OutstandingStep.allCases)
     func nothingStartsAnotherSignInWhileItsSMSIsOutstanding(_ step: OutstandingStep) {
         for event in Self.controls + Self.otherEvents {
@@ -117,7 +116,7 @@ struct ConnectionMachineTests {
         }
     }
 
-    /// The runner refuses another account while an SMS is outstanding (SGN-4). Should the event reach the
+    /// The runner refuses another account while an SMS is outstanding. Should the event reach the
     /// machine anyway, it changes nothing.
     @Test func anotherAccountDuringAnOutstandingSMSChangesNothing() {
         var bench = MachineBench()
@@ -147,11 +146,10 @@ struct ConnectionMachineTests {
         #expect(!next.startsSignIn)
     }
 
-    /// SGN-9: the one code deadline passes, whether Messages or the person was to supply the code. The sign-in
+    /// The one code deadline passes, whether Messages or the person was to supply the code. The sign-in
     /// pauses with Retry Now. While Messages was read, the pause says no KVPN text reached this Mac, and the
-    /// machine keeps that for the SMS code delivery readiness item (RDY-2). With Automatic SMS off no text was
+    /// machine keeps that for the SMS code delivery readiness item. With Automatic SMS off no text was
     /// expected, so the pause says only that no code was entered.
-    /// Checks SGN-9, SGN-12 and RDY-2.
     @Test(arguments: [true, false])
     func theAttemptDeadlinePausesWithTheNoTextProblem(automatic: Bool) {
         var bench = MachineBench()
@@ -171,7 +169,7 @@ struct ConnectionMachineTests {
             #expect(bench.phase?.problem == .signIn(.codeTimedOut(unreadable: nil)))
             #expect(bench.display.sentence == "No KVPN text reached this Mac, and no code was typed before the sign-in's deadline. "
                     + "This sign-in has ended. If the KVPN text is not on your iPhone either, KAIST did not send it or it has not arrived yet.")
-            // The control's own name says that it sends another text (SGN-9).
+            // The control's own name says that it sends another text.
             #expect(bench.display.retryTitle == "Request New Code")
             #expect(bench.machine.requestedText == .missing(since: signIn.deadline))
         } else {
@@ -183,9 +181,8 @@ struct ConnectionMachineTests {
         #expect(!retry.startsSignIn)
     }
 
-    /// RDY-2: a code read from Messages shows that the requested text arrived. The worker's own end of an
+    /// A code read from Messages shows that the requested text arrived. The worker's own end of an
     /// automatic wait counts as a missing text, as the machine's deadline does.
-    /// Checks RDY-2.
     @Test func eachEndOfAnAutomaticWaitRecordsWhetherTheTextArrived() {
         var bench = MachineBench()
         bench.awaitCode(automatic: true)
@@ -203,8 +200,7 @@ struct ConnectionMachineTests {
         guard case .paused? = timedOut.phase else { Issue.record("not paused"); return }
     }
 
-    /// SGN-9: a code typed before the attempt's end counts after automatic reading has waited.
-    /// Checks SGN-9.
+    /// A code typed before the attempt's end counts after automatic reading has waited.
     @Test func aCodeTypedAfterAutomaticReadingWaitedIsAccepted() throws {
         var bench = MachineBench()
         bench.awaitCode(automatic: true)
@@ -223,8 +219,7 @@ struct ConnectionMachineTests {
         #expect(bench.signIn?.step == .finishing(after: .code))
     }
 
-    /// SGN-1: a code can be typed while Messages is still read, and it finishes the wait without another request.
-    /// Checks SGN-1 and SGN-4.
+    /// A code can be typed while Messages is still read, and it finishes the wait without another request.
     @Test func aCodeCanBeTypedDuringAnAutomaticWait() throws {
         var bench = MachineBench()
         bench.awaitCode(automatic: true)
@@ -236,9 +231,8 @@ struct ConnectionMachineTests {
         #expect(bench.signIn?.step == .finishing(after: .code))
     }
 
-    /// SGN-1: a typed code and a code read from Messages race safely. The first one sent wins, and the other
+    /// A typed code and a code read from Messages race safely. The first one sent wins, and the other
     /// emits nothing: no second code and no new sign-in.
-    /// Checks SGN-1 and SGN-4.
     @Test(arguments: [true, false])
     func aTypedAndAReadCodeRaceSafely(typedFirst: Bool) throws {
         var bench = MachineBench()
@@ -256,9 +250,8 @@ struct ConnectionMachineTests {
         #expect(bench.signIn?.step == .finishing(after: .code))
     }
 
-    /// SGN-1: when no text has reached this Mac 20 s after the request, the person is asked for the code from the
+    /// When no text has reached this Mac 20 s after the request, the person is asked for the code from the
     /// iPhone, with the one deadline. The timer wakes once for it, and Messages is still read.
-    /// Checks SGN-1, SGN-9 and SGN-12.
     @Test func aLateTextAsksForTheCodeFromTheIPhone() throws {
         var bench = MachineBench()
         bench.startSignIn()
@@ -295,7 +288,7 @@ struct ConnectionMachineTests {
         #expect(read.signIn?.step == .finishing(after: .code))
         #expect(read.machine.requestedText == .arrived(read.now))
 
-        // A code typed now that KAIST accepts shows that the text reached the iPhone and not this Mac (RDY-2).
+        // A code typed now that KAIST accepts shows that the text reached the iPhone and not this Mac.
         let prompt = try #require(display.codePrompt)
         bench.send(.submitCode(prompt, SMSCode("123456")!))
         #expect(bench.signIn?.step == .finishing(after: .lateTextTyped))
@@ -305,7 +298,6 @@ struct ConnectionMachineTests {
     }
 
     /// A code typed before the text is due proves nothing about forwarding.
-    /// Checks RDY-2.
     @Test func aCodeTypedBeforeTheTextIsDueLeavesDeliveryUnknown() throws {
         var bench = MachineBench()
         bench.startSignIn()
@@ -330,9 +322,8 @@ struct ConnectionMachineTests {
         #expect(second.entry == .manual(unreadable: .database))
     }
 
-    /// SGN-5: a sign-in interrupted after its SMS request pauses, and the pause stays while the Mac is
+    /// A sign-in interrupted after its SMS request pauses, and the pause stays while the Mac is
     /// offline and after the network returns.
-    /// Checks SGN-5.
     @Test func aPauseAfterTheSMSStaysVisibleOfflineAndOnline() throws {
         var bench = MachineBench()
         bench.awaitCode(automatic: true)
@@ -349,7 +340,6 @@ struct ConnectionMachineTests {
 
     /// A refused code request ends the sign-in at once and pauses: no automatic attempt requests another text,
     /// and Retry Now does.
-    /// Checks SGN-5 and SGN-11.
     @Test func aRefusedCodeRequestPausesAtOnceWithRetryNow() throws {
         var bench = MachineBench()
         bench.startSignIn()
@@ -396,7 +386,7 @@ struct ConnectionMachineTests {
         #expect(bench.phase == .paused(Pause(problem: .signIn(.interruptedAfterSMS), since: MachineBench.start)))
     }
 
-    /// INS-4: an adopted tunnel whose password cannot be read stays Connected. The credential region
+    /// An adopted tunnel whose password cannot be read stays Connected. The credential region
     /// records the problem.
     @Test func aKeychainWarningOnAWorkingTunnelStaysConnected() throws {
         var bench = MachineBench()
@@ -415,7 +405,7 @@ struct ConnectionMachineTests {
         #expect(bench.machine.mover == .settled)
     }
 
-    /// RNW-3: a requested renewal whose password cannot be read keeps the tunnel, needs the person, and
+    /// A requested renewal whose password cannot be read keeps the tunnel, needs the person, and
     /// continues when Allow Keychain Access succeeds.
     @Test func aRequestedRenewalWithoutItsPasswordKeepsTheTunnel() throws {
         var bench = MachineBench()
@@ -450,7 +440,7 @@ struct ConnectionMachineTests {
         #expect(allowed.sends(.stop))
     }
 
-    /// Renewal at expiry: a path check, then a sign-in recorded as a scheduled renewal (RNW-1, RNW-4).
+    /// Renewal at expiry: a path check, then a sign-in recorded as a scheduled renewal.
     @Test func expiryBeginsAScheduledRenewalAndKAISTsFirstAnswerCompletesIt() throws {
         var bench = MachineBench()
         let expiry = bench.now.addingTimeInterval(36_000)
@@ -490,7 +480,7 @@ struct ConnectionMachineTests {
         #expect(after.renewal == nil)
     }
 
-    /// REC-4: one unanswered KAIST check changes nothing, the second in a row rebuilds the transport.
+    /// One unanswered KAIST check changes nothing, the second in a row rebuilds the transport.
     @Test func twoUnansweredKAISTChecksInARowRebuildTheTunnel() throws {
         var bench = MachineBench()
         bench.answerPoll(.connected(startedAt: bench.now, expiresAt: bench.now.addingTimeInterval(36_000)))
@@ -523,7 +513,6 @@ struct ConnectionMachineTests {
     /// The routine check and a route comparison ask KAIST one way (`KAISTQuestion`): a server that gave no
     /// answer while the next one answered is no longer asked first, and the comparison asks the server that
     /// answered, for the time the routine check gives its first server.
-    /// Checks REC-4 and STA-9.
     @Test func theComparisonAsksTheServerTheRoutineCheckFoundAnswering() throws {
         var bench = MachineBench()
         var status = HelperStatus.connected(startedAt: bench.now, expiresAt: bench.now.addingTimeInterval(36_000))
@@ -603,7 +592,7 @@ struct ConnectionMachineTests {
         bench.send(.helperReplied(WorkID(value: 999), .unanswered))
         bench.send(.helperReplied(WorkID(value: 998), .unanswered))
         bench.send(.helperReplied(WorkID(value: 997), .unanswered))
-        // After the SMS request a helper that stops answering pauses the sign-in (SGN-5).
+        // After the SMS request a helper that stops answering pauses the sign-in.
         #expect(bench.phase == .paused(Pause(problem: .helperUnanswered, since: bench.now)))
 
         var blocked = MachineBench()

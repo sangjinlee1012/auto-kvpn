@@ -23,7 +23,7 @@ final class Controller {
     private var queue: [Event] = []
     private var handling = false
     private var timer: Timer?
-    /// Read for the requested connection only. Renewal never reopens Keychain after a successful read (SGN-8).
+    /// Read for the requested connection only. Renewal never reopens Keychain after a successful read.
     private var connectionPassword: String?
     /// Callers of `compareRoutes` waiting for the comparison in flight.
     private var comparisonDone: [() -> Void] = []
@@ -367,7 +367,7 @@ final class Controller {
         return saved
     }
 
-    /// Replace Other Session for the verified sign-in the person saw (SGN-7).
+    /// Replace Other Session for the verified sign-in the person saw.
     func replaceOtherSession(_ signIn: WorkID<SignInWork>) {
         guard display.actions.contains(.replaceOtherSession(signIn)) else { return }
         send(.replaceOtherSession(signIn))
@@ -384,13 +384,13 @@ final class Controller {
         send(.retryNow)
     }
 
-    /// Renew Session… for the session the person saw (RNW-3).
+    /// Renew Session… for the session the person saw.
     func renewSession(_ times: SessionTimes) {
         guard display.actions.contains(.renewSession(times)) else { return }
         send(.renewSession(times))
     }
 
-    /// Save in Account settings. Another account during an outstanding SMS request is refused (SGN-4).
+    /// Save in Account settings. Another account during an outstanding SMS request is refused.
     func updateAccount(username: String, realm: String, savedPassword: String? = nil) throws {
         let account = Account(username: username, realm: realm)
         let differentAccount = account != machine.account
@@ -418,7 +418,7 @@ final class Controller {
         changed?()
     }
 
-    /// Allow Keychain Access succeeded in its macOS dialog. It never starts a sign-in on its own (SGN-4).
+    /// Allow Keychain Access succeeded in its macOS dialog. It never starts a sign-in on its own.
     func keychainAccessAllowed(password: String) {
         guard settings.desired else { return }
         connectionPassword = password
@@ -447,7 +447,7 @@ final class Controller {
         waiting.forEach { $0() }
     }
 
-    /// The machine-readable state for `auto-kvpn status --json` (CLI-2).
+    /// The machine-readable state for `auto-kvpn status --json`.
     func status() -> StatusReport {
         let time = now()
         let shown = Display(machine, at: time)

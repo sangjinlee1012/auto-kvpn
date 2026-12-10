@@ -4,7 +4,6 @@ import Testing
 @testable import KVPNCore
 
 struct PathTests {
-    /// Checks STA-9.
     @Test func routeComparisonUsesTheSameEndpointAndKeepsARestrictedPathUnavailable() {
         let pair = Probe.compareRoutes(server: "192.0.2.53", tunnel: "utun7", physical: "lo0", timeout: 3) { server, interface, timeout in
             #expect(server == "192.0.2.53")
@@ -23,7 +22,6 @@ struct PathTests {
     }
 
     /// Each way a probe fails is named in its own sentence, with the destination, the route and the budget.
-    /// Checks PRG-3.
     @Test func everyProbeFailureNamesItsCause() {
         let cases: [(ProbeFailure, String)] = [
             (.noAnswer(seconds: 5), "No answer from 143.248.1.177 through the tunnel within 5 s."),
@@ -51,7 +49,7 @@ struct PathTests {
     }
 
     /// A resolver that is silent and a port that nobody listens on fail differently, against the real sockets of
-    /// this Mac's loopback interface. Checks PRG-3.
+    /// this Mac's loopback interface.
     @Test func aDNSProbeTellsSilenceFromRejection() throws {
         let silent = Darwin.socket(AF_INET, SOCK_DGRAM, 0)
         try #require(silent >= 0)
@@ -104,7 +102,6 @@ struct PathTests {
         #expect(!Probe.isDNSAnswer(Array(response.prefix(12)), to: query))
     }
 
-    /// Checks REC-4.
     @Test func aLostDNSQueryIsSentAgainWithinTheBudget() throws {
         // A resolver on loopback whose first query is lost on the way. It answers the next one.
         let responder = Darwin.socket(AF_INET, SOCK_DGRAM, 0)
@@ -157,7 +154,6 @@ struct PathTests {
         #expect(report.problem == nil)
     }
 
-    /// Checks REC-5.
     @Test(arguments: [InternetObservation.unreachable(.noAnswer(seconds: 5)), .dnsNotAnswering(.resolverBusy), .captivePortal, .noDNSServer])
     func aReachableGatewayIsNotBlockedByAnAuxiliaryCheck(internet: InternetObservation) {
         let report = PathReport(network: wifi, internet: internet, server: .reachable(milliseconds: 8))
@@ -204,7 +200,6 @@ struct PathTests {
         #expect(calls == 2)
     }
 
-    /// Checks REC-5.
     @Test func theFirstBrokenLinkIsNamed() {
         #expect(PathReport(network: nil).problem == .noNetwork)
         #expect(PathReport(network: wifi, internet: .captivePortal).problem?.fix == .signInPage)
@@ -234,7 +229,6 @@ struct PathTests {
     /// The phone hotspot as observed, IPv6 only with 464XLAT, a network with IPv6 and no translator, and the
     /// networks that keep their meaning: one with its own IPv4, and one with only self-assigned addresses.
     ///
-    /// Checks REC-7.
     @Test func aNetworkWithoutItsOwnIPv4HasAnAddressAndIsProbedOverIPv6First() {
         let hotspot = NetworkObservation.usable(ipv4: ["192.0.0.2"], ipv6: ["fe80::1c2b:3a4d:5e6f:7a8b", "2001:db8:4a:1::5"])
         #expect(hotspot.ipv4 == .translated && hotspot.address == "2001:db8:4a:1::5")
@@ -268,7 +262,6 @@ struct PathTests {
     /// The network observer tells two IPv6-only networks apart, whose translator addresses are the same, and does
     /// not see a move when only a temporary IPv6 address changes. A network with its own IPv4 is identified as
     /// before, by IPv4 alone.
-    /// Checks REC-7.
     @Test func networkMovesAreSeenOnNetworksWithoutTheirOwnIPv4() {
         let clat: [String: Any] = ["PrimaryInterface": "en0", "Router": "192.0.0.1"]
         func signature(_ ipv4: [String: Any], _ v4: [String], router: String, _ v6: [String]) -> String {
@@ -341,7 +334,6 @@ struct PathTests {
     /// an IPv4 attempt that is refused hands over at once, and one that never answers hands over after the
     /// Happy Eyeballs delay. Against real sockets on this Mac's loopback interface, where 127.0.0.2 never
     /// answers.
-    /// Checks REC-7.
     @Test func aProbeReachesAServerOverIPv6WhenIPv4IsRefusedOrSilent() throws {
         let success = "HTTP/1.0 200 OK\r\nContent-Type: text/html\r\n\r\n<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>"
         let (listener, port) = try ipv6Listener(reply: success)
@@ -361,7 +353,6 @@ struct PathTests {
 
     /// A network where neither family answers fails, with the reason of the family the network offers.
     ///
-    /// Checks REC-7.
     @Test func aProbeFailsWhenNoFamilyAnswersAndNamesTheOfferedFamily() throws {
         let (listener, port) = try ipv6Listener(reply: "")
         close(listener)

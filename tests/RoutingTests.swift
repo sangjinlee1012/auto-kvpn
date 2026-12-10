@@ -88,7 +88,6 @@ struct RoutingTests {
         #expect(table.contains { $0.interface.hasPrefix("lo") && $0.network.contains(IPv4Network.number("127.0.0.1")!) })
     }
 
-    /// Checks NET-1.
     @Test func theServerRouteStaysOnThePhysicalNetworkWhenAPushedRouteCoversTheServer() throws {
         let kernel = SimulatedKernel()
         kernel.cloneDefaultRoute(for: Self.server)
@@ -103,7 +102,6 @@ struct RoutingTests {
         #expect(kernel.journal.isEmpty)
     }
 
-    /// Checks NET-1.
     @Test func attemptReconnectPointsTheServerRouteAtTheCurrentNetwork() throws {
         let kernel = SimulatedKernel()
         let (helper, pid) = try runningHelper(kernel)
@@ -127,7 +125,6 @@ struct RoutingTests {
     /// The phone hotspot as observed: IPv6 only, with 464XLAT, and the server reached at a NAT64 address. The
     /// tunnel's routes are IPv4, so the server needs no route, and KAIST's networks go into the tunnel, not to the
     /// CLAT, while other IPv4 traffic keeps the CLAT.
-    /// Checks NET-7.
     @Test func aSplitTunnelOnAnIPv6OnlyNetworkNeedsNoServerRoute() throws {
         let kernel = SimulatedKernel()
         kernel.joinIPv6Only()
@@ -151,7 +148,6 @@ struct RoutingTests {
 
     /// A full tunnel takes all IPv4 traffic, the CLAT's too, with two half-default routes. The IPv4 default route
     /// to the CLAT stays, and the server stays on the network's IPv6 route.
-    /// Checks NET-7.
     @Test func aFullTunnelOnAnIPv6OnlyNetworkKeepsTheServerOnIPv6() throws {
         let kernel = SimulatedKernel()
         kernel.joinIPv6Only()
@@ -174,7 +170,6 @@ struct RoutingTests {
     /// address it first reached, so a transport started on the hotspot keeps its IPv6 server and needs no route
     /// anywhere, and a transport started on Wi-Fi keeps its IPv4 server, whose route then follows the CLAT's
     /// router.
-    /// Checks NET-7.
     @Test func networkMovesKeepTheServerRouteRightInEitherFamily() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -216,7 +211,6 @@ struct RoutingTests {
         #expect(kernel.ipv6Commands.isEmpty)
     }
 
-    /// Checks NET-5.
     @Test func aStatusRequestIsAnsweredWhileAHookConfiguresManyRoutes() async throws {
         let kernel = SimulatedKernel()
         let release = Signal()

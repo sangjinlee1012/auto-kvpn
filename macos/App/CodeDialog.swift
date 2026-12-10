@@ -1,4 +1,4 @@
-// The dialog in which the person types the SMS code of a sign-in, and until when it is accepted (SGN-6).
+// The dialog in which the person types the SMS code of a sign-in, and until when it is accepted.
 import AppKit
 
 /// The code dialog: its question, its deadline and its field. `MenuApp` runs it for the prompt the person saw.

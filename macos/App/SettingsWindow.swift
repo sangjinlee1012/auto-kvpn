@@ -2,7 +2,7 @@
 import AppKit
 import SwiftUI
 
-/// The Settings window's size (STA-17). Every tab has one width, and the window takes the chosen tab's height, as
+/// The Settings window's size. Every tab has one width, and the window takes the chosen tab's height, as
 /// macOS settings windows do, so General, Setup and Account show all their content without scrolling. Activity
 /// lists a record of unbounded length, so it has a stated height and its list scrolls.
 enum SettingsLayout {
@@ -74,7 +74,7 @@ struct SettingsView: View {
 }
 
 /// A page of General, Setup or Account inside the native tab border, with the page margins. It scrolls only when it
-/// is taller than the screen leaves room for, and then its scroller sits in the page's margin (STA-17).
+/// is taller than the screen leaves room for, and then its scroller sits in the page's margin.
 private struct SettingsPage<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
@@ -126,7 +126,7 @@ struct GeneralView: View {
     }
 }
 
-/// Show Auto KVPN in (STA-10), with its explanation. It applies at once.
+/// Show Auto KVPN in, with its explanation. It applies at once.
 struct PresencePicker: View {
     @ObservedObject var preferences: DisplayPreferences
 
@@ -145,7 +145,7 @@ struct PresencePicker: View {
     }
 }
 
-/// The one readiness list (RDY-1): every item with its state and its fix, then Connect. An item's parts sit
+/// The one readiness list: every item with its state and its fix, then Connect. An item's parts sit
 /// indented under it and show only while it is on, as Messages access and SMS code delivery under Automatic SMS.
 /// The list's rows and the footer share one trailing edge.
 struct SetupView: View {
@@ -201,8 +201,8 @@ struct SetupView: View {
                 .accessibilityLabel(state.title)
             VStack(alignment: .leading, spacing: 4) {
                 // An item's fix and its own control are inline actions of the row, as in the status view's
-                // readiness line (STA-15), and at the row's trailing edge.
-                // A fix that appears when a check answers does not make the row taller (STA-18).
+                // readiness line, and at the row's trailing edge.
+                // A fix that appears when a check answers does not make the row taller.
                 HStack(alignment: .firstTextBaseline) {
                     Text(item.title).textRole(.itemTitle)
                     Spacer(minLength: 8)
@@ -210,7 +210,7 @@ struct SetupView: View {
                     actions(item)
                 }.reservesInlineActionHeight()
                 // An item's feedback, the test's result or why Automatic SMS was not saved, stands in its own
-                // sentence for its lifetime, so no row moves and no room waits empty under it (STA-18).
+                // sentence for its lifetime, so no row moves and no room waits empty under it.
                 FeedbackSentence(feedback: feedback(item), resting: readiness.detail(item), role: .note)
                     .foregroundStyle(.secondary)
             }
@@ -304,7 +304,7 @@ enum AccountPage: Equatable {
 
 /// The Account tab. A saved account shows as what is saved, with one button to change it, so the page never looks
 /// like a form that waits to be filled in. The form shows only when there is no account yet or after the person
-/// chooses to change it (RDY-5).
+/// chooses to change it.
 struct AccountView: View {
     @ObservedObject var model: SetupModel
     /// The fields start with the saved account, once for the view's life, so a form typed into keeps its text
@@ -368,7 +368,7 @@ struct AccountView: View {
                 }
             }
             // Where a step is still open, its result, which may be a long Keychain error, has its room at the page's
-            // end before it appears (STA-18). The saved account shows it in its own sentence.
+            // end before it appears. The saved account shows it in its own sentence.
             if page != .saved(changing: false) {
                 PageEndFeedback(feedback: model.feedback[.account], capacity: AccountView.resultLines, role: .note)
                     .foregroundStyle(.secondary)
@@ -381,7 +381,7 @@ struct AccountView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Your KAIST account is saved").textRole(.sectionHeading)
             // The result of Save or Allow Keychain Access stands in this sentence for its lifetime, so no room waits
-            // empty at the page's end (STA-18).
+            // empty at the page's end.
             FeedbackSentence(feedback: model.feedback[.account], resting: "Auto KVPN signs in with it. Nothing needs to be typed here.",
                              role: .sentence)
                 .foregroundStyle(.secondary)
@@ -457,7 +457,7 @@ struct AccountView: View {
     /// The most lines a result sentence takes, such as a Keychain error.
     static let resultLines = 2
 
-    /// Another account while a sign-in waits for its SMS code would start a second request (SGN-4).
+    /// Another account while a sign-in waits for its SMS code would start a second request.
     private var changesAccountDuringSMS: Bool {
         let typed = Account(username: username.trimmingCharacters(in: .whitespacesAndNewlines), realm: realm)
         return typed != Account(username: model.controller.settings.username, realm: model.controller.settings.realm)
