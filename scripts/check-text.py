@@ -11,7 +11,7 @@ size does not follow the system's text settings. So outside the owners this chec
 Two files are exempt. Typography.swift names every text role. Controls.swift resets a button's font to its control
 size's, because a button's title takes its size from its control, not from a text role, so that reset
 belongs to the owner of button sizes. Strings and `//` comments are skipped, because prose such as "the .font( of a
-label" is no code. docs/development.md lists this check with the project's tools.
+label" is no code. docs/developer/development.md lists this check with the project's tools.
 
 Usage: python3 scripts/check-text.py [repository root]. Prints each failure and exits 1 if there is any.
 """

@@ -108,8 +108,8 @@ struct FeedbackSentence: View {
     var tint: Color?
 
     var body: some View {
-        TimelineView(.explicit(feedback?.dates ?? [])) { context in
-            let current = feedback.flatMap { $0.isCurrent(at: context.date) ? $0.text : nil }
+        ClockedView(schedule: .explicit(feedback?.dates ?? [])) { now in
+            let current = feedback.flatMap { $0.isCurrent(at: now) ? $0.text : nil }
             Text(resting).textRole(role).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .keepsPlace(shown: current == nil)
@@ -133,8 +133,8 @@ struct PageEndFeedback: View {
     let role: TextRole
 
     var body: some View {
-        TimelineView(.explicit(feedback?.dates ?? [])) { context in
-            let current = feedback.flatMap { $0.isCurrent(at: context.date) ? $0.text : nil }
+        ClockedView(schedule: .explicit(feedback?.dates ?? [])) { now in
+            let current = feedback.flatMap { $0.isCurrent(at: now) ? $0.text : nil }
             ReservedSentence(text: current ?? "", capacity: capacity, role: role)
         }
     }

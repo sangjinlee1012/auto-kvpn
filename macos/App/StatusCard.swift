@@ -158,8 +158,8 @@ struct StatusCard: View {
                     }
                     if let deadline = display.deadline {
                         // Update just this deadline while it is visible, independently of statistics.
-                        TimelineView(.periodic(from: snapshot.capturedAt, by: 1)) { clock in
-                            Text(deadline.countdown(at: clock.date))
+                        ClockedView(schedule: .periodic(from: snapshot.capturedAt, by: 1)) { now in
+                            Text(deadline.countdown(at: now))
                                 .textRole(.emphasis)
                         }
                     }

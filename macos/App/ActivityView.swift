@@ -4,6 +4,7 @@ import SwiftUI
 /// The Activity tab: the saved entries by period and kind, a page at a time, each with its renewal evidence, and
 /// this run's diagnostic messages.
 struct ActivityView: View {
+    @SwiftUI.Environment(\.viewClock) private var clock
     @ObservedObject var model: SetupModel
     @ObservedObject var store: ActivityStore
 
@@ -137,7 +138,7 @@ struct ActivityView: View {
             }
             if let oldest = page.oldest {
                 HStack {
-                    Text("Oldest saved event: \(ReadingFormat.time(oldest, relativeTo: Date(), includeDate: true))")
+                    Text("Oldest saved event: \(ReadingFormat.time(oldest, relativeTo: clock.now, includeDate: true))")
                     Spacer()
                     if !page.entries.isEmpty {
                         let first = scope.pageIndex * ActivityStore.pageSize + 1
@@ -153,7 +154,7 @@ struct ActivityView: View {
     }
 
     private func row(_ event: ActivityEntry) -> some View {
-        let now = Date()
+        let now = clock.now
         let timestamp = event.completedAt ?? event.startedAt
         let start = ReadingFormat.time(event.startedAt, relativeTo: now, seconds: true)
         let detail = event.completedAt == nil ? event.result : "\(event.result) · Started \(start)"
@@ -232,7 +233,7 @@ struct ActivityView: View {
     @MainActor private func read(_ load: Load) async {
         guard load.visible else { result = nil; return }
         do {
-            let since = Date().addingTimeInterval(-load.scope.range.duration)
+            let since = clock.now.addingTimeInterval(-load.scope.range.duration)
             let page = try await store.page(since: since, filter: load.scope.filter, index: load.scope.pageIndex)
             guard !Task.isCancelled else { return }
             if load.scope.pageIndex > 0 && page.entries.isEmpty {

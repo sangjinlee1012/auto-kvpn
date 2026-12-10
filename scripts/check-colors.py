@@ -7,7 +7,7 @@ the contrast test, which reads only the palette's roles. So outside Palette.swif
 any `NSColor` value or system color (`NSColor.systemGreen`, `.secondaryLabelColor`), `Color(nsColor:)`, and an opacity
 set by hand on a hierarchical color (`Color.secondary.opacity(0.08)`). The hierarchical styles `.primary`,
 `.secondary` and `.tertiary` themselves are allowed, because they are system roles that adapt. `Color.clear` is
-allowed, because it draws nothing. docs/development.md lists this check with the project's tools.
+allowed, because it draws nothing. docs/developer/development.md lists this check with the project's tools.
 
 Usage: python3 scripts/check-colors.py [repository root]. Prints each failure and exits 1 if there is any.
 """

@@ -58,6 +58,8 @@ A copy opened from Finder or Spotlight hands over to the login item, so the star
 
 ## Timing
 
+Views read the current time from one place, the environment's `ViewClock`: the live clock in the app, and one fixed moment where `render-views.sh` draws them, so a picture changes only when its view does.
+
 | Constant | Value | Reason |
 | --- | --- | --- |
 | Helper status poll | 10 s while awake | Notices a stopped transport soon, at little cost |

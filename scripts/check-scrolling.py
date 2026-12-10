@@ -6,7 +6,7 @@ controls, and scrolls content that should size its window instead. So outside th
 SwiftUI scroll container (`ScrollView`, `List`, `Table`), a scroll position set by hand (`ScrollViewReader`) and an
 AppKit scroll view (`NSScrollView`). Views scroll through the owner's `ScrollArea`, which keeps the content clear of
 the scroller. Strings and `//` comments are skipped, because prose such as "the ScrollView of Activity" is no code.
-docs/development.md lists this check with the project's tools.
+docs/developer/development.md lists this check with the project's tools.
 
 Usage: python3 scripts/check-scrolling.py [repository root]. Prints each failure and exits 1 if there is any.
 """

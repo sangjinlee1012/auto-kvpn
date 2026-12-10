@@ -7,7 +7,7 @@ than the same kind of button elsewhere. So outside Controls.swift this check fai
 (`.action()`, `.inlineAction()`, `.inlineControl()`, `.disclosureHeading()`) set them, and on a font set on a
 `Button` or `Menu` itself, in the modifier chain that follows it. A font on a container is not judged here: the roles
 reset the font, so it does not reach a button's title. Strings and comments are skipped, because prose such as
-"Use .controlSize(" is no code. docs/development.md lists this check with the project's tools.
+"Use .controlSize(" is no code. docs/developer/development.md lists this check with the project's tools.
 
 Usage: python3 scripts/check-controls.py [repository root]. Prints each failure and exits 1 if there is any.
 """

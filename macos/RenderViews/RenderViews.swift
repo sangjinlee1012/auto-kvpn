@@ -12,9 +12,10 @@ import AppKit
 @testable import KVPNCore
 import SwiftUI
 
-/// One fixed moment, so that every picture's times agree. Times are relative to the real clock, because the
-/// deadline countdown reads it.
-let now = Date()
+/// The moment every picture shows as now, 10:20 on 9 December 2026 in Seoul, given to the views as their clock: a
+/// morning, so a session that renews seven hours later renews the same day. With the time zone and locale that
+/// `main` sets, a picture drawn twice from the same views is the same file.
+let now = Date(timeIntervalSince1970: 1_796_779_200)
 let account = Account(username: "student", realm: "KAIST Members")
 let times = SessionTimes(startedAt: now.addingTimeInterval(-3 * 3600), expiresAt: now.addingTimeInterval(7 * 3600))
 let network = TunnelNetwork(interface: "utun7", address: "10.1.2.3", dns: ["192.0.2.53"], routes: .split)
@@ -134,7 +135,7 @@ func render<Content: View>(_ view: Content, named name: String, in folder: URL) 
 
 private func render<Content: View>(_ view: Content, size: NSSize, appearance: NSAppearance.Name, to url: URL) throws {
     // A window draws its background behind its views. The picture draws the view alone, so it draws the background too.
-    let host = NSHostingView(rootView: view.background(Palette.windowBackground))
+    let host = NSHostingView(rootView: view.background(Palette.windowBackground).environment(\.viewClock, .fixed(now)))
     let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: appearance)
     window.contentView = host
@@ -214,8 +215,12 @@ struct RenderViews {
             FileHandle.standardError.write(Data("Usage: RenderViews <output folder>\n".utf8))
             exit(64)
         }
-        // Scroll bars as with "Show scroll bars: Always", for this process only: the developer's settings are not changed.
-        UserDefaults.standard.setVolatileDomain(["AppleShowScrollBars": "Always"], forName: UserDefaults.argumentDomain)
+        // For this process only, so the developer's settings are not changed: scroll bars as with "Show scroll bars:
+        // Always", and the language and region of the pictures, whatever the Mac's, as launch arguments would set
+        // them. KAIST's time zone, before any date is formatted.
+        UserDefaults.standard.setVolatileDomain(["AppleShowScrollBars": "Always", "AppleLocale": "en_US",
+                                                 "AppleLanguages": ["en-US"]], forName: UserDefaults.argumentDomain)
+        NSTimeZone.default = TimeZone(identifier: "Asia/Seoul")!
         _ = NSApplication.shared
         let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
