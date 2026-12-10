@@ -213,13 +213,12 @@ struct SetupView: View {
         }.textRole(.sentence)
     }
 
-    /// The feedback of the action an item offers.
+    /// The feedback of the action an item offers, only for an outcome its state cannot show. Allow Keychain Access
+    /// reports through the KAIST password item's own state, and Account says every outcome at the end of its page.
     private func feedback(_ item: Readiness.Item) -> Feedback? {
         switch item {
         case .notifications: return model.feedback[.testNotification]
         case .automaticSMS: return model.feedback[.automaticSMS]
-        // Allow Keychain Access from this item says its outcome here, as Account does.
-        case .password: return model.feedback[.account]
         default: return nil
         }
     }
