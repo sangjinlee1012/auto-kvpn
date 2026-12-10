@@ -200,8 +200,8 @@ struct SetupView: View {
             Image(systemName: state.symbol).foregroundStyle(state.tint)
                 .accessibilityLabel(state.title)
             VStack(alignment: .leading, spacing: 4) {
-                // An item's fix and its own control are inline actions of the row, as in the status view's
-                // readiness line, and at the row's trailing edge.
+                // An item's fix and its own control are inline actions of the row, as in the
+                // status view's Setup group, and at the row's trailing edge.
                 // A fix that appears when a check answers does not make the row taller.
                 HStack(alignment: .firstTextBaseline) {
                     Text(item.title).textRole(.itemTitle)

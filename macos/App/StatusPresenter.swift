@@ -11,7 +11,7 @@ enum StatusCommand: Equatable {
     case act(Action)
     /// A fix that opens a setting or a page.
     case fix(Fix)
-    /// The fix of one readiness item, as the readiness line offered it.
+    /// The fix of one readiness item, as Setup's group in the status offered it.
     case readinessFix(Readiness.Item, Fix)
     case openSetup
     case settings

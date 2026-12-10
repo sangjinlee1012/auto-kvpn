@@ -13,7 +13,7 @@ struct StatusSnapshot {
     var traffic: (received: UInt64, sent: UInt64)?
     var statistics = Statistics()
     var capturedAt = Date()
-    /// The readiness list Setup shows, of which the panel shows the summary line.
+    /// The readiness list Setup shows, of which the panel shows the problems' summary.
     var readiness: Readiness?
     var installationComplete = false
     var requested = false
@@ -25,6 +25,14 @@ struct StatusSnapshot {
     }
 
     var shield: ShieldStatus { ShieldStatus(display, missingSetup: readiness?.connectBlocker != nil) }
+
+    /// The readiness the status view shows as its own group, or nil when there is nothing to act on: every item
+    /// ready, or still checking. "Ready" asks nothing of the person, so the view stays short and the connection's
+    /// buttons stay last in the connection's group.
+    var readinessProblems: Readiness? {
+        guard let readiness, !readiness.problems.isEmpty else { return nil }
+        return readiness
+    }
 }
 
 extension StatusSnapshot {
@@ -62,6 +70,10 @@ struct StatusCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             connectionSection.padding(.bottom, 12)
+            if let readiness = snapshot.readinessProblems {
+                Divider()
+                readinessGroup(readiness, rowFix: display.fix).padding(.vertical, 12)
+            }
             Divider()
             historySection.padding(.vertical, 16)
             Divider()
@@ -129,7 +141,6 @@ struct StatusCard: View {
             }
             let row = snapshot.actionRow
             if !row.isEmpty { actionRow(row).padding(.vertical, 3) }
-            if let readiness = snapshot.readiness { readinessLine(readiness, rowFix: display.fix) }
         }
     }
 
@@ -154,13 +165,17 @@ struct StatusCard: View {
         .accessibilityLabel("Connection actions")
     }
 
-    /// One line, "Setup · Ready" or the problems, with the one problem's fix or Open Setup. Never a second
-    /// list. It names Setup, so "Ready" alone is not read as the connection's state.
-    /// Its button is an inline action, as every side action of a row.
-    /// A fix the action row already offers is not offered again here.
-    private func readinessLine(_ readiness: Readiness, rowFix: Fix?) -> some View {
-        HStack {
-            Text("Setup · \(readiness.summary)").textRole(.note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    /// Setup's problems as a group of their own, between the connection and History: "Setup · 1 problem: <item>"
+    /// or "Setup · N problems", with the one problem's fix or Open Setup. Never a second list. It names Setup, so
+    /// the problem is not read as the connection's state. Its button is an inline action, as every side action of a
+    /// row. A fix the action row already offers is not offered again here.
+    private func readinessGroup(_ readiness: Readiness, rowFix: Fix?) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Label {
+                Text("Setup · \(readiness.summary)").textRole(.sentence).fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(Palette.attention)
+            }
             Spacer(minLength: 8)
             switch readiness.lineAction {
             case .fix(_, let fix)? where fix == rowFix:

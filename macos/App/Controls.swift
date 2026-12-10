@@ -4,7 +4,7 @@
 //   footer, Account's Save and Allow Keychain Access…, Activity's footer and Try Again, and the link-like titles
 //   in a heading or a footer, such as Recent Problems, Activity…, Settings… and Help. It is bordered, prominent
 //   or borderless. Regular is the platform's default size, so a place uses it unless it is a row of text.
-// - An inline action is a side action inside a row of text, at the small control size: the readiness line's fix
+// - An inline action is a side action inside a row of text, at the small control size: the fix in Setup's group
 //   and Open Setup, Compare Routes, Setup's item fixes, Send Test Notification and Clear Selection. It is
 //   bordered, prominent or borderless.
 //

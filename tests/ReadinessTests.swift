@@ -271,4 +271,18 @@ struct ReadinessTests {
         #expect(several.summary == "3 problems")
         #expect(several.lineAction == .openSetup)
     }
+
+    /// The status view shows Setup only when it has a problem: "Ready" and "Checking" ask nothing of the person.
+    @Test func theStatusViewShowsSetupOnlyForProblems() {
+        var shown = StatusSnapshot(display: Display(DisplayTests.machine(.connected(DisplayTests.up)), at: DisplayTests.now))
+        shown.readiness = Self.readiness()
+        #expect(shown.readinessProblems == nil)
+        shown.readiness = Self.readiness(checks: ReadinessChecks(password: .readable, messages: nil, notifications: .enabled))
+        #expect(shown.readinessProblems == nil)
+        shown.readiness = Self.readiness(checks: ReadinessChecks(password: .readable, messages: Self.healthy.messages,
+                                                                 notifications: .notRequested))
+        #expect(shown.readinessProblems?.summary == "1 problem: Notifications off")
+        shown.readiness = nil
+        #expect(shown.readinessProblems == nil)
+    }
 }

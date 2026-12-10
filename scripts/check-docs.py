@@ -84,7 +84,7 @@ def root_folders(root):
     return sorted({root / line.split("/", 1)[0] for line in tracked_files(root) if "/" in line and not line.startswith(".")})
 
 
-# The arc42 template's chapters, version 9.0, with their official titles: the fixed structure is what lets a
+# The arc42 template's chapters, version 9, with their official titles: the fixed structure is what lets a
 # reader find a subject in the architecture.
 ARC42_CHAPTERS = [
     ("01-introduction-and-goals.md", "1. Introduction and Goals"),

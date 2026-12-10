@@ -1,5 +1,5 @@
 // The one list of what Auto KVPN needs from this Mac and the iPhone. Setup shows every item with its
-// state and fix, and the status panel shows its summary line. Both read one `Readiness` value, built
+// state and fix, and the status panel summarizes its problems. Both read one `Readiness` value, built
 // from the machine and one check round, so they cannot disagree.
 import Foundation
 
@@ -46,7 +46,7 @@ enum MessagesCheck: Equatable {
     }
 }
 
-/// Every readiness item's state, with the summary and fix the panel's readiness line shows.
+/// Every readiness item's state, with the summary and fix the panel shows for its problems.
 struct Readiness: Equatable {
     enum Item: CaseIterable {
         case helper
@@ -89,7 +89,7 @@ struct Readiness: Equatable {
         }
     }
 
-    /// What an item lacks: a short label for the summary line, the sentence Setup shows, and its fix.
+    /// What an item lacks: a short label for the panel's summary, the sentence Setup shows, and its fix.
     struct Shortfall: Equatable {
         /// "Notifications off", as in "1 problem: Notifications off".
         let label: String
@@ -109,7 +109,7 @@ struct Readiness: Equatable {
         case offByChoice
     }
 
-    /// What the panel offers beside the summary line.
+    /// What the panel offers beside the summary of problems.
     enum LineAction: Equatable {
         /// The one problem's fix.
         case fix(Item, Fix)

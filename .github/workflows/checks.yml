@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   offline:
-    # macos-15 is the fixed reference. macos-latest follows GitHub's newest macOS, where the next break shows first.
+    # macos-15 is the fixed reference. macos-latest follows GitHub's default macOS, where the next break shows first.
     strategy:
       fail-fast: false
       matrix:

@@ -402,9 +402,9 @@ struct LayoutTests {
         return host.fittingSize.height
     }
 
-    /// What changes on its own within one connection state, a readiness check that answers with a fix, a first
-    /// recovery, a selected time, a test notification's feedback and Account's result, never changes the size of
-    /// the panel or a Settings tab.
+    /// What changes on its own within one connection state, a readiness check that answers, a fix that appears in
+    /// Setup's group, a first recovery, a selected time, a test notification's feedback and Account's result, never
+    /// changes the size of the panel or a Settings tab. A Setup problem that appears or clears may, as a new state.
     @Test func transientStatesKeepEachSurfacesSize() async throws {
         _ = NSApplication.shared
         let preferences = preferences("AutoKVPN.LayoutTests.Transient")
@@ -415,25 +415,33 @@ struct LayoutTests {
         withProblem.readiness = readiness((.notifications, .problem(notificationsOff)))
         var checking = connected
         checking.readiness = readiness((.notifications, .checking))
+        let messagesUnreadable = Readiness.Shortfall(label: "Messages unreadable", detail: "Auto KVPN could not read Messages.",
+                                                     fix: nil)
+        var problemWithoutFix = connected
+        problemWithoutFix.readiness = readiness((.messagesAccess, .problem(messagesUnreadable)))
         var noRecovery = connected
         var calm = Statistics(startedAt: now.addingTimeInterval(-70 * 60))
         for minute in stride(from: -55.0, through: 0, by: 0.5) {
             calm.update(connected: true, requested: true, awake: true, needsAttention: false, at: now.addingTimeInterval(minute * 60))
         }
         noRecovery.statistics = calm
-        let cases: [(String, StatusSnapshot, Date?)] = [
-            ("ready", connected, nil), ("problem with fix", withProblem, nil), ("checking", checking, nil),
-            ("no recovery", noRecovery, nil), ("time selected", connected, now.addingTimeInterval(-31 * 60)),
+        // Two groups: Setup ready or still checking, and Setup with a problem, whose button is a fix or Open Setup.
+        let groups: [[(String, StatusSnapshot, Date?)]] = [
+            [("ready", connected, nil), ("checking", checking, nil), ("no recovery", noRecovery, nil),
+             ("time selected", connected, now.addingTimeInterval(-31 * 60))],
+            [("problem with fix", withProblem, nil), ("problem without fix", problemWithoutFix, nil)],
         ]
-        var panel: [String: CGFloat] = [:]
-        for (name, snapshot, selected) in cases {
-            let model = StatusModel(snapshot)
-            model.maxHeight = .infinity
-            model.selectedTime = selected
-            panel[name] = await fittedHeight(StatusView(model: model, layout: .panel) { _, _ in },
-                                       width: StatusLayout.width)
+        for cases in groups {
+            var panel: [String: CGFloat] = [:]
+            for (name, snapshot, selected) in cases {
+                let model = StatusModel(snapshot)
+                model.maxHeight = .infinity
+                model.selectedTime = selected
+                panel[name] = await fittedHeight(StatusView(model: model, layout: .panel) { _, _ in },
+                                           width: StatusLayout.width)
+            }
+            #expect(Set(panel.values).count == 1, "Panel heights: \(panel)")
         }
-        #expect(Set(panel.values).count == 1, "Panel heights: \(panel)")
 
         var settings = AccountSettings(username: "synthetic")
         settings.desired = false
@@ -494,7 +502,7 @@ struct LayoutTests {
         return Readiness(states: states)
     }
 
-    /// The states of the view pictures, and the states whose sentences are the longest: each with its readiness line,
+    /// The states of the view pictures, and the states whose sentences are the longest: each with Setup's group,
     /// and the connected state with an hour of history, a recovery and marks, so every line of the history section shows.
     private func states() -> [(String, StatusSnapshot)] {
         let network = TunnelNetwork(interface: "utun7", address: "10.1.2.3", dns: ["192.0.2.53"], routes: .split)

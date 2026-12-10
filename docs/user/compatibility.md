@@ -13,7 +13,7 @@ Last updated for release **1.0.2**.
 | Part | Version | How | Last checked |
 | --- | --- | --- | --- |
 | macOS on Apple silicon | 27.0.1 | Live, on the maintainer's Mac | 1.0.2, 2026-12-09 |
-| macOS on a GitHub runner | 15 and the newest GitHub offers | Offline, on every push and every week | The [Checks](https://github.com/sangjinlee1012/auto-kvpn/actions/workflows/checks.yml) badge in the README |
+| macOS on a GitHub runner | 15, and 26 as `macos-latest` | Offline, on every push and every week | The [Checks](https://github.com/sangjinlee1012/auto-kvpn/actions/workflows/checks.yml) badge in the README |
 | KAIST's sign-in and VPN gateway | As KAIST runs it | Live: a renewal at expiry signed in with an SMS code read from Messages | 2026-12-10 |
 | OpenConnect, `nc` protocol | 9.21 | Live | 1.0.2, 2026-12-09 |
 | Swift | 6.0.3 | Build and offline tests | 1.0.2 |

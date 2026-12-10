@@ -1,7 +1,7 @@
 # Architecture
 
 How Auto KVPN is built and why, for a developer new to the code. The pages follow the
-[arc42](https://arc42.org) template, version 9.0 (July 2025): twelve chapters with their official names and
+[arc42](https://arc42.org) template, version 9 (9.0 of July 2025, and 9.1.3 of November 2026 for English, which refers to ISO 25010:2023 and Q42): twelve chapters with their official names and
 numbers, one page each. A chapter with nothing to say yet says so in one line.
 
 Two parts of version 9 differ from earlier versions: chapter 10 has two parts, 10.1 a summary of the quality

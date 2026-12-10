@@ -68,7 +68,7 @@ Effects ask the outside world to act: send a helper request, start, feed or canc
 
 ### Readiness
 
-What the app needs from the Mac and the iPhone is one value, `Readiness` in [`Readiness.swift`](../../macos/App/Readiness.swift). Setup shows its six items and the panel its summary line, so the two cannot disagree. It is derived from the machine's helper link and credential, kept current by the machine's own status poll, and one check round: a silent Keychain check, one `kvpn_sms.py --check`, which reports the newest KVPN text's time and never its words, and one read of the notification settings. With **Automatic SMS** off the round skips Messages and the worker accepts only a typed code. `Machine.requestedText` records whether the text of the last automatic code wait arrived.
+What the app needs from the Mac and the iPhone is one value, `Readiness` in [`Readiness.swift`](../../macos/App/Readiness.swift). Setup shows its six items and the panel a summary of their problems, so the two cannot disagree. It is derived from the machine's helper link and credential, kept current by the machine's own status poll, and one check round: a silent Keychain check, one `kvpn_sms.py --check`, which reports the newest KVPN text's time and never its words, and one read of the notification settings. With **Automatic SMS** off the round skips Messages and the worker accepts only a typed code. `Machine.requestedText` records whether the text of the last automatic code wait arrived.
 
 ## The root helper
 

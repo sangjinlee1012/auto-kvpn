@@ -60,7 +60,7 @@ Each picture has the size the app gives the view: its content's own size, within
 | Picture | Shows |
 | --- | --- |
 | `status-off-*.png` | The panel when no connection is requested, with **Connect** |
-| `status-setup-required-*.png` | Setup required for a missing account: no action row, and the fix in the readiness line |
+| `status-setup-required-*.png` | Setup required for a missing account: no action row, and the fix in Setup's group |
 | `status-disconnecting-*.png` | A stop the helper has not confirmed, headed **Disconnecting…**, with **Connect** |
 | `status-connecting-*.png` | Connecting during a sign-in before its SMS request, with **Stop Trying** alone at the right of the action row |
 | `status-waiting-*.png` | Waiting while the internet does not answer, with **Open Network Settings…**, **Retry Now** and **Stop Trying** |
@@ -72,9 +72,9 @@ Each picture has the size the app gives the view: its content's own size, within
 | `status-action-required-widest-row-*.png` | The widest action row, **Open Full Disk Access Settings…** and **Enter Verification Code…** beside **Cancel Sign-in**, continued on a second line |
 | `status-replace-session-*.png` | A session confirmation, with **Replace Other Session** and **Keep Other Session** |
 | `status-renewing-*.png` | Renewing during a renewal's sign-in |
-| `status-connected-readiness-problem-*.png` | Connected with one readiness problem and its fix in the readiness line |
+| `status-connected-readiness-problem-*.png` | Connected with one readiness problem and its fix in Setup's group, between the connection and History |
 | `status-connected-history-*.png` | Connected and ready, with **Renew Session…** and **Disconnect**, an hour of history, a recovery and event ticks |
-| `status-connected-keychain-*.png` | Connected after a reinstall lost Keychain access: the amber line that names the renewal it stops, **Allow Keychain Access…** in the action row, and the readiness line without a second button |
+| `status-connected-keychain-*.png` | Connected after a reinstall lost Keychain access: the amber line that names the renewal it stops, **Allow Keychain Access…** in the action row, and Setup's group without a second button |
 | `status-paused-*.png` | A sign-in paused after its SMS request, with **Request New Code** and **Stop Trying** |
 | `status-needs-keychain-*.png` | Waiting for Keychain permission, with **Allow Keychain Access…** and no **Retry Now** |
 | `status-connected-history-selected-*.png` | The same panel, same size, with a merged mark selected |
