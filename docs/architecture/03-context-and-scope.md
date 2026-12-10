@@ -3,7 +3,7 @@
 Auto KVPN sits between one person's Mac and KAIST's VPN. It owns the connection and nothing beyond it: it does
 not manage SSH sessions, other VPN clients or the Mac's saved network settings.
 
-## Business context
+## Business Context
 
 ```mermaid
 flowchart LR
@@ -26,12 +26,12 @@ flowchart LR
 | The iPhone and Messages | The KVPN text with the code | Nothing. Messages is only read. |
 | macOS | Network changes, sleep and wake, the login Keychain, launchd | Routes and DNS for the tunnel only, removed when it ends |
 
-## Technical context
+## Technical Context
 
 | Channel | Protocol | Owner in Auto KVPN |
 | --- | --- | --- |
 | KAIST sign-in | HTTPS to KAIST's web sign-in | The sign-in worker, [Sign-in](06-runtime-view.md#sign-in) |
-| VPN tunnel | OpenConnect's `nc` protocol to `kvpn.kaist.ac.kr` | The root helper and OpenConnect, [The root helper](05-building-block-view.md#the-root-helper) |
+| VPN tunnel | OpenConnect's `nc` protocol to `kvpn.kaist.ac.kr` | The root helper and OpenConnect, [The root helper](05-building-block-view.md#white-box-the-root-helper) |
 | The KVPN text | Read-only SQLite reads of the Messages database | `kvpn_sms.py`, run by the sign-in worker |
-| The person's commands | A Unix socket in the user's Application Support folder | The command and the app, [How they talk](05-building-block-view.md#how-they-talk) |
+| The person's commands | A Unix socket in the user's Application Support folder | The command and the app, [Important Interfaces](05-building-block-view.md#important-interfaces) |
 | The path and KAIST checks | TCP and DNS probes bound to the physical interface, and DNS through the tunnel | The app, [Recovery and renewal](06-runtime-view.md#recovery-and-renewal) |

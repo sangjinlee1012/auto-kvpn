@@ -106,7 +106,7 @@ The views are drawn in an offscreen `NSHostingView` with `cacheDisplay`, because
 - **A tracked file at the repository root other than `.gitignore`, `AGENTS.md`, `CHANGELOG.md`, `LICENSE`, `Package.swift` and `README.md`**, because the root is the project's front page, and source and scripts belong in a folder named for what they are.
 - **An installation guide whose Python minimum differs from `minimum_python` in `scripts/build.sh`**, the number the build checks before it compiles, so that the guide asks for the interpreter the build accepts.
 - **A page over 4,000 words**, about 20 minutes of reading, because a longer page should be split by subject.
-- **An architecture folder that is not the twelve arc42 chapters**, `01-introduction-and-goals.md` to `12-glossary.md` with their official titles, because the template's fixed structure is what lets a reader find a subject.
+- **An architecture folder that is not the twelve arc42 chapters**, `01-introduction-and-goals.md` to `12-glossary.md` with their official titles, and the sections the template names in chapters 1, 3, 5, 7 and 10, because the template's fixed structure is what lets a reader find a subject.
 
 Whether a page explains the system for its reader, rather than restating code, is judged in review.
 

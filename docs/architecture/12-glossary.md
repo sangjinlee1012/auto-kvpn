@@ -1,6 +1,6 @@
 # 12. Glossary
 
-| Term | Meaning |
+| Term | Definition |
 | --- | --- |
 | KVPN | KAIST's VPN service, reached at `kvpn.kaist.ac.kr`. |
 | Session | What KAIST grants after a sign-in: a cookie that lets OpenConnect open the tunnel, for at most ten hours. |

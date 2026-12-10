@@ -1,11 +1,12 @@
 # Architecture
 
 How Auto KVPN is built and why, for a developer new to the code. The pages follow the
-[arc42](https://arc42.org) template, version 9 (9.0 of July 2025, and 9.1.3 of November 2026 for English, which refers to ISO 25010:2023 and Q42): twelve chapters with their official names and
-numbers, one page each. A chapter with nothing to say yet says so in one line.
+[arc42](https://arc42.org) template, version 9.1.3-EN of November 2026: twelve chapters with their official names,
+numbers and fixed sections, one page each. A chapter with nothing to say yet says so in one line. The template
+is created, maintained and © by Dr. Peter Hruschka, Dr. Gernot Starke and contributors.
 
-Two parts of version 9 differ from earlier versions: chapter 10 has two parts, 10.1 a summary of the quality
-requirements by category and 10.2 the quality scenarios, and the categories come from arc42's quality model Q42.
+Chapter 10 has two sections: an overview of the quality requirements by category, and the quality scenarios.
+The categories follow ISO 25010:2023 and arc42's open quality model, [Q42](https://quality.arc42.org).
 
 | Chapter | Holds |
 | --- | --- |

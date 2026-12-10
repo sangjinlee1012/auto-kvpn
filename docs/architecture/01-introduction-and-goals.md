@@ -4,7 +4,7 @@ Auto KVPN keeps one KAIST VPN (KVPN) connection working on a Mac, without a pers
 **Disconnect**. It is for KAIST members who reach KAIST hosts from a Mac, such as over SSH, and do not want to
 reconnect and type SMS codes by hand.
 
-## Requirements overview
+## Requirements Overview
 
 The essential tasks, each explained for users in the [usage guide](../user/usage.md):
 
@@ -18,7 +18,7 @@ The essential tasks, each explained for users in the [usage guide](../user/usage
 
 Every quality requirement is a scenario in [chapter 10](10-quality-requirements.md).
 
-## Quality goals
+## Quality Goals
 
 The five goals that shape the architecture most, in order. Each links its scenario.
 
@@ -32,10 +32,13 @@ The five goals that shape the architecture most, in order. Each links its scenar
 
 ## Stakeholders
 
-| Who | Expects |
-| --- | --- |
-| A KAIST member on a Mac | A connection that holds through the day and night, and a clear word when it needs them. |
-| Scripts and AI coding agents on that Mac | A fixed command with a stable JSON report. |
-| The maintainer | A design that one person can keep working as macOS, OpenConnect and KAIST change. |
-| Contributors | Docs and tests that let them change one part without breaking another. |
-| KAIST, which runs the VPN | An unofficial client that uses the official sign-in as a person would, and no more often. |
+Who needs these pages, and for what. What each needs from the program is in the goals above and in
+[chapter 10](10-quality-requirements.md).
+
+| Role | Contact | Expectations of this documentation |
+| --- | --- | --- |
+| A KAIST member using Auto KVPN | [GitHub Issues](https://github.com/sangjinlee1012/auto-kvpn/issues) | The [user guides](../README.md#user-guides) and the [compatibility page](../user/compatibility.md) say what works, what is tested, and what to do when something fails. Chapter 11 names the limits that come from KAIST and macOS. |
+| The maintainer | The repository's owner | Chapters 9 and 11 keep the reasons and risks, so that a decision can be revisited and a release reviewed. |
+| A contributor | Pull requests | Chapters 5, 6 and 8 show where a change belongs, and chapter 10 what it must keep true. |
+| An AI coding agent working on the code | `AGENTS.md` | The same as a contributor, found from `AGENTS.md`, with the invariants that protect a real KAIST session. |
+| KAIST, which runs the VPN | KAIST's IT service | [Chapter 3](03-context-and-scope.md) shows exactly how Auto KVPN uses the sign-in and the gateway. |

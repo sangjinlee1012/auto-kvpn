@@ -8,6 +8,7 @@
 - The usage guide names **About** at the bottom of the status, where 1.0.2 moved it, instead of the **More actions** menu.
 - Developers: the documentation has three parts, `docs/user/`, `docs/developer/` and `docs/architecture/`. The architecture follows the arc42 template, version 9: twelve chapters, with decision records in `docs/architecture/decisions/`. The requirement pages with their codes, such as `SGN-3`, became quality scenarios in chapter 10, linked by title, and the codes are gone from the code's comments and the tests. `scripts/check-docs.py` checks the twelve chapters, that every page is reachable from the README, and that the README's status names the release the compatibility page was updated for.
 - Developers: the Checks workflow also runs every week, and on `macos-latest` beside `macos-15`. Dependabot proposes updates to the pinned GitHub Actions.
+- Developers: the architecture chapters follow the sections that the arc42 template 9.1.3-EN names: Requirements Overview, Quality Goals and Stakeholders in chapter 1, Business and Technical Context in chapter 3, the whitebox and level 2 in chapter 5, the infrastructure levels in chapter 7, and the overview and scenarios in chapter 10. `scripts/check-docs.py` checks them.
 - Developers: the routing test that a status request is answered while the network hook configures its routes holds the hook after its first route until the answer has come, instead of relying on 46 routes taking 70 ms each. It failed on a busy CI runner when the hook finished first.
 
 ## 1.0.2 — 2026-12-09

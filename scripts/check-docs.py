@@ -84,7 +84,7 @@ def root_folders(root):
     return sorted({root / line.split("/", 1)[0] for line in tracked_files(root) if "/" in line and not line.startswith(".")})
 
 
-# The arc42 template's chapters, version 9, with their official titles: the fixed structure is what lets a
+# The arc42 template's chapters, version 9.1.3-EN, with their official titles: the fixed structure is what lets a
 # reader find a subject in the architecture.
 ARC42_CHAPTERS = [
     ("01-introduction-and-goals.md", "1. Introduction and Goals"),
@@ -100,6 +100,16 @@ ARC42_CHAPTERS = [
     ("11-risks-and-technical-debts.md", "11. Risks and Technical Debts"),
     ("12-glossary.md", "12. Glossary"),
 ]
+
+# The sections the template fixes by name within a chapter, in its order. Other chapters' sections are the
+# project's own: runtime scenarios, concepts and the like.
+ARC42_SECTIONS = {
+    "01-introduction-and-goals.md": ["Requirements Overview", "Quality Goals", "Stakeholders"],
+    "03-context-and-scope.md": ["Business Context", "Technical Context"],
+    "05-building-block-view.md": ["Whitebox Overall System", "Level 2"],
+    "07-deployment-view.md": ["Infrastructure Level 1", "Infrastructure Level 2"],
+    "10-quality-requirements.md": ["Quality Requirements Overview", "Quality Scenarios"],
+}
 
 
 def reachable(start):
@@ -168,6 +178,11 @@ def check(root):
         path = architecture / name
         if path.is_file() and path.read_text().splitlines()[:1] != [f"# {title}"]:
             failures.append(f"{path}: the first line must be '# {title}', the chapter's arc42 title")
+        sections = ARC42_SECTIONS.get(name)
+        if sections and path.is_file():
+            found = re.findall(r"^## (.+)$", path.read_text(), re.MULTILINE)
+            if found != sections:
+                failures.append(f"{path}: the sections are {found}, not the template's {sections}")
 
     # The build owns the oldest Python it accepts, and the installation guide states it to the person who
     # installs, so the two must say the same number.

@@ -17,7 +17,7 @@ once, and late replies arrive after the state has moved on.
 
 ## Decision outcome
 
-Chosen: one pure machine. See [The connection machine](../05-building-block-view.md#the-connection-machine).
+Chosen: one pure machine. See [The connection machine](../05-building-block-view.md#white-box-the-connection-machine).
 
 ### Consequences
 

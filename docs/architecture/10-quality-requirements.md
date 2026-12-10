@@ -3,7 +3,7 @@
 What must hold for Auto KVPN to work as its users intend. If every scenario holds, the program does what they
 need. The five most important are the [quality goals](01-introduction-and-goals.md#quality-goals).
 
-## 10.1 Quality requirements overview
+## Quality Requirements Overview
 
 By category of arc42's quality model [Q42](https://quality.arc42.org), with the scenario pages that hold each.
 
@@ -17,7 +17,7 @@ By category of arc42's quality model [Q42](https://quality.arc42.org), with the 
 | Efficient | Light while idle and connected | [The whole program](quality-scenarios/program.md) |
 | Suitable | A fixed command for scripts and agents | [Command line and agents](quality-scenarios/command-line.md) |
 
-## 10.2 Quality scenarios
+## Quality Scenarios
 
 Each scenario is a row: what must hold, in bold, then why (Why) and an example, and in its second column what
 checks it: a test file, a [live check](../developer/live-checks.md), **Review:** for what only a reader can

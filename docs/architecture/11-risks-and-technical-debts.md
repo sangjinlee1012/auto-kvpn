@@ -1,6 +1,6 @@
 # 11. Risks and Technical Debts
 
-What can break Auto KVPN, what is not known yet, and what is owed. A risk here is reviewed at each release.
+What can break Auto KVPN, what is not known yet, and what is owed, each list ordered by priority, highest first. The lists are reviewed at each release.
 
 ## Risks
 

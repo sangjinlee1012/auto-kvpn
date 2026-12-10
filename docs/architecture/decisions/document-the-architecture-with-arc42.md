@@ -19,8 +19,8 @@ but a new contributor had to learn it, and its codes ran through 490 comments.
 
 ## Decision outcome
 
-Chosen: arc42, version 9, followed strictly: twelve chapters with their official names, one Markdown page
-each. The requirements became quality scenarios in [chapter 10](../10-quality-requirements.md), linked by their
+Chosen: arc42, version 9 (9.1.3-EN), followed strictly: twelve chapters with their official names and the
+template's fixed sections, one Markdown page each. The requirements became quality scenarios in [chapter 10](../10-quality-requirements.md), linked by their
 titles instead of codes. Decisions are records in this folder, in the MADR form, named by title. arc42's makers
 advise against requirement tracing outside safety-critical work, so scenarios link the test files that check
 them and tests name no scenario.

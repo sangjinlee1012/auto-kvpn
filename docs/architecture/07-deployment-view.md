@@ -1,8 +1,37 @@
 # 7. Deployment View
 
-Auto KVPN is built on the Mac that runs it, by `scripts/install.sh`, and installed in three places: the app in `/Applications/AutoKVPN.app`, the root helper with its own OpenConnect in `/Library/PrivilegedHelperTools/local.auto-kvpn`, and two launchd jobs, a LaunchDaemon that keeps the helper alive and a LaunchAgent that starts the app at login. The [installation guide](../user/installation.md#installed-files-and-retained-data) lists every installed file for users. The CI workflow builds nothing it installs: it runs the offline checks on a GitHub macOS runner.
+Auto KVPN runs on one Mac, the one that built it. A second environment, a GitHub-hosted macOS runner, only runs
+the offline checks.
 
-## Data on disk
+## Infrastructure Level 1
+
+**Motivation.** There is no download: `scripts/install.sh` builds on the Mac that runs it, signs with a local
+identity and installs ([Build locally, ship no binary](decisions/build-locally-ship-no-binary.md)). The privileged
+parts live in root-owned folders, so that the user's own programs cannot replace what root runs.
+
+**Quality and/or performance features.** launchd keeps the helper alive and restarts the app after any exit
+except **Quit**, so a crash does not end connection management. OpenConnect and its libraries are copied into the
+helper's folder, so a Homebrew upgrade cannot change the running transport.
+
+**Mapping of building blocks to infrastructure:**
+
+| Building block | Installed at | Started by |
+| --- | --- | --- |
+| Menu app `AutoKVPN` | `/Applications/AutoKVPN.app` | The LaunchAgent `~/Library/LaunchAgents/local.auto-kvpn.app.plist`, at login |
+| Command `auto-kvpn` | Inside the app, linked from `~/.local/bin/auto-kvpn` | The person or a script |
+| Sign-in worker | Inside the app, run with the Python the build recorded | The menu app, once per sign-in |
+| Root helper `AutoKVPNHelper` | `/Library/PrivilegedHelperTools/local.auto-kvpn` | The LaunchDaemon `/Library/LaunchDaemons/local.auto-kvpn.helper.plist` |
+| OpenConnect | The helper's folder, with its libraries and a snapshot of the system roots | The helper, under the sandbox profile |
+| Offline checks | A GitHub-hosted macOS runner | The [Checks workflow](../../.github/workflows/checks.yml) |
+
+The [installation guide](../user/installation.md#installed-files-and-retained-data) lists every installed file for
+users.
+
+## Infrastructure Level 2
+
+### The Mac
+
+What each building block keeps on the Mac, and where.
 
 | Location | Owner | Holds |
 | --- | --- | --- |
