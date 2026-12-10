@@ -15,12 +15,13 @@ How a version is numbered and released, how stored formats are versioned, and ho
 
 A release is a commit with an annotated tag `vX.Y.Z`. The tag is the version, so nothing else is edited to set it.
 
-1. Move the lines under **Unreleased** in `CHANGELOG.md` to a new heading `## X.Y.Z — YYYY-MM-DD` and leave **Unreleased** empty. Update the user guides in the same commit, and review the [compatibility page](../user/compatibility.md): the versions tested, how and when, and its line `Last updated for release **X.Y.Z**.`
-2. Run `./scripts/test.sh` and `./scripts/build.sh` on that commit, and inspect changed interface interactions.
-3. Tag it: `git tag -a vX.Y.Z -m "Auto KVPN X.Y.Z"`.
-4. Run `./scripts/check-release.sh`. It fails unless HEAD is exactly on the tag, the changelog heading names the same version, Unreleased is empty, the compatibility page names the version and the working tree is clean.
-5. Build from the tag with `./scripts/build.sh`, so that About and `auto-kvpn --version` show exactly `X.Y.Z`.
-6. Push the commit and the tag, and publish a GitHub release for the tag. Its notes give the changelog section, the checks run on the tagged commit, and each [live check](live-checks.md) as passed or still open. Never move a published tag or attach a locally signed binary as a general download.
+1. Run `./scripts/render-views.sh --docs`, so the user guide's pictures in `docs/user/images/` show this release's views, and commit them with the release.
+2. Move the lines under **Unreleased** in `CHANGELOG.md` to a new heading `## X.Y.Z — YYYY-MM-DD` and leave **Unreleased** empty. Update the user guides in the same commit, and review the [compatibility page](../user/compatibility.md): the versions tested, how and when, and its line `Last updated for release **X.Y.Z**.`
+3. Run `./scripts/test.sh` and `./scripts/build.sh` on that commit, and inspect changed interface interactions.
+4. Tag it: `git tag -a vX.Y.Z -m "Auto KVPN X.Y.Z"`.
+5. Run `./scripts/check-release.sh`. It fails unless HEAD is exactly on the tag, the changelog heading names the same version, Unreleased is empty, the compatibility page names the version and the working tree is clean.
+6. Build from the tag with `./scripts/build.sh`, so that About and `auto-kvpn --version` show exactly `X.Y.Z`.
+7. Push the commit and the tag, and publish a GitHub release for the tag. Its notes give the changelog section, the checks run on the tagged commit, and each [live check](live-checks.md) as passed or still open. Never move a published tag or attach a locally signed binary as a general download.
 
 A stable release is the maintainer's declaration that the version is ready for use. Its notes say honestly which live checks are still open, so a user can tell what was observed on a real network from what was only tested offline.
 

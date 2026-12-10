@@ -11,5 +11,5 @@ mkdir -p "$destination"
 for guide in usage status-details installation; do
     pandoc "docs/user/$guide.md" --from=gfm --to=html5 --standalone --embed-resources \
         --metadata pagetitle="Auto KVPN Help" --metadata lang=en --css=docs/user/help.css \
-        --lua-filter=scripts/help-links.lua --output="$destination/$guide.html"
+        --resource-path=docs/user --lua-filter=scripts/help-links.lua --output="$destination/$guide.html"
 done

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The usage guide and the built-in help show pictures of the status and Setup, and name the status's parts from top to bottom. The pictures are drawn from the app's own views by `./scripts/render-views.sh --docs`, which each release runs.
 - The status shows Setup only when it has a problem, as a group of its own between the connection and History, with a warning sign and the fix, such as "Setup · 1 problem: Notifications off" with **Allow Notifications**. "Setup · Ready" no longer sits under the connection's buttons.
 - The README says what Auto KVPN is tested on, with a link to the new [compatibility and maintenance](docs/user/compatibility.md) page: the versions tested live and offline, when KAIST's sign-in last worked, what is untested, and who maintains it. Each release updates the page, and `scripts/check-release.sh` refuses a release that did not.
 - A security policy says how to report a vulnerability privately, and a problem form on GitHub Issues asks for the versions.
