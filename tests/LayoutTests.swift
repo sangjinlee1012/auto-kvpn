@@ -55,12 +55,10 @@ struct LayoutTests {
         var settings = AccountSettings(username: "synthetic")
         settings.desired = false
         let controller = ControllerFixture(settings: settings).controller
-        // The tallest Setup: a problem with its fix, an item still checking, the test notification's button and
-        // the installation note.
+        // The tallest Setup: a problem with its fix, an item still checking and the test notification's button.
         let checks = SetupChecks(password: { _ in .readable }, messages: { $0(.unreadable(.permission)) },
                                  notifications: { $0(.enabled) })
         let model = SetupModel(controller: controller, checks: checks, appVersion: applicationVersion)
-        model.installationComplete = true
         model.refresh()
         let store = ActivityStore(path: FileManager.default.temporaryDirectory
             .appendingPathComponent("LayoutTests-\(UUID().uuidString).sqlite3").path)

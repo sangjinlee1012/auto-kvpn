@@ -57,7 +57,8 @@ final class SetupModel: ObservableObject {
     @Published var tab = "setup" {
         didSet { if tab != oldValue { endFeedback() } }
     }
-    @Published var installationComplete = false
+    /// Whether this launch follows an installation, read once from `InstallationNotice`, so Setup opens.
+    var launchedAfterInstallation = false
     let controller: Controller
     var perform: (Fix) -> Void = { _ in }
     var showStatus: () -> Void = {}
@@ -107,7 +108,7 @@ final class SetupModel: ObservableObject {
 
     /// The first run, before an account is saved, and the first launch after each installation open
     /// Setup, which leads through the list to Connect.
-    var opensAtLaunch: Bool { installationComplete || controller.settings.username.isEmpty }
+    var opensAtLaunch: Bool { launchedAfterInstallation || controller.settings.username.isEmpty }
 
     /// The connection changed, so the views that read `controller.display` and `readiness` draw again.
     func connectionChanged() { objectWillChange.send() }

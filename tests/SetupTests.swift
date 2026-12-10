@@ -351,7 +351,7 @@ struct SetupTests {
         let saved = SetupModel(controller: ControllerFixture(settings: AccountSettings(username: "example")).controller,
                                checks: checks)
         #expect(!saved.opensAtLaunch)
-        saved.installationComplete = true
+        saved.launchedAfterInstallation = true
         #expect(saved.opensAtLaunch)
     }
 

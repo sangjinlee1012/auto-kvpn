@@ -155,10 +155,6 @@ struct SetupView: View {
         let readiness = model.readiness
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 12) {
-                if model.installationComplete {
-                    Label("Installation complete", systemImage: "checkmark.circle")
-                        .textRole(.note).foregroundStyle(.secondary)
-                }
                 Text(readiness.summary).textRole(.sectionHeading).accessibilityAddTraits(.isHeader)
                 ForEach(Readiness.Item.listed, id: \.self) { item in
                     row(item, readiness)

@@ -15,7 +15,6 @@ struct StatusSnapshot {
     var capturedAt = Date()
     /// The readiness list Setup shows, of which the panel shows the problems' summary.
     var readiness: Readiness?
-    var installationComplete = false
     var requested = false
     var recentProblems = RecentProblems.loading
 
@@ -125,9 +124,6 @@ struct StatusCard: View {
         VStack(alignment: .leading, spacing: 7) {
             Label(snapshot.shield.title, systemImage: snapshot.shield.symbol)
                 .textRole(.stateTitle).foregroundStyle(snapshot.shield.tint)
-            if snapshot.installationComplete {
-                Text("Installation complete").textRole(.note).foregroundStyle(.secondary)
-            }
             VStack(alignment: .leading, spacing: 5) {
                 if snapshot.shield.needsSetup, let blocker = snapshot.readiness?.connectBlocker {
                     Text(blocker.shortfall.detail).textRole(.sentence).fixedSize(horizontal: false, vertical: true)
@@ -144,12 +140,8 @@ struct StatusCard: View {
                     Text(RouteScope.trafficLine(snapshot.routes))
                         .textRole(.note).foregroundStyle(.secondary)
                 } else {
-                    Text(snapshot.installationComplete && display.connection == .off ? "Choose Connect when you’re ready." : display.sentence)
+                    Text(display.sentence)
                         .textRole(.sentence).fixedSize(horizontal: false, vertical: true)
-                    if snapshot.installationComplete && display.connection == .connecting {
-                        Text("Any confirmation you need to complete appears here.")
-                            .textRole(.note).foregroundStyle(.secondary)
-                    }
                     if let retry = display.retryAt {
                         Text(retry > snapshot.capturedAt
                              ? "Automatic retry in \(ReadingFormat.duration(retry.timeIntervalSince(snapshot.capturedAt)))"

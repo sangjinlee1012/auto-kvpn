@@ -64,7 +64,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             let notificationSender = Notifier(delegate: self)
             notifier = notificationSender
             setup = SetupModel(controller: controller, sendTestAlert: notificationSender.sendTest)
-            setup.installationComplete = InstallationNotice.consume()
+            setup.launchedAfterInstallation = InstallationNotice.consume()
             setup.perform = { [weak self] fix in self?.perform(fix) }
             setup.showStatus = { [weak self] in self?.showStatusFromSettings() }
             setup.remove = { [weak self] in self?.remove() }
@@ -80,8 +80,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
                 guard let self else { return }
                 controller.refresh()
                 if Date().timeIntervalSince(setup.checkedAt) > 30 { setup.refresh() }
-            }, closed: { [weak self] in
-                self?.setup.installationComplete = false
             })
             // Applied now and at each change, without a restart.
             appearanceUpdates = displayPreferences.$appearance.sink { [weak self] choice in
@@ -114,7 +112,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
                 return reply.encoded()
             }
             update()
-            if !setup.installationComplete && UserDefaults.standard.bool(forKey: "settingsOpenAtExit") {
+            if !setup.launchedAfterInstallation && UserDefaults.standard.bool(forKey: "settingsOpenAtExit") {
                 showSettings(tab: nil)
             }
             setup.refresh()
@@ -270,7 +268,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     private func readStatus() -> StatusSnapshot {
         var snapshot = StatusSnapshot(controller)
         snapshot.readiness = setup.readiness
-        snapshot.installationComplete = setup.installationComplete
         snapshot.recentProblems = activityStore.recentProblems
         return snapshot
     }
@@ -499,7 +496,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             settingsWindow = window
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
                 UserDefaults.standard.set(false, forKey: "settingsOpenAtExit")
-                self?.setup.installationComplete = false
                 self?.setup.endFeedback()
             }
         }

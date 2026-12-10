@@ -135,7 +135,6 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
     private let perform: (StatusCommand) -> Void
     private let staleAction: () -> Void
     private let confirmRenewal: (NSAlert) -> Bool
-    private let closed: () -> Void
     /// The visible part of the screen a window shows on, in screen coordinates.
     private let visibleFrame: (NSWindow) -> NSRect
     private let preferences: DisplayPreferences
@@ -159,7 +158,7 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
              NSApp.activate(ignoringOtherApps: true)
              return alert.runModal() == .alertSecondButtonReturn
          },
-         prepare: @escaping () -> Void = {}, closed: @escaping () -> Void = {},
+         prepare: @escaping () -> Void = {},
          visibleFrame: @escaping (NSWindow) -> NSRect = { window in
              window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
                  ?? NSRect(x: 0, y: 0, width: StatusLayout.windowWidth, height: ScreenRoom.smallestVisibleHeight)
@@ -170,7 +169,6 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
         self.perform = perform
         self.staleAction = staleAction
         self.confirmRenewal = confirmRenewal
-        self.closed = closed
         self.visibleFrame = visibleFrame
         model = StatusModel(readSnapshot())
         super.init()
@@ -338,7 +336,6 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
         } else if wasOpen {
             timer?.invalidate()
             timer = nil
-            closed()
         }
     }
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The status and Setup no longer show "Installation complete", and the status no longer adds install-only hints such as "Choose Connect when you’re ready.". The note disappeared when any window closed. The installer's **Ready** and Setup, which still opens after each installation, confirm it.
 - Developers: `./scripts/render-views.sh` draws every view at one fixed moment, 10:20 on 9 December 2026, in Seoul's time zone and US English, so drawing unchanged views again gives the same files. Views read the time from their environment's `ViewClock`, and `scripts/check-clock.py` keeps them on it.
 - The status shows each cause once. When the state already names a problem and offers its fix, such as **Helper stopped** with **Restart Helper…** or a renewal that needs Keychain access, Setup's group no longer repeats it in other words. **Setup required** now offers its fix, such as **Open Account Settings…**, in the action row under the state.
 - The guide [Reading the status](docs/user/status.md) is a page of its own, split from [Using Auto KVPN](docs/user/usage.md), and is part of the built-in help. The guides' pictures have descriptions for screen readers.
