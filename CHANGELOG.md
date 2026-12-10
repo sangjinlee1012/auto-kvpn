@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Developers: the routing test that a status request is answered while the network hook configures its routes holds the hook after its first route until the answer has come, instead of relying on 46 routes taking 70 ms each. It failed on a busy CI runner when the hook finished first.
+
 ## 1.0.2 — 2026-12-09
 
 The interface carries what a sentence used to: each control is named by what it does or costs, each state says who moves it on, and a test visits every state the connection can reach. It also connects on IPv6-only networks with translation, such as a phone hotspot. `auto-kvpn status --json` is format 1.1, which adds the optional `mover` field.

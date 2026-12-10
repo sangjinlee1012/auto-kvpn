@@ -39,6 +39,9 @@ final class SimulatedKernel: NetworkSystem {
     var journal: [[String: String]] = []
     /// Time each route(8) or ifconfig(8) command takes. A loaded Mac measured about 70 ms per launch.
     var commandDelay: TimeInterval = 0
+    /// When set, every command after the first tunnel route is installed waits until this is raised, so a test
+    /// can act while the helper is held midway through configuring, without depending on how fast the Mac is.
+    var holdAfterFirstTunnelRoute: Signal?
     /// A network route whose installation reports an error and changes nothing.
     var failNetwork: String?
     var failDeletion = false
@@ -123,6 +126,10 @@ final class SimulatedKernel: NetworkSystem {
 
     func run(_ path: String, _ arguments: [String]) throws -> (Int32, String) {
         if commandDelay > 0 { Thread.sleep(forTimeInterval: commandDelay) }
+        if let hold = holdAfterFirstTunnelRoute {
+            // Polled every 5 ms: the test raises it within one status exchange.
+            while !tunnelRoutes.isEmpty && !hold.isRaised { Thread.sleep(forTimeInterval: 0.005) }
+        }
         lock.lock()
         defer { lock.unlock() }
         commands.append([path] + arguments)

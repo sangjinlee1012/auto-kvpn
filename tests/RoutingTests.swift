@@ -219,9 +219,12 @@ struct RoutingTests {
     /// Checks NET-5.
     @Test func aStatusRequestIsAnsweredWhileAHookConfiguresManyRoutes() async throws {
         let kernel = SimulatedKernel()
-        kernel.commandDelay = 0.07
+        let release = Signal()
+        kernel.holdAfterFirstTunnelRoute = release
         let (helper, pid) = try runningHelper(kernel)
         defer { _ = helper.reply(.stop) }
+        // Declared after the stop, so it runs first: a failed check must not leave the stop held.
+        defer { release.raise() }
         let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("k" + UUID().uuidString.prefix(6))
         defer { try? FileManager.default.removeItem(at: folder) }
         let socket = folder.appendingPathComponent("s").path
@@ -240,14 +243,14 @@ struct RoutingTests {
                 .map(HelperWire.decodeReply) ?? .unanswered
             hookDone.raise()
         }
-        // The hook holds the helper while it installs its 46 routes, 70 ms each.
+        // The hook is held after its first of 46 routes, so the status request arrives while it configures.
         try #require(try await eventually { !kernel.tunnelRoutes.isEmpty })
         let asked = Date()
         let status = HelperWire.decodeReply(try exchange(socket, HelperWire.encode(.status)))
         #expect(Date().timeIntervalSince(asked) < 1)
         #expect(status.status != nil)
-        // The answer came while the hook was still configuring.
-        #expect(kernel.tunnelRoutes.count < 46)
+        #expect(kernel.tunnelRoutes.count == 1)
+        release.raise()
         try #require(try await eventually { hookDone.isRaised })
         #expect(hookReply.status?.transport.name == "connected")
         #expect(kernel.tunnelRoutes.count == 46)
