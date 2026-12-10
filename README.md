@@ -6,7 +6,7 @@ Auto KVPN keeps a Mac on the KAIST VPN (KVPN). Choose **Connect** once, and it s
 
 It is for KAIST members who reach KAIST hosts from a Mac, such as over SSH, and do not want to reconnect and type codes by hand. It lives in the menu bar, in the Dock with a status window, or both, and offers an `auto-kvpn` command for scripts and AI coding agents.
 
-**Status:** maintained. Release 1.0.2 is tested live on macOS 27 with Apple silicon. [Compatibility](docs/user/compatibility.md) says what is tested, how, and when KAIST's sign-in last worked.
+**Status:** maintained. Release 1.1.0 is tested live on macOS 27 with Apple silicon. [Compatibility](docs/user/compatibility.md) says what is tested, how, and when KAIST's sign-in last worked.
 
 Auto KVPN is an independent project. It is not affiliated with or endorsed by KAIST. It uses [OpenConnect](https://www.infradead.org/openconnect/) and KAIST's web sign-in.
 

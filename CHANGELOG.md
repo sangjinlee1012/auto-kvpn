@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 1.1.0 — 2026-12-10
+
+- Developers: the checks workflow uses `actions/checkout` 7.0.1 and `actions/setup-python` 7.1.0, from Dependabot.
 - Setup's **KAIST password** row no longer replaces its description with the result of **Allow Keychain Access…** for a minute, which left a blank line. The row's state shows the result, and Account still says it.
 - The status and Setup no longer show "Installation complete", and the status no longer adds install-only hints such as "Choose Connect when you’re ready.". The note disappeared when any window closed. The installer's **Ready** and Setup, which still opens after each installation, confirm it.
 - Developers: `./scripts/render-views.sh` draws every view at one fixed moment, 10:20 on 9 December 2026, in Seoul's time zone and US English, so drawing unchanged views again gives the same files. Views read the time from their environment's `ViewClock`, and `scripts/check-clock.py` keeps them on it.
