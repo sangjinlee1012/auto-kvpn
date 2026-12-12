@@ -123,15 +123,16 @@ class ReplacementExpired(ExistingSessionError):
     """The verified exchange expired before the user confirmed replacement."""
 
 
-def confirm_replacement(expires_at):
+def confirm_replacement(expires_at, fields):
     """Keep this verified HTTPS sign-in alive while the app asks for explicit consent.
 
     Consent applies to this pending gateway confirmation only. Closing the pipe or
     reaching the deadline ends the attempt without replacing another session.
+    `fields` is the form's redacted fields, for the app's diagnostic messages.
     """
     # The replacement wait uses the remaining sign-in budget rather than starting a shorter clock.
     deadline = time.monotonic() + (expires_at - time.time())
-    emit({"event": "replacement", "expires_at": expires_at})
+    emit({"event": "replacement", "expires_at": expires_at, "fields": fields})
     while (remaining := deadline - time.monotonic()) > 0:
         ready, _, _ = select.select([sys.stdin], [], [], min(2, remaining))
         if time.monotonic() >= deadline:
@@ -166,7 +167,7 @@ def main():
         if type(expires_at) not in (int, float) or not 0 < expires_at - time.time() < float("inf"):
             raise ValueError("Invalid sign-in deadline")
         session = sign_in(Account(username, password, realm), lambda send: obtain_code(send, expires_at, automatic),
-                          allow_replacement=lambda: confirm_replacement(expires_at))
+                          allow_replacement=lambda fields: confirm_replacement(expires_at, fields))
         emit({"event": "session", "cookie": session.dsid, "authenticated_at": session.authenticated_at,
               "lifetime": min(session.max_session_seconds or 36000, 36000),
               "estimated": session.max_session_seconds is None})

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Replace Other Session** answers KAIST's form completely: it selects the listed session and sends the form to the address it names. Before, a form that lists sessions was sent without a selection, which probably left the other session in place. This is not yet confirmed against KAIST. **Recent Diagnostic Messages** names the form's fields, never their values.
+
 ## 1.1.0 — 2026-12-10
 
 - Developers: the checks workflow uses `actions/checkout` 7.0.1 and `actions/setup-python` 7.1.0, from Dependabot.

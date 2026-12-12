@@ -53,7 +53,7 @@ REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 # The reason codes of GatewayError, one per sign-in step. The app's GatewayStep has the same set, which
 # WorkerCodeTests in tests/WorkerCodeTests.swift checks in both directions.
 GATEWAY_STEPS = ("notice-ambiguous", "notice-destination", "notice-redirect", "login-form", "login-destination",
-                 "session-cookie", "portal-code", "verification-response", "oauth-status", "oauth-token",
+                 "confirmation-form", "session-cookie", "portal-code", "verification-response", "oauth-status", "oauth-token",
                  "large-page", "cancelled")
 
 
@@ -141,6 +141,13 @@ def _refuses(value):
     return any(value.get(key) not in (None, "", [], {}, False, 0, "0") for key in REFUSAL_ERRORS)
 
 
+def _redact_text(string):
+    """A text as {"string": s}, or {"hidden": length} when it could hold a phone number, a code or a token."""
+    if len(string) <= REPLY_TEXT_CHARACTERS and not REPLY_DIGIT_RUN.search(string):
+        return {"string": string}
+    return {"hidden": len(string)}
+
+
 def redact_reply(value):
     """The shape of a parsed JSON reply, as tagged values the app decodes (ReplyShape in the app):
     {"object": [{"key": text, "value": shape}]}, {"array": [shape]}, {"boolean": b}, {"null": true},
@@ -157,9 +164,7 @@ def redact_reply(value):
         return node
 
     def text(string):
-        if len(string) <= REPLY_TEXT_CHARACTERS and not REPLY_DIGIT_RUN.search(string):
-            return spend({"string": string})
-        return spend({"hidden": len(string)})
+        return spend(_redact_text(string))
 
     def shape(item, depth):
         if not isinstance(item, (dict, list)):
@@ -297,7 +302,11 @@ def _cookie(cookies, name):
 
 
 class _FormReader(HTMLParser):
-    """Collect each form's action, method and hidden/submit inputs (no JavaScript)."""
+    """Collect each form's name, action, method and hidden, submit and checkbox inputs (no JavaScript).
+
+    Of several checkboxes with one name, `checkbox` keeps the first. `inputs` lists every input's type and name
+    in page order.
+    """
 
     def __init__(self):
         super().__init__()
@@ -307,15 +316,21 @@ class _FormReader(HTMLParser):
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         if tag == "form":
-            self._current = {"action": attrs.get("action", ""),
-                             "method": attrs.get("method", "get").lower(),
-                             "hidden": {}, "submit": {}}
+            self._current = {"name": attrs.get("name"),
+                             "action": attrs.get("action") or "",
+                             "method": (attrs.get("method") or "get").lower(),
+                             "hidden": {}, "submit": {}, "checkbox": {}, "inputs": []}
             self.forms.append(self._current)
         elif tag == "input" and self._current is not None and "disabled" not in attrs:
-            kind = attrs.get("type", "").lower()
+            kind = (attrs.get("type") or "text").lower()
             name = attrs.get("name")
+            if name:
+                self._current["inputs"].append((kind, name))
             if name and kind in ("hidden", "submit"):
-                self._current[kind][name] = attrs.get("value", "")
+                self._current[kind][name] = attrs.get("value") or ""
+            elif name and kind == "checkbox":
+                # A browser sends "on" for a selected checkbox without a value.
+                self._current["checkbox"].setdefault(name, attrs.get("value", "on") or "")
 
     def handle_endtag(self, tag):
         if tag == "form":
@@ -326,6 +341,29 @@ def _read_forms(html):
     reader = _FormReader()
     reader.feed(html)
     return reader.forms
+
+
+# Ivanti's page for an account that already has a session: the form's name and its continue button, as
+# OpenConnect's auth-juniper.c knows them. KAIST's own page has not been observed.
+CONFIRMATION_FORM = "frmConfirmation"
+CONTINUE_BUTTON = "btnContinue"
+# Enough for the form's own fields and several listed sessions. The count bounds the worker's event.
+REPORTED_FIELDS = 40
+
+
+def _confirmation_form(page_url, body):
+    """The form that replaces the other session. A page without one stops the sign-in before consent is asked."""
+    form = next((form for form in _read_forms(body) if form["name"] == CONFIRMATION_FORM), None)
+    if (form is None or CONTINUE_BUTTON not in form["submit"] or form["method"] != "post"
+            or not _same_origin(urllib.parse.urljoin(page_url, form["action"]), GATEWAY)):
+        raise GatewayError("confirmation-form")
+    return form
+
+
+def form_fields(form):
+    """Each input's type and name, never its value, which can be a session identifier. Both are redacted like a
+    text of KAIST's reply to a code request."""
+    return [{"type": _redact_text(kind), "name": _redact_text(name)} for kind, name in form["inputs"][:REPORTED_FIELDS]]
 
 
 # --------------------------------------------------------------------------
@@ -383,9 +421,10 @@ class _Gateway:
         if self._is_existing_session_page(url, body):
             # The account already has a live session (another device, or an old
             # tunnel). Continuing replaces it, which disconnects that session.
-            if not allow_replacement():
+            form = _confirmation_form(url, body)
+            if not allow_replacement(form_fields(form)):
                 raise ExistingSessionError("kept")
-            url, body = self._confirm_replacement(url, body)
+            url, body = self._confirm_replacement(url, form)
             if self._is_existing_session_page(url, body):
                 raise ExistingSessionError("not-accepted")
         dsid = _cookie(self.cookies, "DSID")
@@ -395,25 +434,17 @@ class _Gateway:
 
     @staticmethod
     def _is_existing_session_page(url, body):
-        return "p=user-confirm" in url or 'name="frmConfirmation"' in body
+        return ("p=user-confirm" in url
+                or any(form["name"] == CONFIRMATION_FORM for form in _read_forms(body)))
 
-    def _confirm_replacement(self, page_url, body):
-        """Press 'Continue the session' on the confirmation page, as a browser would."""
-        form = {}
-        button = ("btnContinue", "Continue the session")
-        for tag in re.findall(r"<input\b[^>]*>", body, re.I):
-            name = re.search(r'name=["\']([^"\']+)["\']', tag, re.I)
-            value = re.search(r'value=["\']([^"\']*)["\']', tag, re.I)
-            kind = re.search(r'type=["\']([^"\']+)["\']', tag, re.I)
-            if not name:
-                continue
-            kind = kind.group(1).lower() if kind else "text"
-            if kind == "hidden":
-                form[name.group(1)] = value.group(1) if value else ""
-            elif kind == "submit" and name.group(1).lower() == "btncontinue":
-                button = (name.group(1), value.group(1) if value else "Continue")
-        form[button[0]] = button[1]
-        url, _, _, body = _request(self.opener, self.login_url, form, referer=page_url)
+    def _confirm_replacement(self, page_url, form):
+        """Press the confirmation page's continue button, as a browser would with the first listed session selected.
+
+        The page can list the open sessions as checkboxes that share one name. Continuing without a selected one
+        replaces nothing, so the first of each name is sent, as OpenConnect's auth-juniper.c does.
+        """
+        fields = {**form["checkbox"], **form["hidden"], CONTINUE_BUTTON: form["submit"][CONTINUE_BUTTON]}
+        url, _, _, body = _request(self.opener, urllib.parse.urljoin(page_url, form["action"]), fields, referer=page_url)
         return url, body
 
     def max_session_seconds(self):
@@ -520,8 +551,9 @@ def sign_in(account, obtain_code, allow_replacement):
     return the six-digit code that then arrives; it may first record what it
     needs to recognise a fresh message (see kvpn_sms). send returns KAIST's
     reply to the request as a CodeRequestReply.
-    allow_replacement() is asked only if another session of the account is
-    active, and returns True to replace it.
+    allow_replacement(fields) is asked only if another session of the account is
+    active, and returns True to replace it. fields is the confirmation form's
+    redacted fields (form_fields).
     """
     gateway = _Gateway()
     portal = _Portal(gateway.open_sign_in_page())

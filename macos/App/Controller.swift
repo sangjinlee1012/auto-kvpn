@@ -170,6 +170,7 @@ final class Controller {
                         self?.note(WorkerMessage.unreadable(worker: value))
                         return
                     }
+                    if let fields = WorkerMessage.confirmationFields(worker: value) { self?.note(fields) }
                     self?.send(.worker(id, message))
                 }, note: { [weak self] in self?.note($0) })
             } catch {

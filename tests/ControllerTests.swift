@@ -109,6 +109,21 @@ struct ControllerTests {
         #expect(!fixture.controller.activity.contains { $0.contains("fixture-secret") })
     }
 
+    /// KAIST's form about another session is noted by its fields' types and names, so that a replacement that fails
+    /// can be traced to the form KAIST showed.
+    @Test func theOtherSessionsFormIsNotedByItsFields() {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        fixture.authentication.event?(["event": "replacement", "expires_at": fixture.now.timeIntervalSince1970 + 300, "fields": [
+            ["type": ["string": "checkbox"], "name": ["string": "postfixSID"]],
+            ["type": ["string": "hidden"], "name": ["hidden": 32]]
+        ]])
+        #expect(fixture.controller.activity.contains {
+            $0.hasSuffix(#"has these fields, as type and name: "checkbox" "postfixSID", "hidden" <32 characters>."#)
+        })
+        #expect(fixture.controller.display.deadline != nil)
+    }
+
     @Test func renewalReusesTheCredentialUntilDisconnectOrAnAccountRejection() {
         let fixture = ControllerFixture()
         fixture.controller.connect()

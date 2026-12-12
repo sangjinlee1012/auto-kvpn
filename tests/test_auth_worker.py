@@ -252,6 +252,9 @@ class CodeWaitTests(unittest.TestCase):
                 auth_worker.obtain_code(Mock(return_value=ACCEPTED), EXPIRES_AT)
 
 
+FIELDS = [{"type": {"string": "checkbox"}, "name": {"string": "postfixSID"}}]
+
+
 class ExistingSessionTests(unittest.TestCase):
     def test_confirmation_resumes_one_verified_sign_in_without_another_sms(self):
         expiry = time.time() + 300
@@ -264,7 +267,7 @@ class ExistingSessionTests(unittest.TestCase):
         def sign_in(account, obtain_code, allow_replacement):
             # The gateway asks for consent only after verification in this same call.
             self.assertEqual(obtain_code(send), "123456")
-            self.assertTrue(allow_replacement())
+            self.assertTrue(allow_replacement(FIELDS))
             self.assertEqual(events[-1]["event"], "replacement")
             return SimpleNamespace(dsid="synthetic-cookie", authenticated_at=100, max_session_seconds=36000)
 
@@ -285,19 +288,20 @@ class ExistingSessionTests(unittest.TestCase):
         send.assert_called_once_with("sms")
         self.assertEqual([event["event"] for event in events], ["replacement", "session"])
         self.assertEqual(events[0]["expires_at"], expiry)
+        self.assertEqual(events[0]["fields"], FIELDS)
 
     def test_closed_pipe_leaves_the_other_session_alone(self):
         incoming = io.StringIO("")
         with patch.object(auth_worker.sys, "stdin", incoming), patch.object(auth_worker, "emit"), \
              patch.object(auth_worker.select, "select", return_value=([incoming], [], [])):
             with self.assertRaisesRegex(ExistingSessionError, "^cancelled$"):
-                auth_worker.confirm_replacement(time.time() + 120)
+                auth_worker.confirm_replacement(time.time() + 120, [])
 
     def test_expired_confirmation_leaves_the_other_session_alone(self):
         with patch.object(auth_worker, "emit") as emit, \
              patch.object(auth_worker.time, "monotonic", side_effect=[0, 121]):
             with self.assertRaises(auth_worker.ReplacementExpired):
-                auth_worker.confirm_replacement(time.time() + 120)
+                auth_worker.confirm_replacement(time.time() + 120, [])
         self.assertEqual(emit.call_args.args[0]["event"], "replacement")
 
     def test_confirmation_that_finishes_reading_at_expiry_is_not_accepted(self):
@@ -306,7 +310,7 @@ class ExistingSessionTests(unittest.TestCase):
              patch.object(auth_worker.select, "select", return_value=([incoming], [], [])), \
              patch.object(auth_worker.time, "monotonic", side_effect=[0, 119, 119.5, 120, 120]):
             with self.assertRaises(ExistingSessionError):
-                auth_worker.confirm_replacement(time.time() + 120)
+                auth_worker.confirm_replacement(time.time() + 120, [])
 
     def test_only_an_explicit_boolean_confirmation_is_accepted(self):
         for message in ['{"replace":false}', '{"replace":1}', '{"replace":"true"}',
@@ -316,7 +320,7 @@ class ExistingSessionTests(unittest.TestCase):
                 with patch.object(auth_worker.sys, "stdin", incoming), patch.object(auth_worker, "emit"), \
                      patch.object(auth_worker.select, "select", return_value=([incoming], [], [])):
                     with self.assertRaises(ExistingSessionError):
-                        auth_worker.confirm_replacement(time.time() + 120)
+                        auth_worker.confirm_replacement(time.time() + 120, [])
 
     def test_startup_request_cannot_grant_replacement_consent(self):
         incoming = io.StringIO('{"username":"u","password":"p","realm":"KAIST Members","replace":true}\n')

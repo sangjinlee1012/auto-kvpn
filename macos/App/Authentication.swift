@@ -46,6 +46,22 @@ extension WorkerMessage {
         }
     }
 
+    /// The diagnostic message for KAIST's form about another active session, from the `fields` of the worker's
+    /// `replacement` event: each input's type and name, which the worker redacts, and never a value. The form
+    /// decides whether **Replace Other Session** works, and several inputs with one name tell how many sessions it
+    /// lists. Nil for another event, or when no field can be read.
+    static func confirmationFields(worker value: [String: Any]) -> String? {
+        struct Field: Decodable {
+            let type: ReplyText
+            let name: ReplyText
+        }
+        guard value["event"] as? String == WorkerEvent.replacement.rawValue, let fields = value["fields"] as? [Any],
+              let data = try? JSONSerialization.data(withJSONObject: fields),
+              let read = try? JSONDecoder().decode([Field].self, from: data), !read.isEmpty else { return nil }
+        return "KAIST's form about the other session has these fields, as type and name: "
+            + read.map { "\($0.type.summary) \($0.name.summary)" }.joined(separator: ", ") + "."
+    }
+
     /// The diagnostic message for a worker line that `init(worker:)` does not read. A known kind is named. An
     /// unknown one is not, because its text comes from the worker, which holds the password and the cookie.
     static func unreadable(worker value: [String: Any]) -> String {

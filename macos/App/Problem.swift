@@ -111,6 +111,7 @@ enum GatewayStep: String, CaseIterable {
     case noticeRedirect = "notice-redirect"
     case loginForm = "login-form"
     case loginDestination = "login-destination"
+    case confirmationForm = "confirmation-form"
     case sessionCookie = "session-cookie"
     case portalCode = "portal-code"
     case verificationResponse = "verification-response"
@@ -495,6 +496,8 @@ extension GatewayStep {
         case .loginForm:
             return "The KVPN server did not show a sign-in form (maintenance, a notice, or a changed page). No code was requested."
         case .loginDestination: return "Unexpected sign-in form destination. Stopped before sign-in."
+        case .confirmationForm:
+            return "KAIST reported another active session on a page this version cannot answer. The other session was not replaced."
         case .sessionCookie: return "The sign-in did not return a session cookie. The sign-in page may have changed."
         case .portalCode:
             return "The two-factor portal returned no correlation code. Check that this KAIST ID is registered for two-factor sign-in."

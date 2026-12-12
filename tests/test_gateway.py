@@ -15,6 +15,18 @@ NOTICE = '''<form action="welcome.cgi" method="POST">
 <input type="hidden" name="state" value="synthetic&amp;value">
 <input type="submit" name="sn-preauth-proceed" value="Proceed">
 <input type="submit" name="sn-preauth-decline" value="Decline"></form>'''
+# Stand-ins for Ivanti's page about another session, built from what OpenConnect's parser accepts. KAIST's own
+# page has not been observed, so these show how a form is answered, not that KAIST accepts the answer.
+CONFIRM_URL = gateway.GATEWAY + "/dana-na/auth/url_test/welcome.cgi?p=user-confirm"
+CONFIRM_LISTED = '''<form name="frmConfirmation" action="/dana-na/auth/url_form/login.cgi" method="POST"><table>
+<tr><td><input type="checkbox" name="postfixSID" value="SECRET-first"></td></tr>
+<tr><td><input type="checkbox" name="postfixSID" value="SECRET-second"></td></tr></table>
+<input type="submit" name="btnContinue" value="Continue">
+<input type="submit" name="btnCancel" value="Cancel">
+<input type="hidden" name="FormDataStr" value="SECRET&amp;state"></form>'''
+CONFIRM_PLAIN = '''<form name="frmConfirmation" action="login.cgi" method="POST">
+<input type="submit" name="btnContinue" value="Continue the session">
+<input type="hidden" name="FormDataStr" value="state"></form>'''
 ACCOUNT = Account("user", "synthetic-password", "KAIST Members")
 
 
@@ -74,28 +86,70 @@ class ExistingSessionTests(unittest.TestCase):
         session.welcome_url = gateway.GATEWAY + "/"
         return session
 
-    def test_other_session_is_kept_when_replacement_is_refused(self):
+    def answer(self, *pages, allow=True, cookie="synthetic-dsid"):
+        """Submit the login against these pages in turn. Returns the session, each POST and the reported fields."""
         session = self.gateway_at_login()
-        with patch.object(gateway, "_request", return_value=page(gateway.GATEWAY + "/?p=user-confirm", "")):
-            with self.assertRaisesRegex(ExistingSessionError, "kept"):
-                session.submit_login(ACCOUNT, "token", allow_replacement=lambda: False)
+        reported = []
+        self.posts = []
+        replies = iter(pages)
 
-    def test_replacement_confirms_once(self):
-        session = self.gateway_at_login()
-        with patch.object(gateway, "_request", return_value=page(gateway.GATEWAY + "/?p=user-confirm", "")), \
-             patch.object(session, "_confirm_replacement", return_value=(gateway.GATEWAY + "/home", "")) as confirm, \
-             patch.object(gateway, "_cookie", return_value="synthetic-dsid"):
-            self.assertEqual(session.submit_login(ACCOUNT, "token", allow_replacement=lambda: True), "synthetic-dsid")
-        confirm.assert_called_once()
+        def request(opener, url, form=None, referer=None, headers=()):
+            self.posts.append((url, form))
+            return page(*next(replies))
+
+        def allow_replacement(fields):
+            reported.append(fields)
+            return allow
+
+        with patch.object(gateway, "_request", side_effect=request), \
+             patch.object(gateway, "_cookie", return_value=cookie):
+            result = session.submit_login(ACCOUNT, "token", allow_replacement)
+        return result, self.posts, reported
+
+    def test_other_session_is_kept_when_replacement_is_refused(self):
+        with self.assertRaisesRegex(ExistingSessionError, "^kept$"):
+            self.answer((CONFIRM_URL, CONFIRM_LISTED), allow=False)
+        self.assertEqual(len(self.posts), 1)
+
+    def test_replacement_selects_the_first_listed_session_and_posts_to_the_forms_address(self):
+        result, posts, reported = self.answer((CONFIRM_URL, CONFIRM_LISTED), (gateway.GATEWAY + "/home", ""))
+        self.assertEqual(result, "synthetic-dsid")
+        self.assertEqual(posts[1:], [(gateway.GATEWAY + "/dana-na/auth/url_form/login.cgi", {
+            "postfixSID": "SECRET-first", "FormDataStr": "SECRET&state", "btnContinue": "Continue"})])
+        # The values can be session identifiers, so only types and names are reported.
+        self.assertNotIn("SECRET", json.dumps(reported))
+        self.assertEqual([(field["type"]["string"], field["name"]["string"]) for field in reported[0]],
+                         [("checkbox", "postfixSID"), ("checkbox", "postfixSID"), ("submit", "btnContinue"),
+                          ("submit", "btnCancel"), ("hidden", "FormDataStr")])
+
+    def test_replacement_without_listed_sessions_sends_the_hidden_fields_and_the_button(self):
+        _, posts, _ = self.answer((CONFIRM_URL, CONFIRM_PLAIN), (gateway.GATEWAY + "/home", ""))
+        self.assertEqual(posts[1:], [(gateway.GATEWAY + "/dana-na/auth/url_test/login.cgi",
+                                      {"FormDataStr": "state", "btnContinue": "Continue the session"})])
 
     def test_rejected_replacement_is_not_retried(self):
-        session = self.gateway_at_login()
-        confirm_page = (gateway.GATEWAY + "/?p=user-confirm", "")
-        with patch.object(gateway, "_request", return_value=page(*confirm_page)), \
-             patch.object(session, "_confirm_replacement", return_value=confirm_page) as confirm:
-            with self.assertRaisesRegex(ExistingSessionError, "^not-accepted$"):
-                session.submit_login(ACCOUNT, "token", allow_replacement=lambda: True)
-        confirm.assert_called_once()
+        with self.assertRaisesRegex(ExistingSessionError, "^not-accepted$"):
+            self.answer((CONFIRM_URL, CONFIRM_LISTED), (CONFIRM_URL, CONFIRM_LISTED))
+        self.assertEqual(len(self.posts), 2)
+
+    def test_a_confirmation_page_it_cannot_answer_stops_before_consent(self):
+        for body in ("", CONFIRM_PLAIN.replace("btnContinue", "btnOther"), CONFIRM_PLAIN.replace("POST", "GET"),
+                     CONFIRM_PLAIN.replace('action="login.cgi"', 'action="https://other.test/login.cgi"')):
+            with self.subTest(body=body):
+                asked = Mock(return_value=True)
+                session = self.gateway_at_login()
+                with patch.object(gateway, "_request", return_value=page(CONFIRM_URL, body)) as request:
+                    with self.assertRaisesRegex(GatewayError, "^confirmation-form$"):
+                        session.submit_login(ACCOUNT, "token", asked)
+                asked.assert_not_called()
+                self.assertEqual(request.call_count, 1)
+
+    def test_reported_fields_are_redacted_and_bounded(self):
+        inputs = '<input type="hidden" name="id20261212" value="x">' * 100
+        form = gateway._read_forms("<form>" + inputs + "</form>")[0]
+        fields = gateway.form_fields(form)
+        self.assertEqual(len(fields), gateway.REPORTED_FIELDS)
+        self.assertEqual(fields[0], {"type": {"string": "hidden"}, "name": {"hidden": 10}})
 
 
 class SessionLimitTests(unittest.TestCase):

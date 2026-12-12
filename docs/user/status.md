@@ -47,7 +47,7 @@ The panel shows the path to KAIST as **Network › Internet › KVPN server › 
 
 ![Status panel: an amber crossed-out shield and Waiting for the SMS code, the deadline with time left, and the buttons Enter Verification Code… and Cancel Sign-in](images/status-waiting-for-sms-code.png)
 
-**Replace Other Session** confirms the pending sign-in and may end a connection on another device. It uses the time left in the five-minute sign-in attempt, and the panel counts down to that deadline. If it expires, the other session stays active and **Sign In Again** starts a fresh sign-in. Disconnect, account changes, sleep, a network change or an app restart ends the pending confirmation.
+**Replace Other Session** confirms the pending sign-in and may end a connection on another device. If KAIST lists several sessions, it ends the first one listed. It uses the time left in the five-minute sign-in attempt, and the panel counts down to that deadline. If it expires, the other session stays active and **Sign In Again** starts a fresh sign-in. Disconnect, account changes, sleep, a network change or an app restart ends the pending confirmation.
 
 While a code is awaited, saving the same account or choosing **Allow Keychain Access** leaves the attempt and its code dialog as they are, and no control requests another text.
 
