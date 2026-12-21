@@ -68,6 +68,10 @@ enum TextRole {
 
     /// The same roles as AppKit fonts, for text drawn outside SwiftUI.
     enum Drawing {
+        static let emailHeading = NSFont.preferredFont(forTextStyle: .headline)
+        static let emailTime = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        static let emailDigits = NSFont.monospacedDigitSystemFont(ofSize: NSFont.preferredFont(forTextStyle: .title2).pointSize, weight: .medium)
+
         /// The About panel's credits, at the size of AppKit's small system font.
         static let credits = NSFont.preferredFont(forTextStyle: .subheadline)
     }

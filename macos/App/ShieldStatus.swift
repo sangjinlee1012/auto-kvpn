@@ -38,18 +38,31 @@ struct ShieldStatus {
     var symbol: String { look.symbol }
     var tint: Color { look.tint }
 
-    func menuBarImage(style: StatusIconStyle) -> NSImage? {
-        guard let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label) else { return nil }
-        if style == .color, let color = look.statusColor {
-            // The filled shield and lock occupy separate symbol layers. Both colors resolve for the menu bar's own
-            // appearance when the shield is drawn, not the Appearance setting's.
-            let palette: [NSColor] = look == .connected ? [Palette.Drawing.shieldLock, color] : [color]
-            if let colored = image.withSymbolConfiguration(.init(paletteColors: palette)) {
-                colored.isTemplate = false
-                return colored
-            }
+    /// Keep menu signals independent of the panel text and Dock badge.
+    /// The mover takes precedence over Off when setup or recovery needs attention.
+    var menuMark: (name: String, ink: NSColor, fill: NSColor)? {
+        switch look {
+        case .connected:
+            return ("lock.shield.fill", Palette.Drawing.shieldLock, Palette.Drawing.connected)
+        case .off:
+            guard mover == .settled else { return nil }
+            return ("xmark.shield.fill", Palette.Drawing.menuCross, Palette.Drawing.menuOff)
+        case .helpPossible, .actionRequired, .waiting:
+            return ("exclamationmark.shield.fill", Palette.Drawing.shieldLock, Palette.Drawing.menuProblem)
+        case .connecting, .renewing:
+            return nil
         }
-        image.isTemplate = true
+    }
+
+    func menuBarImage(style: StatusIconStyle) -> NSImage? {
+        if style == .color, let mark = menuMark,
+           let image = NSImage(systemSymbolName: mark.name, accessibilityDescription: label)?
+            .withSymbolConfiguration(.init(paletteColors: [mark.ink, mark.fill])) {
+            image.isTemplate = false
+            return image
+        }
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        image?.isTemplate = true
         return image
     }
 
@@ -146,7 +159,7 @@ enum ShieldLook: CaseIterable {
         }
     }
 
-    /// The look's color in the menu bar shield and on the Dock badge. The other looks draw as a template.
+    /// The look's color on the Dock badge. The other looks draw as a template.
     var statusColor: NSColor? {
         switch self {
         case .connected: return Palette.Drawing.connected

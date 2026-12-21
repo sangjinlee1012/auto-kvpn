@@ -2,9 +2,15 @@
 
 Choose **Connect** once. Auto KVPN restores and renews the requested connection until **Disconnect** or **Quit and Disconnect**. Closing the status panel, the status window or Settings does not stop it. For installation, updates and removal, read the [installation guide](installation.md).
 
+## Verification
+
+Click the shield and choose **SMS** (the default) or **Email (manual)** under **Verification code**. The status window and **Settings → Setup** show the same choice. It stays selected for future sign-ins and renewals. Changing it sends no code and keeps the current connection. During sign-in, finish or cancel the attempt before changing delivery.
+
+For email, copy KAIST's six digits into the window with **Paste** or type them. Press **Return** to verify. Reopen it from the notification or **Enter Verification Code…** before expiry. Auto KVPN never reads mail. **SMS** restores your previous **Automatic SMS** setting.
+
 ## First connection
 
-The first time Auto KVPN runs, and after each installation, it opens **Settings → Setup**, the one list of what Auto KVPN needs from this Mac and your iPhone. Its heading reads **Ready**, **1 problem: …** or **N problems**, and each item shows its state and, with a problem, the button that fixes it:
+On first launch and after installation, **Settings → Setup** lists what Auto KVPN needs. The SMS checks appear only when you choose **SMS**. Its heading reads **Ready**, **1 problem: …** or **N problems**, and each item shows its state and, with a problem, the button that fixes it:
 
 ![Settings, Setup tab headed "1 problem: Full Disk Access off": System helper checking, KAIST password, Notifications and Automatic SMS ready, Messages access with the button Open Full Disk Access Settings…, and SMS code delivery unknown](images/settings-setup.png)
 
@@ -18,8 +24,8 @@ The first time Auto KVPN runs, and after each installation, it opens **Settings 
 | ↳ **SMS code delivery** | The KVPN text, KAIST's SMS with each sign-in code, reaches Messages on this Mac: "Last one arrived 9 h ago" is normal between renewals. Red when a requested text missed the sign-in's deadline, because it was not forwarded, or KAIST did not send it or it has not arrived yet, until a later one arrives, or when Messages here has no texts. |
 
 1. Under **KAIST password**, choose **Open Account Settings…**. Enter your KAIST ID, KAIST password and realm (KAIST Members, Visitors or Graduates), then choose **Save**. The password stays in your login Keychain. Account then shows what is saved, with no field to fill in. To use another KAIST ID or realm, or a changed password, choose **Change Account or Password…** there. Credentials saved by a `kvpn` command-line tool, such as choidjkaist/kvpn or Auto KVPN 0.1, are not imported.
-2. Back in **Setup**, choose **Connect**. The status opens, in the panel at the menu bar shield or in the status window, and shows sign-in progress and any required action. If **System helper** has a problem, follow its repair or installation instructions first.
-3. If the app asks for the SMS code, choose **Enter Verification Code…** and type the current code. The field shows what you type, so a typo is seen before it costs the sign-in. Once connected, Auto KVPN renews and restores the connection until you disconnect.
+2. Back in **Setup**, select the delivery method and choose **Connect**. The status opens, in the panel at the menu bar shield or in the status window, and shows sign-in progress and any required action. If **System helper** has a problem, follow its repair or installation instructions first.
+3. For manual entry, use **Enter Verification Code…** or the [email window](#verification). The field shows what you type, so a typo is seen before it costs the sign-in. Once connected, Auto KVPN renews and restores the connection until you disconnect.
 
 For automatic SMS codes, turn on **Text Message Forwarding** for this Mac in the iPhone's Messages settings. Under **System Settings → Privacy & Security → Full Disk Access**, enable Auto KVPN, adding `/Applications/AutoKVPN.app` if needed. Choose **Quit & Reopen** if offered, then **Check Again** in Setup. If Setup cannot identify the KVPN sender, enter the next code manually. To type every code, turn **Automatic SMS** off: Messages is then never read, **Automatic SMS** shows **Off by choice**, which is not a problem, and its two checks are hidden.
 
@@ -29,7 +35,7 @@ With **Automatic SMS** on, this Mac holds both factors of your KAIST sign-in: th
 
 If a saved account needs permission, choose **Allow Keychain Access…**, which the status, Setup's **KAIST password** and Account each offer first. Choose **Allow** in the macOS dialog. Auto KVPN then saves the password again from this build, so later launches read it without asking, whichever of **Allow** and **Always Allow** you chose. Account says whether access now lasts, and what to do if it does not. You do not need to re-enter the KAIST password. **Change Account or Password…** below it is for another KAIST ID or realm or a changed password. Saving the same password there also restores access, so either way works, but only the first needs nothing typed. Setup verifies that the password can be read without a prompt.
 
-The app keeps the KAIST password in memory while a connection is requested, including through sleep and renewal. After an upgrade or an app restart it reads the password once, without a dialog, as soon as it finds the existing session. Disconnect, changing accounts, a rejected password or app exit clears that copy. It is never written outside Keychain. Saving a password for the same account keeps a working tunnel. Changing the KAIST ID or realm restarts the connection. While a sign-in waits for its SMS code, **Save** of another account is disabled and says why, because a new sign-in would request another code.
+The app keeps the KAIST password in memory while a connection is requested, including through sleep and renewal. After an upgrade or an app restart it reads the password once, without a dialog, as soon as it finds the existing session. Disconnect, changing accounts, a rejected password or app exit clears that copy. It is never written outside Keychain. Saving a password for the same account keeps a working tunnel. Changing the KAIST ID or realm restarts the connection. While a sign-in waits for its code, **Save** of another account is disabled and says why, because a new sign-in would request another code.
 
 ## Menu bar, Dock or both
 
@@ -57,9 +63,9 @@ message and button.
 
 The app does not keep the Mac awake. On wake or a network change, it rebuilds the transport with the existing session when possible. A working session is never ended early. The panel shows the session's estimated expiry as its renewal time. After that time, the app waits until KAIST ends the session and the tunnel closes, then signs in again, without a logout because the session has already ended. A renewal missed during sleep runs after wake once the network is available.
 
-**Renew Session…** replaces a working session at once. Its sign-in requests a new SMS code, as every sign-in does. The app first checks that it can read the password without a prompt, and keeps the current tunnel open if access needs attention. It then closes the transport, removes its routes and logs out before signing in again. A failed logout is recorded and may lead to a session confirmation. Every renewal can interrupt SSH or transfers and can require a fresh code.
+**Renew Session…** replaces a working session at once. The new code goes to the selected destination. Email renewals require manual entry. The app first checks that it can read the password without a prompt, and keeps the current tunnel open if access needs attention. It then closes the transport, removes its routes and logs out before signing in again. A failed logout is recorded and may lead to a session confirmation. Every renewal can interrupt SSH or transfers and can require a fresh code.
 
-With alerts enabled, Auto KVPN notifies you when action is required or an outage lasts. A renewal is announced once: "Renewing the KVPN session. About a minute offline." A second alert about the renewal comes only when it needs your action, and the announcement clears when the connection is back. Click a notification to review current status. Time known to be offline or asleep does not count toward an outage alert. **Recent Diagnostic Messages** records whether macOS accepted each alert.
+With alerts enabled, Auto KVPN notifies you when action is required or an outage lasts. A renewal is announced once: "Renewing the KVPN session. About a minute offline." A second alert about the renewal comes only when it needs your action, and the announcement clears when the connection is back. A connection notification opens the current email prompt if one is pending. Otherwise it shows the current status. Time known to be offline or asleep does not count toward an outage alert. **Recent Diagnostic Messages** records whether macOS accepted each alert.
 
 The status's last row holds **Settings…**, **Help**, **About** and the quit control, named by what it ends, such as **Quit and Disconnect**. A quit that ends something asks first, then waits for the helper's confirmation. If it cannot be confirmed, the app explains why and stays open unless you choose **Quit Anyway**. Quit leaves the connection off, also after the next login.
 
@@ -96,7 +102,7 @@ While connecting or connected, repeated Connect requests keep the same attempt o
 | `statistics.first_connected_at`, `last_renewal_at`, `last_recovery` | Observed milestones. Last recovery includes `completed_at`, `seconds` and `needed_attention`. |
 | `statistics.vpn_check`, `network_check` | `checked_at`, `fresh`, `interpretation`, last-hour sample and answer counts and `median_ms_last_hour`, when available. Independent of the panel's period. |
 
-These operations never return passwords, cookies or SMS codes. They do not grant access to a remote computer, whose own access rules still apply.
+These operations never return passwords, cookies or verification codes. They do not grant access to a remote computer, whose own access rules still apply.
 
 ## Troubleshooting
 

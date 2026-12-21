@@ -79,12 +79,12 @@ struct DisplayTests {
             connection: .actionRequired, sentence: nil, problem: .signIn(.codeNeeded(unreadable: .permission)),
             fix: .fullDiskAccess, actions: [.enterCode(promptID)], end: .cancelSignIn, held: false),
         Row(name: "consent", phase: signingIn(.awaitingConsent(Consent(deadline: codeDeadline))), connection: .actionRequired,
-            sentence: "Your SMS was verified. Replacing the active session ends that connection.",
+            sentence: "Your code was verified. Replacing the active session ends that connection.",
             problem: .signIn(.consentNeeded), fix: .replaceSession, actions: [.replaceOtherSession(signInID)], end: .keepOtherSession, held: false),
         Row(name: "finishing a code", phase: signingIn(.finishing(after: .code)), connection: .connecting,
-            sentence: "Verifying the SMS code.", problem: nil, fix: nil, actions: [], end: .cancelSignIn, held: false),
+            sentence: "Verifying the code.", problem: nil, fix: nil, actions: [], end: .cancelSignIn, held: false),
         Row(name: "finishing a consent", phase: signingIn(.finishing(after: .consent)), connection: .connecting,
-            sentence: "Finishing the verified sign-in and replacing the other session. No new SMS is needed.", problem: nil,
+            sentence: "Finishing the verified sign-in and replacing the other session. No new code is needed.", problem: nil,
             fix: nil, actions: [], end: .cancelSignIn, held: false),
         Row(name: "starting the tunnel", phase: .startingTunnel(TunnelStart(request: nil)), connection: .connecting,
             sentence: "Starting the tunnel.", problem: nil, fix: nil, actions: base, end: .disconnect, held: false),
@@ -301,7 +301,7 @@ struct DisplayTests {
         let display = Display(Self.machine(Self.signingIn(.requestingSMS(at: Self.now))), at: Self.now)
         #expect(!display.actions.contains(.changeAccount))
         #expect(display.accountChangeRefusal
-                == "A sign-in is waiting for its SMS code. Save the new account after it finishes, or choose Cancel Sign-in first.")
+                == "A sign-in is waiting for its code. Save the new account after it finishes, or choose Cancel Sign-in first.")
         let consent = Display(Self.machine(Self.signingIn(.awaitingConsent(Consent(deadline: Self.codeDeadline)))), at: Self.now)
         #expect(consent.accountChangeRefusal?.hasSuffix(", or choose Keep Other Session first.") == true)
     }

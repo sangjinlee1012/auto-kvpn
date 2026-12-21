@@ -45,7 +45,7 @@ struct NotificationPolicy {
     /// Whether the announcement is still the current alert. Another alert of the same renewal replaces it for good.
     private var announcementShown = false
 
-    mutating func alert(_ display: Display, requested: Bool, now: Date) -> Alert? {
+    mutating func alert(_ display: Display, requested: Bool, now: Date, email: Bool = false) -> Alert? {
         // A working tunnel alerts only for what its renewal will need, such as Keychain access after a reinstall,
         // so that the person can act before the renewal stops, possibly at night. The alert's key does not change
         // while the warning stays, so it is sent once.
@@ -71,6 +71,12 @@ struct NotificationPolicy {
                 announcementShown = true
             }
             return announcementShown ? Self.announcement(row) : nil
+        }
+        if email, let prompt = display.codePrompt, let deadline = display.codeDeadline, now < deadline.date {
+            announcementShown = false
+            problemSince = nil
+            return Alert(key: "email:\(prompt)", title: "KAIST email code",
+                         body: "Enter the six-digit code from your email by \(ReadingFormat.time(deadline.date, relativeTo: now, seconds: true)).")
         }
         if let alert = problemAlert(display, now: now) {
             announcementShown = false
@@ -134,7 +140,7 @@ final class Notifier {
     private var current: Alert?
     private var availability = AlertAvailability.checking
     private var deliveryID = UUID()
-    private let connectionIdentifier = "auto-kvpn"
+    static let connectionIdentifier = "auto-kvpn"
     private let testIdentifier = "auto-kvpn-test"
 
     convenience init(delegate: UNUserNotificationCenterDelegate) {
@@ -155,7 +161,7 @@ final class Notifier {
          schedule: @escaping (UNNotificationRequest, @escaping (Bool) -> Void) -> Void) {
         self.clearRequests = clearRequests
         self.schedule = schedule
-        clearRequests(connectionIdentifier)
+        clearRequests(Self.connectionIdentifier)
     }
 
     /// Replace or clear the alert when the required action changes. Record submission, not presentation.
@@ -165,13 +171,13 @@ final class Notifier {
         self.availability = availability
         let id = UUID()
         deliveryID = id
-        clearRequests(connectionIdentifier)
+        clearRequests(Self.connectionIdentifier)
         guard let alert, availability != .checking else { return }
         guard availability.canDeliver else {
             report("macOS alert skipped because Auto KVPN alerts are off.")
             return
         }
-        submit(identifier: connectionIdentifier, title: alert.title, body: alert.body,
+        submit(identifier: Self.connectionIdentifier, title: alert.title, body: alert.body,
                availability: availability) { [weak self] accepted in
             guard self?.deliveryID == id else { return }
             report(accepted ? "macOS accepted the Auto KVPN alert." : "macOS could not schedule the Auto KVPN alert.")

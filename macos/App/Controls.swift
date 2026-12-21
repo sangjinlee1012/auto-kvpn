@@ -13,6 +13,28 @@
 // control size, a button or menu style, or a font on a button anywhere else.
 import SwiftUI
 
+/// The shield, status window and Setup all display the same saved choice.
+struct VerificationCodePicker: View {
+    let email: Bool
+    let canChange: Bool
+    let select: (Bool) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("Verification code").textRole(.itemTitle)
+            Spacer(minLength: 0)
+            Picker("Verification code", selection: Binding(get: { email }, set: select)) {
+                Text("SMS").tag(false)
+                Text("Email (manual)").tag(true)
+            }
+            .pickerStyle(.segmented).labelsHidden().frame(width: 222)
+            .disabled(!canChange)
+            .help(canChange ? "Choose where to receive the next sign-in or renewal code."
+                            : "Finish or cancel this sign-in to change delivery.")
+        }
+    }
+}
+
 /// How an action stands out among its neighbours.
 enum ActionStyle {
     /// The platform's standard push button, which is bordered wherever the app shows it and keeps the emphasis of

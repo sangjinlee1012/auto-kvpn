@@ -10,6 +10,10 @@ struct AccountSettings: Codable {
     /// Whether a sign-in reads the SMS code from Messages. Off: the person types every code, Messages is
     /// not read, and the readiness items that need Messages are off by choice.
     var automaticSMS = true
+    // The delivery preference belongs to this Mac. Keep the previous SMS choice for the return trip.
+    static let emailKey = "KVPNEmailDelivery"
+    var emailDelivery = false
+    var readsMessages: Bool { !emailDelivery && automaticSMS }
     var formatVersion = FormatVersions.accountPreferences
     /// A failed load is retained and prevents overwriting the original file. It is never serialized.
     var loadFailure: Problem?

@@ -49,7 +49,7 @@ struct AuthenticationTests {
     }
 
     /// The request line carries the Automatic SMS setting, with exactly the keys `auth_worker.py` accepts.
-    @Test func theWorkerRequestCarriesTheAutomaticSMSSetting() async throws {
+    @Test(arguments: [false, true]) func theWorkerRequestCarriesTheAutomaticSMSSetting(email: Bool) async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -60,12 +60,14 @@ struct AuthenticationTests {
         }
         defer { worker.cancel() }
         var settings = AccountSettings(username: "synthetic")
-        settings.automaticSMS = false
+        settings.automaticSMS = email
+        settings.emailDelivery = email
         try worker.start(settings: settings, password: "fixture-secret", expiresAt: Date().addingTimeInterval(30),
                          event: { _ in }, note: { _ in })
         _ = try await eventually { !((try? Data(contentsOf: request))?.isEmpty ?? true) }
         let value = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: request)) as? [String: Any])
-        #expect(Set(value.keys) == ["username", "password", "realm", "expires_at", "automatic_sms"])
+        #expect(Set(value.keys) == ["username", "password", "realm", "expires_at", "automatic_sms", "delivery"])
+        #expect(value["delivery"] as? String == (email ? "email" : "sms"))
         #expect(value["automatic_sms"] as? Bool == false)
     }
 

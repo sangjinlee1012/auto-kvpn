@@ -12,6 +12,7 @@ import SwiftUI
 import UserNotifications
 
 /// The app delegate. See the file's purpose above.
+@MainActor
 final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private var item: NSStatusItem!
     private var controller: Controller!
@@ -24,6 +25,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     private var setup: SetupModel!
     private var status: StatusPresenter!
     private var presence: PresenceApplier!
+    private var emailPrompt = EmailPrompt()
+    private var emailPanel: EmailCodePanel?
     private var codeEntry: (prompt: WorkID<PromptWork>, alert: NSAlert)?
     private let displayPreferences = DisplayPreferences()
     private let activityStore = ActivityStore()
@@ -45,6 +48,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             // Another copy is running and serving: this one leaves without asking launchd to restart it.
             guard try takeInstanceLock() else { exit(0) }
             var account = AccountSettings.load()
+            account.emailDelivery = UserDefaults.standard.bool(forKey: AccountSettings.emailKey)
             if CommandLine.arguments.contains("--disconnect") {
                 account.desired = false
                 try account.save()
@@ -302,7 +306,24 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         status?.update()
         updateShield(style: displayPreferences.iconStyle)
         let display = controller.display
-        let alert = notificationPolicy.alert(display, requested: controller.settings.desired, now: Date())
+        let email = controller.settings.emailDelivery
+        if emailPrompt.update(display, email: email) {
+            emailPanel?.dismiss()
+            emailPanel = nil
+            if let prompt = emailPrompt.current, let deadline = display.codeDeadline {
+                let panel = EmailCodePanel(deadline: deadline) { [weak self] digits in
+                    guard let self else { return }
+                    // Submission can synchronously clear the old prompt. Show the current result, including
+                    // a separate consent step when the account has another active session.
+                    do { try controller.submitCode(digits, for: prompt) }
+                    catch { controller.refresh() }
+                    if !status.isOpen { showConnectionStatus() }
+                }
+                emailPanel = panel
+                panel.show(focus: false)
+            }
+        }
+        let alert = notificationPolicy.alert(display, requested: controller.settings.desired, now: Date(), email: email)
         notifier?.show(alert, availability: setup.alertAvailability) { [weak self] detail in
             self?.controller.note(detail)
         }
@@ -332,6 +353,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         case .act(let action): perform(action)
         case .fix(let fix): perform(fix)
         case .readinessFix(_, let fix): perform(fix)
+        case .setEmailDelivery(let enabled): setup.setEmailDelivery(enabled)
         case .openSetup: showSettings(tab: "setup")
         case .settings: openSettings()
         case .activity: showSettings(tab: "activity")
@@ -441,15 +463,21 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     }
 
     /// A notification click brings the current action into view for review.
-    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
+        let isConnection = response.notification.request.identifier == Notifier.connectionIdentifier
         DispatchQueue.main.async { [self] in
-            showConnectionStatus()
+            if isConnection,
+               let prompt = controller.display.codePrompt, prompt == emailPrompt.current {
+                enterCode(prompt)
+            } else {
+                showConnectionStatus()
+            }
             completionHandler()
         }
     }
 
-    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .sound, .list])
     }
@@ -496,7 +524,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             settingsWindow = window
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
                 UserDefaults.standard.set(false, forKey: "settingsOpenAtExit")
-                self?.setup.endFeedback()
+                MainActor.assumeIsolated {
+                    self?.setup.endFeedback()
+                }
             }
         }
         // Reopened after System Settings' Quit & Reopen, which a Full Disk Access change asks for.
@@ -509,6 +539,11 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     /// closes when the prompt ends.
     private func enterCode(_ prompt: WorkID<PromptWork>) {
         guard codeEntry == nil, controller.display.codePrompt == prompt else { return }
+        if controller.settings.emailDelivery {
+            guard prompt == emailPrompt.current else { return }
+            emailPanel?.show(focus: true)
+            return
+        }
         let dialog = CodeDialog(deadline: controller.display.codeDeadline, now: Date())
         let alert = dialog.alert
         let code = dialog.field

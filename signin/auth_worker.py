@@ -28,8 +28,8 @@ def emit(value):
     print(json.dumps(value), flush=True)
 
 
-def obtain_code(send, expires_at, automatic=True):
-    """Request the SMS and return its code, read from Messages or typed in the app.
+def obtain_code(send, expires_at, automatic=True, delivery="sms"):
+    """Request one code. Email always requires manual entry in the app.
 
     With `automatic` false, the person turned Automatic SMS off: Messages is not opened, and
     only a typed code counts.
@@ -40,6 +40,8 @@ def obtain_code(send, expires_at, automatic=True):
     A code can be typed while Messages is read. The first code wins, a typed one in a tie, and a
     code read from Messages is announced with `code-read`, so the app sends no typed code after it.
     """
+    if delivery not in ("sms", "email") or (delivery == "email" and automatic):
+        raise ValueError("Invalid code delivery")
     reader = SMSReader() if automatic else None
     sender = None
     mark = None
@@ -54,9 +56,13 @@ def obtain_code(send, expires_at, automatic=True):
             problem = error
     # Delivery can succeed even if its HTTP response is lost. Do not automatically repeat it.
     emit({"event": "sms-requested"})
-    reply = send("sms")
-    # KAIST's reply, redacted, so that the app keeps it with the sign-in's Activity row.
-    emit({"event": "code-requested", "delivery": "sms", "reply": reply.event()})
+    reply = send(delivery)
+    # Keep the existing request-start marker for the app's single-request guard.
+    # Do not pass any response fields containing the recipient into Activity.
+    summary = reply.event()
+    if delivery == "email" and reply.json:
+        summary["shape"] = {"hidden": reply.length}
+    emit({"event": "code-requested", "delivery": delivery, "reply": summary})
     if reply.refused:
         raise CodeRequestRefused()
     emit(code_event(problem, expires_at) if automatic else typed_code_event(expires_at))
@@ -152,20 +158,24 @@ def main():
     output, one JSON event per line."""
     try:
         value = json.loads(sys.stdin.readline(16_384))
-        if not isinstance(value, dict) or set(value) != {"username", "password", "realm", "expires_at", "automatic_sms"}:
+        required = {"username", "password", "realm", "expires_at", "automatic_sms"}
+        if not isinstance(value, dict) or set(value) not in (required, required | {"delivery"}):
             raise ValueError("Invalid account request")
         username = value["username"]
         password = value["password"]
         realm = value["realm"]
         expires_at = value["expires_at"]
         automatic = value["automatic_sms"]
+        delivery = value.get("delivery", "sms")
+        if delivery not in ("sms", "email") or (delivery == "email" and automatic):
+            raise ValueError("Invalid code delivery")
         if not isinstance(username, str) or not isinstance(password, str) or realm not in REALMS:
             raise ValueError("Invalid account")
         if not isinstance(automatic, bool):
             raise ValueError("Invalid Automatic SMS setting")
         if type(expires_at) not in (int, float) or not 0 < expires_at - time.time() < float("inf"):
             raise ValueError("Invalid sign-in deadline")
-        session = sign_in(Account(username, password, realm), lambda send: obtain_code(send, expires_at, automatic),
+        session = sign_in(Account(username, password, realm), lambda send: obtain_code(send, expires_at, automatic, delivery),
                           allow_replacement=lambda: confirm_replacement(expires_at))
         emit({"event": "session", "cookie": session.dsid, "authenticated_at": session.authenticated_at,
               "lifetime": min(session.max_session_seconds or 36000, 36000),

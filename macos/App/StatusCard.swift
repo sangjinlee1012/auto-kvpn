@@ -15,6 +15,8 @@ struct StatusSnapshot {
     var capturedAt = Date()
     /// The readiness list Setup shows, of which the panel shows the problems' summary.
     var readiness: Readiness?
+    var emailDelivery = false
+    var canChangeDelivery = true
     var requested = false
     var recentProblems = RecentProblems.loading
 
@@ -74,6 +76,8 @@ extension StatusSnapshot {
             traffic = controller.traffic(interface)
         }
         requested = controller.settings.desired
+        emailDelivery = controller.settings.emailDelivery
+        canChangeDelivery = controller.canChangeDelivery
     }
 }
 
@@ -157,6 +161,9 @@ struct StatusCard: View {
                     }
                     if !display.links.isEmpty { PathChain(links: display.links) }
                 }
+            }
+            VerificationCodePicker(email: snapshot.emailDelivery, canChange: snapshot.canChangeDelivery) {
+                perform(.setEmailDelivery($0))
             }
             let row = snapshot.actionRow
             if !row.isEmpty { actionRow(row).padding(.vertical, 3) }

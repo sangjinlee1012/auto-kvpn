@@ -101,6 +101,16 @@ struct PaletteTests {
     /// drawn in the badge's own appearance, on its white disc.
     @Test func shieldColorsReachTheMarkContrastOnTheirBackgrounds() {
         for name in Self.appearances {
+            let off = Self.resolve(Palette.Drawing.menuOff, in: name)
+            #expect(off.red == 1 && off.green == 0 && off.blue == 0 && off.alpha == 1)
+            for look in [ShieldLook.off, .actionRequired, .helpPossible, .waiting, .connected] {
+                guard let mark = ShieldStatus(look: look).menuMark else {
+                    Issue.record("Missing menu mark for \(look)")
+                    continue
+                }
+                #expect(Self.contrast(mark.ink, on: mark.fill, in: name) >= Self.mark)
+                #expect(Self.contrast(mark.fill, on: .windowBackgroundColor, in: name) >= Self.mark)
+            }
             let lock = Self.contrast(Palette.Drawing.shieldLock, on: Palette.Drawing.connected, in: name)
             #expect(lock >= Self.mark, "lock on the shield in \(name.rawValue): \(lock)")
         }

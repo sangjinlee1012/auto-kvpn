@@ -113,6 +113,12 @@ final class SetupModel: ObservableObject {
     /// The connection changed, so the views that read `controller.display` and `readiness` draw again.
     func connectionChanged() { objectWillChange.send() }
 
+    func setEmailDelivery(_ enabled: Bool, defaults: UserDefaults = .standard) {
+        guard controller.canChangeDelivery, enabled != controller.settings.emailDelivery else { return }
+        controller.setEmailDelivery(enabled, defaults: defaults)
+        refresh()
+    }
+
     func sendTestNotification() {
         guard alertAvailability.canDeliver, testNotification != .sending else { return }
         testNotification = .sending
@@ -216,7 +222,7 @@ final class SetupModel: ObservableObject {
         // Coalesce asynchronous requests without mixing results between rounds.
         guard pending == 0 else { refreshAgain = true; return }
         activity = controller.activity.reversed()
-        let automatic = controller.settings.automaticSMS
+        let automatic = controller.settings.readsMessages
         if !automatic { checks.messages = nil }
         pending = automatic ? 2 : 1
         if automatic {

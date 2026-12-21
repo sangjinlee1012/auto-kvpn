@@ -13,6 +13,7 @@ enum StatusCommand: Equatable {
     case fix(Fix)
     /// The fix of one readiness item, as Setup's group in the status offered it.
     case readinessFix(Readiness.Item, Fix)
+    case setEmailDelivery(Bool)
     case openSetup
     case settings
     case activity
@@ -376,6 +377,8 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
             allowed = shown.display.problem == current.display.problem && current.display.fix == fix
         case .readinessFix(let item, let fix):
             allowed = shown.readiness?.fix(item) == fix && current.readiness?.fix(item) == fix
+        case .setEmailDelivery:
+            allowed = shown.canChangeDelivery && current.canChangeDelivery
         default: allowed = true
         }
         guard allowed else { update(); staleAction(); return }
@@ -388,7 +391,7 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
             alert.alertStyle = .warning
             alert.messageText = "Renew KVPN Session?"
             alert.informativeText = "Starts a new session now. SSH connections and transfers through KVPN may be interrupted. "
-                + "The new sign-in requests a new SMS code."
+                + "The new sign-in requests a new verification code."
             alert.addButton(withTitle: "Cancel")
             alert.addButton(withTitle: "Renew Session")
             guard keepingPanelOpen({ confirmRenewal(alert) }) else { return }

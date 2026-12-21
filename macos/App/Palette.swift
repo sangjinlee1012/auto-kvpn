@@ -67,6 +67,9 @@ enum Palette {
         /// The lock on the filled green shield: white on the light role's dark green, black on the dark role's
         /// bright green, so it stands out in both.
         static let shieldLock = adaptive(light: 0xFFFFFF, dark: 0x000000)
+        static let menuOff = srgb(0xFF0000, alpha: 1)
+        static let menuCross = srgb(0x000000, alpha: 1)
+        static let menuProblem = adaptive(light: 0xC35B00, dark: 0xFF9500)
 
         // The Dock badge is not changed by the Appearance setting either: it is white on every Dock, so the shield
         // keeps one look on any Dock background, and its shield is drawn with the light roles.

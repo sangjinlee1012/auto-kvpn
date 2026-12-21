@@ -89,6 +89,49 @@ struct StatusPresenterTests {
         #expect(commands.count == 2)
     }
 
+    @Test func deliveryChoiceUpdatesBothHostsAndRejectsClicksDuringSignIn() throws {
+        _ = NSApplication.shared
+        let fixture = ControllerFixture()
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let checks = SetupChecks(password: { _ in .readable }, messages: { $0(.read(lastText: nil)) },
+                                 notifications: { $0(.enabled) })
+        let setup = SetupTests.model(fixture, checks: checks)
+        var stale = 0
+        let presenter = StatusPresenter(preferences: preferences(), readSnapshot: { StatusSnapshot(fixture.controller) },
+            perform: { command in
+                guard case .setEmailDelivery(let enabled) = command else {
+                    Issue.record("Delivery must never send a connection command")
+                    return
+                }
+                setup.setEmailDelivery(enabled, defaults: defaults)
+            }, staleAction: { stale += 1 })
+        presenter.popoverWillShow(Notification(name: NSPopover.willShowNotification))
+        defer { presenter.popoverWillClose(Notification(name: NSPopover.willCloseNotification)) }
+        let off = presenter.snapshot
+        #expect(!off.emailDelivery && off.canChangeDelivery)
+        fixture.controller.connect()
+        presenter.activate(.setEmailDelivery(true), from: off)
+        #expect(stale == 1 && !presenter.snapshot.canChangeDelivery)
+        #expect(defaults.object(forKey: AccountSettings.emailKey) == nil)
+        fixture.deliverSession()
+        fixture.advance(2)
+        presenter.update()
+        let requests = fixture.requests
+        let renewal = try #require(presenter.snapshot.renewsAt)
+        presenter.activate(.setEmailDelivery(true), from: presenter.snapshot)
+        #expect(presenter.snapshot.emailDelivery && setup.controller.settings.emailDelivery)
+        #expect(defaults.bool(forKey: AccountSettings.emailKey))
+        #expect(!setup.controller.settings.readsMessages)
+        setup.setEmailDelivery(false, defaults: defaults)
+        presenter.update()
+        #expect(!presenter.snapshot.emailDelivery && setup.controller.settings.readsMessages)
+        #expect(defaults.object(forKey: AccountSettings.emailKey) as? Bool == false)
+        #expect(fixture.requests == requests && presenter.snapshot.renewsAt == renewal)
+        #expect(presenter.snapshot.display.connection == .connected)
+    }
+
     @Test func aDisplayedDisconnectNeverTurnsIntoConnect() throws {
         _ = NSApplication.shared
         var current = snapshot()
@@ -121,7 +164,7 @@ struct StatusPresenterTests {
             confirmations += 1
             #expect(alert.buttons.map(\.title) == ["Cancel", "Renew Session"])
             // Every sign-in requests a code, so the confirmation says so, not that it may.
-            #expect(alert.informativeText.hasSuffix("The new sign-in requests a new SMS code."))
+            #expect(alert.informativeText.hasSuffix("The new sign-in requests a new verification code."))
             // The panel does not close for its own confirmation.
             behaviors.append(panelBehavior())
             if replaceWhileConfirming { current = replacement }
@@ -175,6 +218,101 @@ struct StatusPresenterTests {
         #expect(dialog.alert.accessoryView === dialog.field)
         #expect(dialog.alert.informativeText.hasSuffix(dialog.deadline) && dialog.deadline.hasPrefix(" Enter by "))
         #expect(dialog.alert.buttons.map(\.title) == ["Submit", "Cancel"])
+    }
+
+    @Test func emailEntryAppearsOncePerPromptAndNeverForSMS() {
+        let wait = DisplayTests.codeWait(.manual(unreadable: nil))
+        let machine = DisplayTests.machine(DisplayTests.signingIn(.awaitingCode(wait)))
+        let live = Display(machine, at: DisplayTests.now)
+        var state = EmailPrompt()
+        #expect(state.update(live, email: false) == false)
+        #expect(state.update(live, email: true) == true)
+        #expect(state.current == DisplayTests.promptID)
+        #expect(state.update(live, email: true) == false)
+        let expired = Display(machine, at: wait.deadline)
+        #expect(state.update(expired, email: true) == true)
+        #expect(state.current == nil)
+        #expect(state.update(expired, email: true) == false)
+        let next = CodeWait(deadline: wait.deadline, prompt: WorkID(value: 101), textDueAt: wait.textDueAt, entry: wait.entry)
+        let another = Display(DisplayTests.machine(DisplayTests.signingIn(.awaitingCode(next))), at: DisplayTests.now)
+        #expect(state.update(another, email: true) == true)
+        #expect(state.current == next.prompt)
+        #expect(state.update(live, email: true) == true)
+        #expect(state.update(live, email: false) == true)
+        #expect(state.current == nil)
+    }
+
+    @Test func emailEntryAcceptsOnlySixDigitsAndAnExplicitConfirmation() {
+        _ = NSApplication.shared
+        let deadline = Deadline(kind: .typedCode, date: Date().addingTimeInterval(225))
+        var submits = 0
+        let panel = EmailCodePanel(deadline: deadline) { code in
+            submits += 1
+            #expect(code == "012345")
+        }
+        #expect(panel.field.contentType == .oneTimeCode)
+        #expect(panel.window.initialFirstResponder === panel.field)
+        #expect(panel.window.isFloatingPanel && !panel.window.hidesOnDeactivate)
+        #expect(!panel.verify.isEnabled)
+        for invalid in ["", "01234", "0123456", "0A2345", "code 012345", "012345 123456", "１２３４５６"] {
+            panel.field.stringValue = invalid
+            panel.updateField()
+            #expect(!panel.verify.isEnabled)
+            panel.confirm()
+        }
+        panel.field.stringValue = " 012 345\n"
+        panel.updateField()
+        #expect(panel.verify.isEnabled)
+        #expect(panel.field.stringValue == "012345")
+        #expect(submits == 0)
+        panel.confirm()
+        #expect(panel.field.stringValue.isEmpty)
+        panel.field.stringValue = "012345"
+        panel.confirm()
+        #expect(submits == 1)
+    }
+
+    @Test func nativeEmailFieldHandlesEscapeAndReturnOffscreen() throws {
+        _ = NSApplication.shared
+        var submissions = 0
+        let panel = EmailCodePanel(deadline: Deadline(kind: .typedCode, date: Date().addingTimeInterval(180))) { code in
+            if code == "012345" { submissions += 1 }
+        }
+        for action in [#selector(NSResponder.cancelOperation(_:)), #selector(NSResponder.insertNewline(_:))] {
+            _ = panel.window.makeFirstResponder(panel.field)
+            let editor = try #require(panel.field.currentEditor() as? NSTextView)
+            editor.selectAll(nil)
+            editor.insertText("012 345", replacementRange: editor.selectedRange())
+            #expect(panel.verify.isEnabled)
+            #expect(submissions == 0)
+            editor.doCommand(by: action)
+            #expect(panel.field.stringValue.isEmpty)
+        }
+        #expect(submissions == 1)
+        #expect(!panel.window.isVisible)
+    }
+
+    @Test func closingAndExpiryClearEmailEntryWithoutCancellingOrSubmitting() {
+        _ = NSApplication.shared
+        let deadline = Deadline(kind: .typedCode, date: Date().addingTimeInterval(90))
+        let panel = EmailCodePanel(deadline: deadline) { _ in Issue.record("unrequested submission") }
+        panel.field.stringValue = "012345"
+        panel.updateField()
+        panel.dismiss()
+        #expect(!panel.verify.isEnabled && panel.field.stringValue.isEmpty)
+        panel.field.stringValue = "012345"
+        panel.updateField()
+        #expect(panel.verify.isEnabled)
+        panel.updateTime(at: deadline.date.addingTimeInterval(-1))
+        #expect(panel.remaining.stringValue == "1 s left")
+        panel.updateTime(at: deadline.date)
+        #expect(!panel.verify.isEnabled && panel.field.stringValue.isEmpty)
+        let expired = EmailCodePanel(deadline: Deadline(kind: .typedCode, date: .distantPast)) { _ in
+            Issue.record("expired submission")
+        }
+        expired.field.stringValue = "012345"
+        expired.confirm()
+        #expect(expired.field.stringValue.isEmpty)
     }
 
     @Test func aRecoveryActionCannotActOnAReplacementContext() throws {
@@ -236,10 +374,22 @@ struct StatusPresenterTests {
         let blocked = ShieldStatus(connection: .off, mover: .settled, missingSetup: true)
         #expect(blocked.title == "Setup required")
         #expect(blocked.symbol != connected.symbol)
+        #expect(blocked.menuMark?.name == "exclamationmark.shield.fill")
+        #expect(connected.menuMark?.name == "lock.shield.fill")
+        #expect(ShieldStatus(look: .off).menuMark?.name == "xmark.shield.fill")
+        #expect(ShieldStatus(connection: .off, mover: .app, missingSetup: false).menuMark == nil)
+        for look in [ShieldLook.actionRequired, .helpPossible, .waiting] {
+            #expect(ShieldStatus(look: look).menuMark?.name == "exclamationmark.shield.fill")
+        }
+        for look in ShieldLook.allCases {
+            let state = ShieldStatus(look: look)
+            #expect(state.menuBarImage(style: .monochrome)?.isTemplate == true)
+            #expect(state.menuBarImage(style: .color)?.isTemplate == (look == .connecting || look == .renewing))
+        }
         #expect(connected.menuBarImage(style: .color)?.isTemplate == false)
         #expect(blocked.menuBarImage(style: .color)?.isTemplate == false)
         #expect(blocked.menuBarImage(style: .monochrome)?.isTemplate == true)
-        #expect(ShieldStatus(look: .waiting).menuBarImage(style: .color)?.isTemplate == true)
+        #expect(ShieldStatus(look: .waiting).menuBarImage(style: .color)?.isTemplate == false)
         // Every look has its own symbol, except the middle kind, which shares Waiting's and differs by color.
         // Renewing is not a warning, so it keeps its meaning without color.
         let looks = ShieldLook.allCases.filter { $0 != .helpPossible }

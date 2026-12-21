@@ -183,7 +183,7 @@ struct Readiness: Equatable {
         let password = Self.password(machine, settings: settings, saved: checks.password, unsaved: unsavedPassword)
         states[.password] = password.state
         states[.notifications] = Self.notifications(checks.notifications)
-        if settings.automaticSMS {
+        if settings.readsMessages {
             states[.automaticSMS] = .ready("On. Each sign-in reads the code from Messages on this Mac.")
             states[.messagesAccess] = Self.messagesAccess(checks.messages)
             states[.codeDelivery] = Self.codeDelivery(checks.messages, requested: machine.requestedText, now: now)

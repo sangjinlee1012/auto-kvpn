@@ -103,6 +103,7 @@ func history() -> Statistics {
 /// A status snapshot of `machine`, with the readings the panel shows beside it.
 func snapshot(_ machine: Machine, readiness: Readiness = readiness(), statistics: Statistics = Statistics(startedAt: now)) -> StatusSnapshot {
     var snapshot = StatusSnapshot(display: Display(machine, at: now), capturedAt: now)
+    if case .signingIn? = machine.requestedPhase { snapshot.canChangeDelivery = false }
     snapshot.readiness = readiness
     snapshot.statistics = statistics
     if case .requested = machine.connection { snapshot.requested = true }
@@ -266,7 +267,10 @@ struct RenderViews {
         }
         var disconnecting = machine(nil)
         disconnecting.connection = .disconnecting(Disconnecting(stop: WorkID(value: 4), choiceProblem: nil))
+        var emailStatus = snapshot(machine(connected))
+        emailStatus.emailDelivery = true
         let panels: [(String, StatusSnapshot)] = [
+            ("status-connected-email", emailStatus),
             ("status-off", snapshot(machine(nil))),
             // A stop the helper has not confirmed: its own headline, and Connect at once.
             ("status-disconnecting", snapshot(disconnecting)),
@@ -379,6 +383,12 @@ struct RenderViews {
         typedSetup.tab = "setup"
         try render(SettingsView(model: typedSetup, preferences: preferences, activityStore: store, maxHeight: room),
                    named: "settings-setup-typed", in: folder)
+        var email = settings
+        email.emailDelivery = true
+        let emailSetup = standInSetup(standInController(email), checks: checks)
+        emailSetup.refresh()
+        try render(SettingsView(model: emailSetup, preferences: preferences, activityStore: store, maxHeight: room),
+                   named: "settings-setup-email", in: folder)
         // Account after Change Account or Password…: the form under its own heading, with Cancel and Save.
         try render(AccountView(model: setup, editing: true).padding(.horizontal, SettingsLayout.pageMargin)
                        .padding(.vertical, SettingsLayout.pageVerticalMargin).frame(width: SettingsLayout.width),

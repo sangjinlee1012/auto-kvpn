@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- In Color mode, the menu bar shield shows a green lock when connected, a red X when off and an orange exclamation mark for a problem. Monochrome and the Dock badge keep their existing symbols.
+
+- The shield and status window show SMS and Email (manual) above the connection buttons. SMS is the default. Changing delivery leaves the current connection running.
+
+- A floating email code window opens once per request and shows the time left. Paste or type six digits and press Return to verify. Reopen the window from the notification or the shield.
+
+- Settings → Setup now offers manual email verification for sign-ins and renewals. Choosing SMS restores the previous Automatic SMS setting.
+
 ## 1.1.0 — 2026-12-10
 
 - Developers: the checks workflow uses `actions/checkout` 7.0.1 and `actions/setup-python` 7.1.0, from Dependabot.

@@ -113,7 +113,7 @@ final class Authentication: AuthenticationSession {
             try child.run()
             var data = try JSONSerialization.data(withJSONObject: ["username": settings.username,
                 "password": password, "realm": settings.realm, "expires_at": expiresAt.timeIntervalSince1970,
-                "automatic_sms": settings.automaticSMS])
+                "automatic_sms": settings.readsMessages, "delivery": settings.emailDelivery ? "email" : "sms"])
             data.append(10)
             try stdin.fileHandleForWriting.write(contentsOf: data)
         } catch {

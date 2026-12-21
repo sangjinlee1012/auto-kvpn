@@ -435,26 +435,26 @@ extension SignInFailure {
     /// not send it or it is late. The person tells them apart on the iPhone, so every sentence about a missing text
     /// says both.
     static let missingOnIPhoneToo = " If the KVPN text is not on your iPhone either, KAIST did not send it or it has not arrived yet."
-    private static let restart = " Start a new sign-in to continue. KAIST may send another text and ask for confirmation again."
+    private static let restart = " Start a new sign-in to continue. KAIST may send another code and ask for confirmation again."
     private static let retry = " If it repeats, report it at \(Problem.reportPlace) or use KAIST's official client, Ivanti Secure Access."
 
     var sentence: String {
         switch self {
-        case .codeNeeded(let reason): return reason?.sentence ?? "Enter the SMS code sent to your phone."
+        case .codeNeeded(let reason): return reason?.sentence ?? "Enter the verification code from KAIST."
         case .textNotArrived(let deadline):
             let time = ReadingFormat.time(deadline, relativeTo: deadline, seconds: true)
             return "The code has not reached this Mac yet. Auto KVPN keeps reading until \(time). You can type it from your "
                 + "iPhone at any time."
-        case .consentNeeded: return "Your SMS was verified. Replacing the active session ends that connection."
+        case .consentNeeded: return "Your code was verified. Replacing the active session ends that connection."
         case .serviceUnreachable(let status, let afterSMS):
             let cause = status.map { "The sign-in service returned HTTP \($0)." } ?? "The sign-in service could not be reached."
             guard afterSMS else { return cause }
-            return cause + " An SMS was already requested. Automatic sign-in is paused to avoid repeated codes."
+            return cause + " A code was already requested. Automatic sign-in is paused to avoid repeated codes."
         case .serviceRejected(let status): return "The sign-in service returned HTTP \(status)."
         case .accountRejected:
             return "The KVPN server rejected the sign-in: wrong password, a locked account, or the sign-in took too long."
         case .codeRequestRefused:
-            return "KAIST did not accept the request for an SMS code. Request a new one, or check the KAIST VPN web page."
+            return "KAIST did not accept the request for a verification code. Request a new one, or check the KAIST VPN web page."
         case .codeTimedOut(let reason):
             var sentence = reason == nil
                 ? "No KVPN text reached this Mac, and no code was typed before the sign-in's deadline. This sign-in has ended."
@@ -468,7 +468,7 @@ extension SignInFailure {
         case .consentExpired: return "Confirmation expired." + Self.restart
         case .consentInterrupted: return "Confirmation was interrupted." + Self.restart
         case .interruptedAfterSMS:
-            return "Sign-in was interrupted after an SMS was requested. Automatic sign-in is paused to avoid repeated codes."
+            return "Sign-in was interrupted after a code was requested. Automatic sign-in is paused to avoid repeated codes."
         case .certificateRejected:
             return "The sign-in server certificate could not be verified. Check this Mac's date and network. Certificate "
                 + "verification stays enabled. Try again after correcting the problem."

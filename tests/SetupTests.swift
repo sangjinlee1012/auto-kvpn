@@ -169,6 +169,30 @@ struct SetupTests {
         #expect(fixture.controller.display.connection == .connected)
     }
 
+    @Test func emailDeliverySkipsMessagesAndPreservesSMSSettings() throws {
+        let fixture = ControllerFixture()
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var reads = 0
+        let checks = SetupChecks(password: { _ in .readable }, messages: { reads += 1; $0(.read(lastText: nil)) },
+                                 notifications: { $0(.enabled) })
+        let model = Self.model(fixture, checks: checks)
+        fixture.controller.setEmailDelivery(true, defaults: defaults)
+        model.refresh()
+        #expect(defaults.bool(forKey: AccountSettings.emailKey))
+        #expect(reads == 0)
+        #expect(model.readiness.state(.messagesAccess) == .offByChoice)
+        fixture.controller.setEmailDelivery(false, defaults: defaults)
+        #expect(fixture.controller.settings.readsMessages)
+        fixture.controller.setEmailDelivery(true, defaults: defaults)
+        fixture.controller.connect()
+        #expect(fixture.authentication.settings?.emailDelivery == true)
+        #expect(fixture.authentication.settings?.readsMessages == false)
+        fixture.controller.setEmailDelivery(false, defaults: defaults)
+        #expect(fixture.controller.settings.emailDelivery)
+    }
+
     @Test func automaticSMSOffIsSavedSkipsMessagesAndReachesTheNextSignIn() throws {
         let fixture = ControllerFixture()
         var messageChecks = 0

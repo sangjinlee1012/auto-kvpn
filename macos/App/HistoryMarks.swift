@@ -121,7 +121,7 @@ enum PersonAction: Equatable {
         case .retry(let name): return "You chose \(name)"
         case .renewSession: return "You chose Renew Session"
         case .replaceOtherSession: return "You chose Replace Other Session"
-        case .codeEntered: return "You entered the SMS code"
+        case .codeEntered: return "You entered the verification code"
         case .accountSaved: return "You saved the account"
         case .keychainAllowed: return "You allowed Keychain access"
         }

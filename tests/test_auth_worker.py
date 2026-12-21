@@ -140,6 +140,40 @@ class CodeWaitTests(unittest.TestCase):
         self.assertEqual(emit.call_args.args[0], {"event": "code", "automatic": False, "reason": "permission",
                                                   "deadline": EXPIRES_AT})
 
+    def test_manual_email_uses_only_the_selected_channel(self):
+        request = dict(username="fixture", password="synthetic", realm="KAIST Members",
+                       expires_at=EXPIRES_AT, automatic_sms=False, delivery="email")
+        incoming = io.StringIO(json.dumps(request) + '\n{"code":"123456"}\n')
+        send = Mock(return_value=CodeRequestReply.read(200, '{"email":"redacted@example.invalid","result":true}'))
+        events = []
+
+        def login(account, obtain_code, allow_replacement):
+            self.assertEqual(obtain_code(send), "123456")
+            return SimpleNamespace(dsid="synthetic", authenticated_at=NOW, max_session_seconds=36000)
+
+        with (patch.object(auth_worker, "SMSReader") as reader,
+              patch.object(auth_worker.sys, "stdin", incoming),
+              patch.object(auth_worker, "sign_in", side_effect=login),
+              patch.object(auth_worker, "emit", side_effect=events.append),
+              patch.object(auth_worker.time, "time", return_value=NOW),
+              patch.object(auth_worker.select, "select", return_value=([incoming], [], []))):
+            auth_worker.main()
+        send.assert_called_once_with("email")
+        reader.assert_not_called()
+        self.assertEqual(events[1]["delivery"], "email")
+        self.assertNotIn("example.invalid", str(events))
+        self.assertEqual(events[2], {"event":"code", "automatic":False, "deadline":EXPIRES_AT})
+        self.assertEqual(events[-1]["event"], "session")
+
+    def test_bad_or_automatic_email_never_falls_back_to_sms(self):
+        send = Mock()
+        with patch.object(auth_worker, "SMSReader") as reader:
+            for channel, auto in [("email", True), ("other", False)]:
+                with self.assertRaises(ValueError):
+                    auth_worker.obtain_code(send, EXPIRES_AT, automatic=auto, delivery=channel)
+            reader.assert_not_called()
+        send.assert_not_called()
+
     def test_with_automatic_sms_off_messages_is_never_opened(self):
         """A person who turned Automatic SMS off types the code, and Messages is not read."""
         incoming = io.StringIO('{"code":"654321"}\n')
@@ -268,7 +302,8 @@ class ExistingSessionTests(unittest.TestCase):
             self.assertEqual(events[-1]["event"], "replacement")
             return SimpleNamespace(dsid="synthetic-cookie", authenticated_at=100, max_session_seconds=36000)
 
-        def obtain_code(sender, expires_at, automatic):
+        def obtain_code(sender, expires_at, automatic, delivery):
+            self.assertEqual(delivery, "sms")
             # A code is accepted until the attempt's end.
             self.assertEqual(expires_at, expiry)
             self.assertTrue(automatic)

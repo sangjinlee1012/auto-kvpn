@@ -408,6 +408,19 @@ final class Controller {
         send(.accountSaved(account, passwordGiven: settings.desired && savedPassword != nil))
     }
 
+    // A prompt and its delivery channel stay together for the whole attempt.
+    var canChangeDelivery: Bool {
+        if case .signingIn? = machine.requestedPhase { return false }
+        return true
+    }
+
+    func setEmailDelivery(_ enabled: Bool, defaults: UserDefaults = .standard) {
+        guard canChangeDelivery else { return }
+        defaults.set(enabled, forKey: AccountSettings.emailKey)
+        settings.emailDelivery = enabled
+        changed?()
+    }
+
     /// The Automatic SMS setting. It applies from the next sign-in: off, the worker asks for a typed code
     /// and never reads Messages.
     func setAutomaticSMS(_ on: Bool) throws {
@@ -430,10 +443,10 @@ final class Controller {
         guard display.actions.contains(.enterCode(prompt)), case .signingIn(let signIn)? = machine.requestedPhase else {
             throw KVPNError.message("This verification prompt has ended.")
         }
-        guard let code = SMSCode(text) else { throw KVPNError.message("Enter the six digits from the current KVPN text.") }
+        guard let code = SMSCode(text) else { throw KVPNError.message("Enter the six digits from the latest KVPN code.") }
         send(.submitCode(prompt, code))
         guard case .signingIn(let current)? = machine.requestedPhase, current.id == signIn.id else {
-            throw KVPNError.message("This sign-in can no longer accept a code. Choose Request New Code for another text.")
+            throw KVPNError.message("This sign-in can no longer accept a code. Choose Request New Code to try again.")
         }
     }
 

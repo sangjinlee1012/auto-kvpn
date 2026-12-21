@@ -180,8 +180,8 @@ enum QuitCost: CaseIterable {
     /// What the question explains.
     var explanation: String {
         switch self {
-        case .disconnects: return "Auto KVPN keeps KVPN connected only while it runs. The next Connect needs a new SMS code. To keep the connection, close the window instead."
-        case .cancelsSignIn: return "The SMS code that was requested is not used. The next Connect requests a new one."
+        case .disconnects: return "Auto KVPN keeps KVPN connected only while it runs. The next Connect needs a new verification code. To keep the connection, close the window instead."
+        case .cancelsSignIn: return "The requested code will expire unused. The next Connect requests a new one."
         case .nothing: return "Auto KVPN stays off until you open it again."
         }
     }
@@ -349,7 +349,7 @@ struct Display: Equatable {
     var accountChangeRefusal: String? {
         guard !actions.contains(.changeAccount) else { return nil }
         let end = self.end.map { ", or choose \($0.title) first" } ?? ""
-        return "A sign-in is waiting for its SMS code. Save the new account after it finishes\(end)."
+        return "A sign-in is waiting for its code. Save the new account after it finishes\(end)."
     }
 
     /// The code prompt the person may answer.
@@ -489,9 +489,9 @@ private struct Shown {
             case .awaitingCode:
                 self.init(.connecting, "Waiting for the SMS code from KAIST. Auto KVPN reads it by itself when it reaches "
                           + "this Mac, usually within \(Int(SignIn.textExpected)) s. You can also type it.")
-            case .finishing(after: .code), .finishing(after: .lateTextTyped): self.init(.connecting, "Verifying the SMS code.")
+            case .finishing(after: .code), .finishing(after: .lateTextTyped): self.init(.connecting, "Verifying the code.")
             case .finishing(after: .consent):
-                self.init(.connecting, "Finishing the verified sign-in and replacing the other session. No new SMS is needed.")
+                self.init(.connecting, "Finishing the verified sign-in and replacing the other session. No new code is needed.")
             case .started, .requestingSMS, .awaitingConsent: self.init(.connecting, "Signing in to KAIST.")
             }
         case .startingTunnel:

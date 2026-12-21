@@ -91,6 +91,19 @@ struct NotificationTests {
                              now: start) == nil)
     }
 
+    @Test func emailNotificationIdentifiesTheChannelAndKeepsOneDeadline() throws {
+        var policy = NotificationPolicy()
+        let phase = DisplayTests.signingIn(.awaitingCode(DisplayTests.codeWait(.manual(unreadable: nil))))
+        let first = policy.alert(display(phase), requested: true, now: start, email: true)
+        let email = try #require(first)
+        #expect(email.title == "KAIST email code")
+        #expect(email.body.contains(ReadingFormat.time(DisplayTests.codeDeadline, relativeTo: start, seconds: true)))
+        let later = start.addingTimeInterval(20)
+        #expect(policy.alert(display(phase, at: later), requested: true, now: later, email: true) == email)
+        #expect(policy.alert(display(phase), requested: false, now: later, email: true) == nil)
+        #expect(policy.alert(display(connected), requested: true, now: later, email: true) == nil)
+    }
+
     @Test func enabledNotificationsCanStillBeQuietOrOff() {
         #expect(AlertAvailability(authorization: .authorized, showsBanners: false, listsAlerts: true) == .quiet)
         #expect(AlertAvailability(authorization: .authorized, showsBanners: false, listsAlerts: false) == .off)

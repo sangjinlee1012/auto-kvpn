@@ -356,7 +356,7 @@ struct ConnectionMachineTests {
         #expect(bench.display.actions.contains(.retryNow))
         // Retry Now starts a sign-in that requests another code, and its name says so.
         #expect(bench.display.retryTitle == "Request New Code")
-        #expect(bench.display.sentence == "KAIST did not accept the request for an SMS code. Request a new one, or check the "
+        #expect(bench.display.sentence == "KAIST did not accept the request for a verification code. Request a new one, or check the "
             + "KAIST VPN web page.")
         #expect(!bench.advance(to: bench.now.addingTimeInterval(3600)).startsSignIn)
         #expect(!bench.send(.networkChanged(.online)).startsSignIn)

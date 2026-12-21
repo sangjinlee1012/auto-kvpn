@@ -108,7 +108,7 @@ struct GeneralView: View {
                     ForEach(StatusIconStyle.allCases) { style in Text(style.rawValue).tag(style) }
                 }.labelsHidden().frame(width: 180)
             }
-            Text("Color uses green when connected and amber when action is required, in the menu bar and on the Dock icon. Monochrome follows the macOS menu bar appearance.")
+            Text("In the menu bar, a green lock means connected, a red X means off and an orange exclamation mark signals a problem. Monochrome follows macOS.")
                 .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             HStack {
@@ -156,7 +156,16 @@ struct SetupView: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 12) {
                 Text(readiness.summary).textRole(.sectionHeading).accessibilityAddTraits(.isHeader)
-                ForEach(Readiness.Item.listed, id: \.self) { item in
+                VerificationCodePicker(email: model.controller.settings.emailDelivery,
+                                       canChange: model.controller.canChangeDelivery) {
+                    model.setEmailDelivery($0)
+                }
+                let email = model.controller.settings.emailDelivery
+                if email {
+                    Text("At sign-in or renewal, paste the six digits from your email and press Return.")
+                        .textRole(.sentence).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(Readiness.Item.listed.filter { !email || $0 != .automaticSMS }, id: \.self) { item in
                     row(item, readiness)
                     if readiness.state(item) != .offByChoice {
                         ForEach(item.parts, id: \.self) { part in
