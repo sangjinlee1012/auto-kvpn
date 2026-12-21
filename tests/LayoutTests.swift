@@ -485,7 +485,7 @@ struct LayoutTests {
     }
 
     private func signingIn(_ step: SignInStep) -> Phase {
-        .signingIn(SignIn(id: WorkID(value: 7), startedAt: now.addingTimeInterval(-40),
+        .signingIn(SignIn(id: WorkID(value: 7), startedAt: now.addingTimeInterval(-40), delivery: .automaticSMS,
                           deadline: now.addingTimeInterval(SignIn.attemptLength - 40), step: step))
     }
 
@@ -494,7 +494,7 @@ struct LayoutTests {
         var states: [Readiness.Item: Readiness.State] = [
             .helper: .ready("Installed and running."), .password: .ready("synthetic, KAIST Members."),
             .messagesAccess: .ready("Full Disk Access is on."), .codeDelivery: .ready("Last KVPN text received 9 h ago."),
-            .notifications: .ready("Alerts on."), .automaticSMS: .ready("On."),
+            .notifications: .ready("Alerts on."), .verificationCode: .ready(CodeDelivery.automaticSMS.detail),
         ]
         if let problem { states[problem.0] = problem.1 }
         return Readiness(states: states)

@@ -25,11 +25,11 @@ struct ReadinessTests {
     }
 
     /// Setup lists every item once: four at its first level, and Messages access and SMS code delivery as the parts
-    /// of Automatic SMS, the one setting they serve.
-    @Test func setupListsEveryItemOnceWithTheSMSChecksUnderAutomaticSMS() {
+    /// of Verification code, the one setting they serve.
+    @Test func setupListsEveryItemOnceWithTheSMSChecksUnderVerificationCode() {
         let listed = Readiness.Item.listed
-        #expect(listed.map(\.title) == ["System helper", "KAIST password", "Notifications", "Automatic SMS"])
-        #expect(Readiness.Item.automaticSMS.parts.map(\.title) == ["Messages access", "SMS code delivery"])
+        #expect(listed.map(\.title) == ["System helper", "KAIST password", "Notifications", "Verification code"])
+        #expect(Readiness.Item.verificationCode.parts.map(\.title) == ["Messages access", "SMS code delivery"])
         let all = listed + listed.flatMap(\.parts)
         #expect(all.count == Readiness.Item.allCases.count && Set(all) == Set(Readiness.Item.allCases))
         #expect(listed.flatMap(\.parts).allSatisfy { $0.parts.isEmpty })
@@ -39,7 +39,7 @@ struct ReadinessTests {
     /// needs it, so no item needs a help button.
     @Test func everyItemSaysWhatItIsInEveryState() {
         #expect(Readiness.Item.allCases.map(\.title) == ["System helper", "KAIST password", "Messages access",
-                                                         "SMS code delivery", "Notifications", "Automatic SMS"])
+                                                         "SMS code delivery", "Notifications", "Verification code"])
         let checking = Readiness(states: [:])
         for item in Readiness.Item.allCases {
             #expect(checking.detail(item) == "Checking. " + item.purpose)
@@ -123,17 +123,20 @@ struct ReadinessTests {
         #expect(healthy.readyToConnect)
     }
 
-    @Test func automaticSMSOffIsAChoiceAndNotAProblem() {
+    @Test(arguments: [CodeDelivery.typedSMS, .typedEmail])
+    func aTypedCodeIsAChoiceAndNotAProblem(delivery: CodeDelivery) {
         var settings = AccountSettings(username: "synthetic")
-        settings.automaticSMS = false
-        // Messages is not read with Automatic SMS off, so the round has no Messages check.
+        settings.codeDelivery = delivery
+        // Messages is not read for a typed code, so the round has no Messages check.
         let readiness = Self.readiness(settings: settings, checks: ReadinessChecks(password: .readable, messages: nil,
                                                                                    notifications: .enabled))
-        for item in [Readiness.Item.automaticSMS, .messagesAccess, .codeDelivery] {
+        for item in [Readiness.Item.messagesAccess, .codeDelivery] {
             #expect(readiness.state(item) == .offByChoice)
         }
         #expect(readiness.summary == "Ready")
-        #expect(readiness.detail(.automaticSMS).hasPrefix("Off by choice."))
+        // The setting's own sentence says what each sign-in asks for.
+        #expect(readiness.state(.verificationCode) == .ready(delivery.detail))
+        #expect(readiness.detail(.verificationCode).contains(delivery.byEmail ? "KAIST's email" : "KVPN text"))
     }
 
     @Test func aHelperThatDoesNotAnswerOrDiffersNeverLooksReady() {

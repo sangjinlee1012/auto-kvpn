@@ -65,6 +65,9 @@ struct Machine: Equatable {
 
     var account: Account
 
+    /// How a sign-in's code arrives, as saved in Setup. A sign-in takes it when it starts (`SignIn.delivery`).
+    var codeDelivery: CodeDelivery
+
     /// The route comparison the person asked for. Kept across phase changes so that two never overlap.
     var comparison: Comparison?
 
@@ -82,12 +85,13 @@ struct Machine: Equatable {
 
     /// At launch the first helper status decides, as for Connect. A saved Connect starts observing, any other
     /// saved choice waits for the helper to confirm that nothing runs.
-    init(requested: Bool, account: Account, settingsProblem: Problem? = nil, build: String, at now: Date,
-         seed: UUID = UUID()) {
+    init(requested: Bool, account: Account, codeDelivery: CodeDelivery = .automaticSMS, settingsProblem: Problem? = nil,
+         build: String, at now: Date, seed: UUID = UUID()) {
         connection = requested
             ? .requested(Requested(phase: .observing))
             : .disconnecting(Disconnecting(stop: nil, choiceProblem: settingsProblem))
         self.account = account
+        self.codeDelivery = codeDelivery
         self.build = build
         ids = IDSource(seed: seed)
         helper.nextPollAt = now
@@ -138,6 +142,10 @@ struct Requested: Equatable {
     /// KAIST's reply to the code request of the current or last failed sign-in, which the runner saves with the
     /// Activity row of the problem. Cleared when a sign-in starts and when KAIST returns a session.
     var codeRequest: CodeRequestReply?
+
+    /// The person chose Send Code by Email, so the next sign-in asks KAIST for an email, this once. The sign-in
+    /// that starts takes it, and a working tunnel ends it, so it never reaches a later renewal.
+    var emailOnce = false
 
     init(phase: Phase) { self.phase = phase }
 }
@@ -280,6 +288,9 @@ struct SignIn: Equatable {
     let id: WorkID<SignInWork>
     let startedAt: Date
 
+    /// How this sign-in's code arrives: the saved delivery, or the email code after Send Code by Email.
+    let delivery: CodeDelivery
+
     /// The whole attempt's end, which the worker also enforces.
     let deadline: Date
 
@@ -294,13 +305,13 @@ struct SignIn: Equatable {
 }
 
 enum SignInStep: Equatable {
-    /// The worker signs in. No SMS is requested yet, so a network failure is retried automatically.
+    /// The worker signs in. No code is requested yet, so a network failure is retried automatically.
     case started
 
-    /// The worker announced the SMS request.
+    /// The worker announced the code request, for a text or an email.
     case requestingSMS(at: Date)
 
-    /// The text was requested. The code comes from Messages or from the person.
+    /// The code was requested. It comes from Messages or from the person.
     case awaitingCode(CodeWait)
 
     /// KAIST verified the code and reports another active session.
@@ -340,7 +351,8 @@ enum CodeEntry: Equatable {
     /// asked to type the code, while reading continues.
     case automatic(late: Bool)
 
-    /// Only a typed code can finish the wait. The reason says why Messages cannot supply the code.
+    /// Only a typed code can finish the wait. The reason says why Messages cannot supply the code, and is nil
+    /// when the delivery is a typed one.
     case manual(unreadable: SMSReason?)
 }
 

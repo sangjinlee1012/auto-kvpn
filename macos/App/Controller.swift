@@ -70,7 +70,7 @@ final class Controller {
         self.helperRequest = helperRequest
         let commit = Bundle.main.object(forInfoDictionaryKey: "AutoKVPNCommit") as? String
         machine = Machine(requested: settings.desired, account: Account(username: settings.username, realm: settings.realm),
-                          settingsProblem: settings.loadFailure,
+                          codeDelivery: settings.codeDelivery, settingsProblem: settings.loadFailure,
                           build: commit.map { "\(applicationVersion) (\($0))" } ?? applicationVersion, at: now())
         statistics = Statistics(startedAt: now())
         let checker = PathChecker()
@@ -158,10 +158,11 @@ final class Controller {
         switch effect {
         case .sendHelper(let id, let request):
             callHelper(request) { [weak self] reply in self?.send(.helperReplied(id, reply)) }
-        case .startSignIn(let id, let account, let deadline):
+        case .startSignIn(let id, let account, let delivery, let deadline):
             var signInSettings = settings
             signInSettings.username = account.username
             signInSettings.realm = account.realm
+            signInSettings.codeDelivery = delivery
             do {
                 guard let password = connectionPassword else { throw KVPNError.message("No password in memory.") }
                 try authentication.start(settings: signInSettings, password: password, expiresAt: deadline, event: { [weak self] value in
@@ -268,7 +269,7 @@ final class Controller {
         statistics.recordMarks(HistoryMark.marks(for: event, from: before, to: machine, at: time), at: time)
         // A person's action that the machine accepted counts as an intervention in the gap it ends.
         switch event {
-        case .retryNow, .replaceOtherSession, .submitCode, .accountSaved, .keychainAccessAllowed:
+        case .retryNow, .sendCodeByEmail, .replaceOtherSession, .submitCode, .accountSaved, .keychainAccessAllowed:
             if machine.connection != before.connection { statistics.noteIntervention() }
         default:
             break
@@ -379,7 +380,13 @@ final class Controller {
         send(.retryNow)
     }
 
-    /// Sign In Again after an expired or refused consent: a new sign-in, which may send a new SMS.
+    /// Send Code by Email, where the display offers it: a new sign-in whose code KAIST sends by email, this once.
+    func sendCodeByEmail() {
+        guard display.actions.contains(.sendCodeByEmail) else { return }
+        send(.sendCodeByEmail)
+    }
+
+    /// Sign In Again after an expired or refused consent: a new sign-in, which may send a new code.
     func signInAgain() {
         guard display.actions.contains(.signInAgain) else { return }
         send(.retryNow)
@@ -409,14 +416,14 @@ final class Controller {
         send(.accountSaved(account, passwordGiven: settings.desired && savedPassword != nil))
     }
 
-    /// The Automatic SMS setting. It applies from the next sign-in: off, the worker asks for a typed code
-    /// and never reads Messages.
-    func setAutomaticSMS(_ on: Bool) throws {
+    /// How the verification code arrives, chosen in Setup. It applies from the next sign-in, and never to one that
+    /// is running.
+    func setCodeDelivery(_ delivery: CodeDelivery) throws {
         var updated = settings
-        updated.automaticSMS = on
+        updated.codeDelivery = delivery
         try save(updated)
         settings = updated
-        changed?()
+        send(.codeDeliverySaved(delivery))
     }
 
     /// Allow Keychain Access succeeded in its macOS dialog. It never starts a sign-in on its own.
@@ -431,10 +438,10 @@ final class Controller {
         guard display.actions.contains(.enterCode(prompt)), case .signingIn(let signIn)? = machine.requestedPhase else {
             throw KVPNError.message("This verification prompt has ended.")
         }
-        guard let code = SMSCode(text) else { throw KVPNError.message("Enter the six digits from the current KVPN text.") }
+        guard let code = SMSCode(text) else { throw KVPNError.message("Enter the six digits of the current code.") }
         send(.submitCode(prompt, code))
         guard case .signingIn(let current)? = machine.requestedPhase, current.id == signIn.id else {
-            throw KVPNError.message("This sign-in can no longer accept a code. Choose Request New Code for another text.")
+            throw KVPNError.message("This sign-in can no longer accept a code. Choose Request New Code for another code.")
         }
     }
 

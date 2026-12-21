@@ -3,7 +3,7 @@ import Foundation
 
 /// The kinds of event in the worker's JSON lines (`auth_worker.py`, `emit`), a closed set.
 enum WorkerEvent: String, CaseIterable {
-    case smsRequested = "sms-requested"
+    case requestingCode = "requesting-code"
     case codeRequested = "code-requested"
     case code
     case codeRead = "code-read"
@@ -18,7 +18,7 @@ extension WorkerMessage {
     init?(worker value: [String: Any]) {
         guard let kind = (value["event"] as? String).flatMap(WorkerEvent.init(rawValue:)) else { return nil }
         switch kind {
-        case .smsRequested: self = .smsRequested
+        case .requestingCode: self = .requestingCode
         case .codeRequested:
             guard let reply = CodeRequestReply(worker: value["reply"]) else { return nil }
             self = .codeRequested(reply)
@@ -129,7 +129,7 @@ final class Authentication: AuthenticationSession {
             try child.run()
             var data = try JSONSerialization.data(withJSONObject: ["username": settings.username,
                 "password": password, "realm": settings.realm, "expires_at": expiresAt.timeIntervalSince1970,
-                "automatic_sms": settings.automaticSMS])
+                "delivery": settings.codeDelivery.rawValue])
             data.append(10)
             try stdin.fileHandleForWriting.write(contentsOf: data)
         } catch {

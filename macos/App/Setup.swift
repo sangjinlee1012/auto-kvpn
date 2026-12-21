@@ -36,8 +36,8 @@ enum TestNotificationState: Equatable {
 enum FeedbackPlace: CaseIterable {
     /// Setup's Send Test Notification.
     case testNotification
-    /// Setup's Automatic SMS switch, when its setting could not be saved.
-    case automaticSMS
+    /// Setup's Verification code choice, when it could not be saved.
+    case verificationCode
     /// Account's Save and Allow Keychain Access.
     case account
     /// Activity's Clear Activity.
@@ -181,17 +181,16 @@ final class SetupModel: ObservableObject {
         return outcome
     }
 
-    /// The Automatic SMS setting. Off: the next sign-in asks for a typed code, and Messages is not read. When it
-    /// cannot be saved, the switch keeps the saved value, and the item's feedback and the diagnostic messages say
-    /// why, also when this throws.
-    func setAutomaticSMS(_ on: Bool) throws {
+    /// How the verification code arrives, from the next sign-in. When it cannot be saved, the choice keeps the
+    /// saved value, and the item's feedback and the diagnostic messages say why, also when this throws.
+    func setCodeDelivery(_ delivery: CodeDelivery) throws {
         do {
-            try controller.setAutomaticSMS(on)
-            report(nil, in: .automaticSMS)
+            try controller.setCodeDelivery(delivery)
+            report(nil, in: .verificationCode)
             refresh()
         } catch {
-            report(error.localizedDescription, in: .automaticSMS)
-            controller.note("Automatic SMS could not be turned \(on ? "on" : "off"): \(error.localizedDescription)")
+            report(error.localizedDescription, in: .verificationCode)
+            controller.note("Verification code could not be set to \(delivery.title): \(error.localizedDescription)")
             throw error
         }
     }
@@ -206,7 +205,7 @@ final class SetupModel: ObservableObject {
         }
     }
 
-    /// One check round: the silent password check, one Messages check while Automatic SMS is on, and one
+    /// One check round: the silent password check, one Messages check while the code is read from Messages, and one
     /// notification-settings read. The helper's item comes from the machine's own status poll, so Setup sends
     /// no helper request.
     func refresh() {
@@ -216,7 +215,7 @@ final class SetupModel: ObservableObject {
         // Coalesce asynchronous requests without mixing results between rounds.
         guard pending == 0 else { refreshAgain = true; return }
         activity = controller.activity.reversed()
-        let automatic = controller.settings.automaticSMS
+        let automatic = controller.settings.codeDelivery.readsMessages
         if !automatic { checks.messages = nil }
         pending = automatic ? 2 : 1
         if automatic {

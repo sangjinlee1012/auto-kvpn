@@ -349,6 +349,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         case .connect: controller.connect()
         case .end: controller.disconnect()
         case .retryNow: controller.retryNow()
+        case .sendCodeByEmail: controller.sendCodeByEmail()
         case .signInAgain: controller.signInAgain()
         case .renewSession(let times): controller.renewSession(times)
         case .replaceOtherSession(let signIn): controller.replaceOtherSession(signIn)
@@ -509,7 +510,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     /// closes when the prompt ends.
     private func enterCode(_ prompt: WorkID<PromptWork>) {
         guard codeEntry == nil, controller.display.codePrompt == prompt else { return }
-        let dialog = CodeDialog(deadline: controller.display.codeDeadline, now: Date())
+        let dialog = CodeDialog(byEmail: controller.display.codeByEmail, deadline: controller.display.codeDeadline, now: Date())
         let alert = dialog.alert
         let code = dialog.field
         let deadline = dialog.deadline

@@ -13,6 +13,13 @@ enum Event: Equatable {
     /// Retry Now, and Sign In Again after an expired confirmation.
     case retryNow
 
+    /// Send Code by Email: a new sign-in whose code KAIST sends by email, this once, in place of the sign-in whose
+    /// text did not come.
+    case sendCodeByEmail
+
+    /// The code delivery chosen in Setup was saved. It applies from the next sign-in.
+    case codeDeliverySaved(CodeDelivery)
+
     /// Renew Session, for the session the person saw.
     case renewSession(SessionTimes)
 
@@ -72,13 +79,13 @@ enum PasswordReadResult: Equatable {
 
 /// One message of the sign-in worker, decoded from its JSON line (`WorkerMessage(worker:)`).
 enum WorkerMessage: Equatable {
-    /// The worker is about to request the SMS. Delivery can succeed even when its reply is lost.
-    case smsRequested
+    /// The worker is about to request the code, by text or email. Delivery can succeed even when its reply is lost.
+    case requestingCode
 
     /// KAIST answered the code request with this reply. A refusal follows as a failure.
     case codeRequested(CodeRequestReply)
 
-    /// The text was requested. `automatic` says whether Messages supplies the code. `deadline` is when the
+    /// The code was requested. `automatic` says whether Messages supplies the code. `deadline` is when the
     /// worker stops accepting a code.
     case waitingForCode(automatic: Bool, unreadable: SMSReason?, deadline: Date?)
 
@@ -108,7 +115,7 @@ struct SignInSession: Equatable, CustomStringConvertible, CustomDebugStringConve
     var debugDescription: String { description }
 }
 
-/// Six digits from a KVPN text. A secret, so its description is redacted.
+/// Six digits from a KVPN text or email. A secret, so its description is redacted.
 struct SMSCode: Equatable, CustomStringConvertible, CustomDebugStringConvertible {
     let digits: String
 
@@ -126,8 +133,9 @@ struct SMSCode: Equatable, CustomStringConvertible, CustomDebugStringConvertible
 enum Effect: Equatable {
     case sendHelper(WorkID<HelperRequestWork>, HelperRequest)
 
-    /// The runner adds the password from its memory.
-    case startSignIn(WorkID<SignInWork>, Account, deadline: Date)
+    /// The runner adds the password from its memory. The delivery is this sign-in's, which differs from the saved
+    /// one after Send Code by Email.
+    case startSignIn(WorkID<SignInWork>, Account, CodeDelivery, deadline: Date)
     case submitCode(WorkID<SignInWork>, SMSCode)
     case confirmReplacement(WorkID<SignInWork>)
     case cancelSignIn(WorkID<SignInWork>)

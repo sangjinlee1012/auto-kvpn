@@ -169,7 +169,8 @@ struct SetupTests {
         #expect(fixture.controller.display.connection == .connected)
     }
 
-    @Test func automaticSMSOffIsSavedSkipsMessagesAndReachesTheNextSignIn() throws {
+    @Test(arguments: [CodeDelivery.typedSMS, .typedEmail])
+    func aTypedCodeIsSavedSkipsMessagesAndReachesTheNextSignIn(delivery: CodeDelivery) throws {
         let fixture = ControllerFixture()
         var messageChecks = 0
         let checks = SetupChecks(password: { _ in .readable }, messages: { messageChecks += 1; $0(.unreadable(.permission)) },
@@ -178,31 +179,51 @@ struct SetupTests {
         model.refresh()
         #expect(messageChecks == 1)
         #expect(model.readiness.summary == "1 problem: Full Disk Access off")
-        try model.setAutomaticSMS(false)
-        #expect(!fixture.saved.automaticSMS)
+        try model.setCodeDelivery(delivery)
+        #expect(fixture.saved.codeDelivery == delivery)
         #expect(messageChecks == 1)
         #expect(model.readiness.summary == "Ready")
         #expect(model.readiness.state(.messagesAccess) == .offByChoice)
         fixture.controller.connect()
-        #expect(fixture.authentication.settings?.automaticSMS == false)
+        #expect(fixture.authentication.settings?.codeDelivery == delivery)
     }
 
-    /// An Automatic SMS setting that cannot be saved keeps the saved value and says why in its item and the
+    /// A choice made while a sign-in runs leaves that sign-in as it is and reaches the next one.
+    @Test func aChoiceMadeDuringASignInAppliesFromTheNextOne() throws {
+        let fixture = ControllerFixture()
+        let checks = SetupChecks(password: { _ in .readable }, messages: { $0(.read(lastText: nil)) },
+                                 notifications: { $0(.enabled) })
+        let model = Self.model(fixture, checks: checks)
+        fixture.controller.connect()
+        #expect(fixture.authentication.settings?.codeDelivery == .automaticSMS)
+        let starts = fixture.authentication.starts
+        try model.setCodeDelivery(.typedEmail)
+        #expect(fixture.authentication.starts == starts)
+        guard case .signingIn(let signIn)? = fixture.controller.machine.requestedPhase else {
+            Issue.record("no sign-in runs")
+            return
+        }
+        #expect(signIn.delivery == .automaticSMS)
+        #expect(fixture.controller.machine.codeDelivery == .typedEmail)
+    }
+
+    /// A Verification code choice that cannot be saved keeps the saved value and says why in its item and the
     /// diagnostic messages. The next save that succeeds ends the sentence.
-    @Test func automaticSMSThatCannotBeSavedSaysWhy() throws {
+    @Test func aCodeDeliveryThatCannotBeSavedSaysWhy() throws {
         let fixture = ControllerFixture()
         let checks = SetupChecks(password: { _ in .readable }, messages: { $0(.read(lastText: nil)) },
                                  notifications: { $0(.enabled) })
         let model = Self.model(fixture, checks: checks)
         fixture.saveError = KVPNError.message("Preferences could not be written.")
-        #expect(throws: KVPNError.self) { try model.setAutomaticSMS(false) }
-        #expect(fixture.controller.settings.automaticSMS)
-        #expect(model.feedback[.automaticSMS]?.text == "Preferences could not be written.")
-        #expect(fixture.controller.activity.last?.hasSuffix("Automatic SMS could not be turned off: Preferences could not be written.") == true)
+        #expect(throws: KVPNError.self) { try model.setCodeDelivery(.typedEmail) }
+        #expect(fixture.controller.settings.codeDelivery == .automaticSMS)
+        #expect(fixture.controller.machine.codeDelivery == .automaticSMS)
+        #expect(model.feedback[.verificationCode]?.text == "Preferences could not be written.")
+        #expect(fixture.controller.activity.last?.hasSuffix("Verification code could not be set to Email, Typed: Preferences could not be written.") == true)
         fixture.saveError = nil
-        try model.setAutomaticSMS(false)
-        #expect(!fixture.saved.automaticSMS)
-        #expect(model.feedback[.automaticSMS] == nil)
+        try model.setCodeDelivery(.typedEmail)
+        #expect(fixture.saved.codeDelivery == .typedEmail)
+        #expect(model.feedback[.verificationCode] == nil)
     }
 
     @Test func deniedNotificationsDoNotBlockCompletedSetup() {
@@ -274,7 +295,7 @@ struct SetupTests {
         // Clear Activity reports its failure through the same call from its view.
         model.report("Saved activity could not be cleared.", in: .activity)
         fixture.saveError = KVPNError.message("Preferences could not be written.")
-        #expect(throws: KVPNError.self) { try model.setAutomaticSMS(false) }
+        #expect(throws: KVPNError.self) { try model.setCodeDelivery(.typedSMS) }
         fixture.saveError = nil
         #expect(Set(model.feedback.keys) == Set(FeedbackPlace.allCases))
         #expect(model.feedback[.testNotification]?.text == "macOS accepted the test. Look for a banner.")

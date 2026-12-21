@@ -28,11 +28,18 @@ def emit(value):
     print(json.dumps(value), flush=True)
 
 
-def obtain_code(send, expires_at, automatic=True):
-    """Request the SMS and return its code, read from Messages or typed in the app.
+# How the code of a sign-in arrives: the worker's `delivery` request field. The app's CodeDelivery has the same
+# set, which WorkerCodeTests in tests/WorkerCodeTests.swift checks in both directions. The value says what KAIST
+# is asked to send (CHANNELS) and whether Messages is read for it: only "automatic-sms" reads Messages.
+DELIVERIES = ("automatic-sms", "typed-sms", "typed-email")
+CHANNELS = {"automatic-sms": "sms", "typed-sms": "sms", "typed-email": "email"}
 
-    With `automatic` false, the person turned Automatic SMS off: Messages is not opened, and
-    only a typed code counts.
+
+def obtain_code(send, expires_at, delivery="automatic-sms"):
+    """Request one code from KAIST and return it, read from Messages or typed in the app.
+
+    `delivery` is one of DELIVERIES. Only with "automatic-sms" is Messages opened. With the two typed
+    deliveries only a typed code counts, and "typed-email" asks KAIST for an email instead of a text.
 
     A code is accepted until the attempt's end, `expires_at` in Unix seconds, so a text that
     arrives late still completes the sign-in. When Messages cannot be read, the code event
@@ -40,6 +47,7 @@ def obtain_code(send, expires_at, automatic=True):
     A code can be typed while Messages is read. The first code wins, a typed one in a tie, and a
     code read from Messages is announced with `code-read`, so the app sends no typed code after it.
     """
+    automatic = delivery == "automatic-sms"
     reader = SMSReader() if automatic else None
     sender = None
     mark = None
@@ -53,10 +61,10 @@ def obtain_code(send, expires_at, automatic=True):
             sender = None
             problem = error
     # Delivery can succeed even if its HTTP response is lost. Do not automatically repeat it.
-    emit({"event": "sms-requested"})
-    reply = send("sms")
+    emit({"event": "requesting-code"})
+    reply = send(CHANNELS[delivery])
     # KAIST's reply, redacted, so that the app keeps it with the sign-in's Activity row.
-    emit({"event": "code-requested", "delivery": "sms", "reply": reply.event()})
+    emit({"event": "code-requested", "delivery": CHANNELS[delivery], "reply": reply.event()})
     if reply.refused:
         raise CodeRequestRefused()
     emit(code_event(problem, expires_at) if automatic else typed_code_event(expires_at))
@@ -115,7 +123,7 @@ def code_event(problem, expires_at):
 
 
 def typed_code_event(expires_at):
-    """The code prompt with Automatic SMS off: only a typed code counts, and no reason applies."""
+    """The code prompt of a typed delivery: only a typed code counts, and no reason applies."""
     return {"event": "code", "automatic": False, "deadline": expires_at}
 
 
@@ -153,20 +161,20 @@ def main():
     output, one JSON event per line."""
     try:
         value = json.loads(sys.stdin.readline(16_384))
-        if not isinstance(value, dict) or set(value) != {"username", "password", "realm", "expires_at", "automatic_sms"}:
+        if not isinstance(value, dict) or set(value) != {"username", "password", "realm", "expires_at", "delivery"}:
             raise ValueError("Invalid account request")
         username = value["username"]
         password = value["password"]
         realm = value["realm"]
         expires_at = value["expires_at"]
-        automatic = value["automatic_sms"]
+        delivery = value["delivery"]
         if not isinstance(username, str) or not isinstance(password, str) or realm not in REALMS:
             raise ValueError("Invalid account")
-        if not isinstance(automatic, bool):
-            raise ValueError("Invalid Automatic SMS setting")
+        if delivery not in DELIVERIES:
+            raise ValueError("Invalid code delivery")
         if type(expires_at) not in (int, float) or not 0 < expires_at - time.time() < float("inf"):
             raise ValueError("Invalid sign-in deadline")
-        session = sign_in(Account(username, password, realm), lambda send: obtain_code(send, expires_at, automatic),
+        session = sign_in(Account(username, password, realm), lambda send: obtain_code(send, expires_at, delivery),
                           allow_replacement=lambda fields: confirm_replacement(expires_at, fields))
         emit({"event": "session", "cookie": session.dsid, "authenticated_at": session.authenticated_at,
               "lifetime": min(session.max_session_seconds or 36000, 36000),

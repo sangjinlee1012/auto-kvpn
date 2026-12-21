@@ -36,20 +36,25 @@ struct SettingsTests {
         #expect(AppearanceChoice.dark.appearance?.name == .darkAqua)
     }
 
-    /// Formats 1 and 2.0 are read with Automatic SMS on, 2.1 keeps its choice, and saving writes 2.1.
+    /// Formats 1 and 2.0 are read as the automatic SMS code, 2.1's switch off as the typed SMS code, 2.2 keeps its
+    /// choice, and saving writes 2.2 without the switch.
     @Test func existingSettingsKeepAccountAndIntentWhenUpgraded() throws {
         let formats = [#"{"username":"example","realm":"KAIST Members","desired":true,"signIns":[10,20,30]}"#,
                        #"{"formatVersion":2,"username":"example","realm":"KAIST Members","desired":true}"#,
-                       #"{"formatVersion":"2.1","username":"example","realm":"KAIST Members","desired":true,"automaticSMS":false}"#]
+                       #"{"formatVersion":"2.1","username":"example","realm":"KAIST Members","desired":true,"automaticSMS":true}"#,
+                       #"{"formatVersion":"2.1","username":"example","realm":"KAIST Members","desired":true,"automaticSMS":false}"#,
+                       #"{"formatVersion":"2.2","username":"example","realm":"KAIST Members","desired":true,"codeDelivery":"typed-email"}"#]
+        let deliveries: [CodeDelivery] = [.automaticSMS, .automaticSMS, .automaticSMS, .typedSMS, .typedEmail]
         for (index, text) in formats.enumerated() {
             let settings = try JSONDecoder().decode(AccountSettings.self, from: Data(text.utf8))
             #expect(settings.username == "example")
             #expect(settings.desired)
-            #expect(settings.automaticSMS == (index < 2))
+            #expect(settings.codeDelivery == deliveries[index])
             let saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as! [String: Any]
-            #expect(saved["formatVersion"] as? String == "2.1")
+            #expect(saved["formatVersion"] as? String == "2.2")
             #expect(saved["desired"] as? Bool == true)
-            #expect(saved["automaticSMS"] as? Bool == (index < 2))
+            #expect(saved["codeDelivery"] as? String == deliveries[index].rawValue)
+            #expect(saved["automaticSMS"] == nil)
             #expect(saved["signIns"] == nil)
         }
     }

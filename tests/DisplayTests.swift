@@ -36,8 +36,9 @@ struct DisplayTests {
         CodeWait(deadline: codeDeadline, prompt: promptID, textDueAt: now.addingTimeInterval(SignIn.textExpected), entry: entry)
     }
 
-    static func signingIn(_ step: SignInStep) -> Phase {
-        .signingIn(SignIn(id: signInID, startedAt: now, deadline: now.addingTimeInterval(SignIn.attemptLength), step: step))
+    static func signingIn(_ step: SignInStep, delivery: CodeDelivery = .automaticSMS) -> Phase {
+        .signingIn(SignIn(id: signInID, startedAt: now, delivery: delivery, deadline: now.addingTimeInterval(SignIn.attemptLength),
+                          step: step))
     }
 
     /// Every requested connection offers Save of another account unless an SMS is outstanding, and its end control.
@@ -70,21 +71,26 @@ struct DisplayTests {
             problem: nil, fix: nil, actions: [.enterCode(promptID)], end: .cancelSignIn, held: false),
         Row(name: "automatic code with a late text", phase: signingIn(.awaitingCode(Self.codeWait(.automatic(late: true)))),
             connection: .waiting, sentence: nil, problem: .signIn(.textNotArrived(deadline: codeDeadline)),
-            fix: .enterCode, actions: [.enterCode(promptID)], end: .cancelSignIn, held: false),
-        Row(name: "typed code", phase: signingIn(.awaitingCode(Self.codeWait(.manual(unreadable: nil)))),
+            fix: .enterCode, actions: [.enterCode(promptID), .sendCodeByEmail], end: .cancelSignIn, held: false),
+        Row(name: "typed code", phase: signingIn(.awaitingCode(Self.codeWait(.manual(unreadable: nil))), delivery: .typedSMS),
             connection: .actionRequired, sentence: nil, problem: .signIn(.codeNeeded(unreadable: nil)), fix: .enterCode,
-            actions: [.enterCode(promptID)], end: .cancelSignIn, held: false),
+            actions: [.enterCode(promptID), .sendCodeByEmail], end: .cancelSignIn, held: false),
+        // A sign-in that asked for an email names the email, and offers no second email.
+        Row(name: "typed email code",
+            phase: signingIn(.awaitingCode(Self.codeWait(.manual(unreadable: nil))), delivery: .typedEmail),
+            connection: .actionRequired, sentence: "Enter the code from the email that KAIST sent to your KAIST account's address.",
+            problem: .signIn(.emailCodeNeeded), fix: .enterCode, actions: [.enterCode(promptID)], end: .cancelSignIn, held: false),
         Row(name: "typed code without Messages access",
             phase: signingIn(.awaitingCode(Self.codeWait(.manual(unreadable: .permission)))),
             connection: .actionRequired, sentence: nil, problem: .signIn(.codeNeeded(unreadable: .permission)),
-            fix: .fullDiskAccess, actions: [.enterCode(promptID)], end: .cancelSignIn, held: false),
+            fix: .fullDiskAccess, actions: [.enterCode(promptID), .sendCodeByEmail], end: .cancelSignIn, held: false),
         Row(name: "consent", phase: signingIn(.awaitingConsent(Consent(deadline: codeDeadline))), connection: .actionRequired,
-            sentence: "Your SMS was verified. Replacing the active session ends that connection.",
+            sentence: "Your code was verified. Replacing the active session ends that connection.",
             problem: .signIn(.consentNeeded), fix: .replaceSession, actions: [.replaceOtherSession(signInID)], end: .keepOtherSession, held: false),
         Row(name: "finishing a code", phase: signingIn(.finishing(after: .code)), connection: .connecting,
-            sentence: "Verifying the SMS code.", problem: nil, fix: nil, actions: [], end: .cancelSignIn, held: false),
+            sentence: "Verifying the code.", problem: nil, fix: nil, actions: [], end: .cancelSignIn, held: false),
         Row(name: "finishing a consent", phase: signingIn(.finishing(after: .consent)), connection: .connecting,
-            sentence: "Finishing the verified sign-in and replacing the other session. No new SMS is needed.", problem: nil,
+            sentence: "Finishing the verified sign-in and replacing the other session. No new code is needed.", problem: nil,
             fix: nil, actions: [], end: .cancelSignIn, held: false),
         Row(name: "starting the tunnel", phase: .startingTunnel(TunnelStart(request: nil)), connection: .connecting,
             sentence: "Starting the tunnel.", problem: nil, fix: nil, actions: base, end: .disconnect, held: false),
@@ -98,7 +104,7 @@ struct DisplayTests {
             connection: .waiting, sentence: nil, problem: .serverUnreachable, fix: nil, actions: base.union([.retryNow]), end: .stopTrying, held: false),
         Row(name: "paused after the SMS", phase: .paused(Pause(problem: .signIn(.interruptedAfterSMS), since: now)),
             connection: .actionRequired, sentence: nil, problem: .signIn(.interruptedAfterSMS), fix: nil,
-            actions: base.union([.retryNow]), end: .stopTrying, held: false),
+            actions: base.union([.retryNow, .sendCodeByEmail]), end: .stopTrying, held: false),
         Row(name: "paused after an expired consent", phase: .paused(Pause(problem: .signIn(.consentExpired), since: now)),
             connection: .actionRequired, sentence: nil, problem: .signIn(.consentExpired), fix: .restartReplacement,
             actions: base.union([.signInAgain]), end: .stopTrying, held: false),
@@ -253,17 +259,19 @@ struct DisplayTests {
     /// The status view's one action row: the leading buttons in a fixed order, the end control alone at the trailing
     /// edge whenever it is offered, named by what ending costs, and at most one prominent button, the fix, which leads.
     @Test func eachStateShowsOneOrderedActionRow() {
-        let order = ["Enter Verification Code…", "Retry Now", "Request New Code", "Renew Session…", "Connect"]
+        let order = ["Enter Verification Code…", "Retry Now", "Request New Code", "Send Code by Email", "Renew Session…", "Connect"]
         let expected: [String: [String]] = [
             "observing": [],
             "rechecking a captive portal": ["Open Network Sign-in Page", "Retry Now"],
             "automatic code": ["Enter Verification Code…"],
-            "automatic code with a late text": ["Enter Verification Code…"],
-            "typed code without Messages access": ["Open Full Disk Access Settings…", "Enter Verification Code…"],
+            "automatic code with a late text": ["Enter Verification Code…", "Send Code by Email"],
+            "typed code": ["Enter Verification Code…", "Send Code by Email"],
+            "typed email code": ["Enter Verification Code…"],
+            "typed code without Messages access": ["Open Full Disk Access Settings…", "Enter Verification Code…", "Send Code by Email"],
             "consent": ["Replace Other Session"],
             "connected": ["Renew Session…"],
             "waiting for the server": ["Retry Now"],
-            "paused after the SMS": ["Request New Code"],
+            "paused after the SMS": ["Request New Code", "Send Code by Email"],
             "paused after an expired consent": ["Sign In Again"],
             "needs Keychain permission": ["Allow Keychain Access…"],
         ]
@@ -301,7 +309,7 @@ struct DisplayTests {
         let display = Display(Self.machine(Self.signingIn(.requestingSMS(at: Self.now))), at: Self.now)
         #expect(!display.actions.contains(.changeAccount))
         #expect(display.accountChangeRefusal
-                == "A sign-in is waiting for its SMS code. Save the new account after it finishes, or choose Cancel Sign-in first.")
+                == "A sign-in is waiting for its verification code. Save the new account after it finishes, or choose Cancel Sign-in first.")
         let consent = Display(Self.machine(Self.signingIn(.awaitingConsent(Consent(deadline: Self.codeDeadline)))), at: Self.now)
         #expect(consent.accountChangeRefusal?.hasSuffix(", or choose Keep Other Session first.") == true)
     }

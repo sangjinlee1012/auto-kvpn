@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Email codes.** **Settings → Setup → Verification code** replaces the **Automatic SMS** switch with one choice: **SMS, Automatic**, **SMS, Typed** (the switch turned off) or **Email, Typed**, with which KAIST sends each code to your KAIST account's email address and you type it. Auto KVPN reads no mail. The choice applies from the next sign-in or renewal. Based on a contribution by Dongju Choi. Not yet confirmed against KAIST.
+- **Send Code by Email.** Where a text did not come, during the code wait once you are asked to type and after a sign-in that ended on its code request, the status offers **Send Code by Email**: one new sign-in whose code comes by email. The setting stays as it is. Not yet confirmed against KAIST.
+- Sentences that hold for a code by text or by email say "code" or "verification code" instead of "SMS", such as "Verifying the code." and Activity's "Code request began".
+- KAIST's reply to a code request, kept in Activity as its shape, no longer keeps a text that holds an at sign, so an email address cannot be saved.
+- `preferences.json` is format 2.2, which holds the code's delivery. Versions 1.0.0 to 1.1.0 read it as the automatic SMS code.
+- Developers: the sign-in worker's request holds `delivery` in place of `automatic_sms`, and its event before the code request is `requesting-code`.
 - **Replace Other Session** answers KAIST's form completely: it selects the listed session and sends the form to the address it names. Before, a form that lists sessions was sent without a selection, which probably left the other session in place. This is not yet confirmed against KAIST. **Recent Diagnostic Messages** names the form's fields, never their values.
 
 ## 1.1.0 — 2026-12-10

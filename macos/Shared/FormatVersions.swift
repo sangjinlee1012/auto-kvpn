@@ -8,10 +8,11 @@ enum FormatVersions {
     /// The JSON lines between the app, the command's helper requests and the root helper.
     static let helperProtocol = FormatVersion(major: 2, minor: 0)
 
-    /// `preferences.json`: the account name, realm, saved Connect choice and Automatic SMS setting
-    /// (`AccountSettings`). Formats 1 and 2.0, which store an integer and have no Automatic SMS field, are
-    /// read. 2.1 has that optional field.
-    static let accountPreferences = FormatVersion(major: 2, minor: 1)
+    /// `preferences.json`: the account name, realm, saved Connect choice and how the verification code arrives
+    /// (`AccountSettings`). Formats 1 and 2.0, which store an integer and have no code setting, are read, and
+    /// so is 2.1, whose optional Automatic SMS switch chose between the automatic and the typed SMS code. 2.2
+    /// has the code delivery instead, which adds the email code.
+    static let accountPreferences = FormatVersion(major: 2, minor: 2)
 
     /// `activity.sqlite3`, as SQLite's `user_version`: the saved problems and renewals with their evidence.
     /// Versions 0 to 4 are upgraded in place. Version 5 holds each row's reply to its sign-in's code request.

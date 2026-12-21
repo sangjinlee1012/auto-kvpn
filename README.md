@@ -14,7 +14,7 @@ Auto KVPN is an independent project. It is not affiliated with or endorsed by KA
 
 - A Mac. Auto KVPN is developed and used on macOS 27 with Apple silicon. Other macOS versions and Intel Macs are untested: see [compatibility](docs/user/compatibility.md).
 - A KAIST VPN account. Check that unattended use fits KAIST's rules for your VPN account.
-- For automatic SMS codes: an iPhone with **Text Message Forwarding** to this Mac, and Full Disk Access for Auto KVPN. Without them you type each code. [What these grant](docs/user/usage.md#first-connection).
+- For automatic SMS codes: an iPhone with **Text Message Forwarding** to this Mac, and Full Disk Access for Auto KVPN. Without them you type each code, from the text or from an email that KAIST sends instead. [What these grant](docs/user/usage.md#first-connection).
 - Apple's Command Line Tools and Homebrew, because the app is built and signed on your Mac. No paid Apple Developer membership is needed. There is no prebuilt download.
 
 ## Install

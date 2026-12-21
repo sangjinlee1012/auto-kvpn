@@ -68,7 +68,8 @@ Each picture has the size the app gives the view: its content's own size, within
 | `status-connecting-*.png` | Connecting during a sign-in before its SMS request, with **Stop Trying** alone at the right of the action row |
 | `status-waiting-*.png` | Waiting while the internet does not answer, with **Open Network Settings…**, **Retry Now** and **Stop Trying** |
 | `status-code-wait-*.png` | Connecting in the first 20 s of the SMS code wait, with **Enter Verification Code…**, the deadline and **Cancel Sign-in** |
-| `status-waiting-for-sms-code-*.png` | **Waiting for the SMS code** in amber when the KVPN text is late, with **Enter Verification Code…**, the deadline and **Cancel Sign-in** |
+| `status-waiting-for-sms-code-*.png` | **Waiting for the SMS code** in amber when the KVPN text is late, with **Enter Verification Code…**, **Send Code by Email**, the deadline and **Cancel Sign-in** |
+| `status-email-code-*.png` | **Action required** in a sign-in that asked KAIST for an email, with **Enter Verification Code…** and no **Send Code by Email** |
 | `status-helper-stopped-*.png` | **Helper stopped** in amber, with **Restart Helper…** and **Retry Now** and no end control |
 | `status-reinstall-needed-*.png` | **Reinstall needed** in red, with the install command, **Open Installation Help** and **Retry Now** |
 | `status-connected-full-routes-*.png` | Connected with full routing: the traffic line for all internet traffic |
@@ -89,7 +90,8 @@ Each picture has the size the app gives the view: its content's own size, within
 | `history-events-folded-*.png`, `history-events-all-*.png` | A selected mark of six events: two listed with **Show all 6 events**, and all six with **Show fewer** |
 | `history-hover-merged-*.png` | The pointer on a merged mark while the recovery is selected: the lines preview the mark, not the selection |
 | `settings-setup-*.png`, `settings-general-*.png`, `settings-account-*.png`, `settings-activity-*.png` | Each tab at the height the window takes for it: Setup with mixed readiness states and its inline item actions, General with **Show Auto KVPN in** and **Appearance**, Account with a saved account, and Activity at its stated height with twenty saved entries, whose list scrolls with its scroller beside the entries |
-| `settings-setup-typed-*.png` | Setup with **Automatic SMS** off: its two checks, **Messages access** and **SMS code delivery**, are not shown |
+| `settings-setup-typed-*.png` | Setup with **Verification code** set to **SMS, Typed**: the two checks of the automatic code, **Messages access** and **SMS code delivery**, are not shown |
+| `settings-setup-email-*.png` | Setup with **Verification code** set to **Email, Typed** |
 | `settings-account-change-*.png` | Account after **Change Account or Password…**: the form under **Change the account or password**, with **Cancel** and **Save** |
 | `settings-account-keychain-*.png` | Account when the saved password needs permission: **Allow Keychain Access…** leads, and **Change Account or Password…** follows |
 | `settings-account-allowed-*.png` | Account after **Allow Keychain Access…**, one picture per outcome (`lasting`, `this-run-only`, `not-saved`, `denied`, `cancelled`, `missing`, `failed`), with its one sentence |

@@ -335,6 +335,10 @@ extension StatusSnapshot {
         if let retry = display.retryTitle, !shield.needsSetup {
             row.leading.append(ConnectionButton(title: retry, command: .act(.retryNow), prominent: false))
         }
+        // Where a text did not come, the code can be asked for by email, this once.
+        if let email = display.emailCodeTitle {
+            row.leading.append(ConnectionButton(title: email, command: .act(.sendCodeByEmail), prominent: false))
+        }
         if let times = display.renewableSession {
             row.leading.append(ConnectionButton(title: "Renew Session…", command: .act(.renewSession(times)), prominent: false))
         }

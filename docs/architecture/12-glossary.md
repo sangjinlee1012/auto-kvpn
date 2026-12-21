@@ -4,8 +4,11 @@
 | --- | --- |
 | KVPN | KAIST's VPN service, reached at `kvpn.kaist.ac.kr`. |
 | Session | What KAIST grants after a sign-in: a cookie that lets OpenConnect open the tunnel, for at most ten hours. |
-| Sign-in | KAIST's web sign-in with the password and an SMS code, run by the sign-in worker. Every sign-in requests a new code. |
-| SMS code, KVPN text | The one-time code KAIST sends by SMS from the KVPN sender. |
+| Sign-in | KAIST's web sign-in with the password and a verification code, run by the sign-in worker. Every sign-in requests a new code. |
+| Verification code | The one-time six-digit code of a sign-in, which KAIST sends by text or, when asked, by email. |
+| SMS code, KVPN text | The verification code KAIST sends by SMS from the KVPN sender, and the text that carries it. |
+| Email code | The verification code KAIST sends to the KAIST account's email address. It is always typed. |
+| Code delivery | How a sign-in's verification code arrives, the **Verification code** setting: **SMS, Automatic**, **SMS, Typed** or **Email, Typed**. |
 | Text Message Forwarding | The iPhone setting that copies texts to Messages on the Mac, where Auto KVPN reads the code. |
 | Renewal | A new sign-in that replaces the session: at expiry when KAIST ends it, or early by **Renew Session…**. |
 | Recovery | Restoring the tunnel after sleep, a network move or a failure, by resuming the held session first. |

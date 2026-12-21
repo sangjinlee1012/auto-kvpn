@@ -10,7 +10,7 @@ By category of arc42's quality model [Q42](https://quality.arc42.org), with the 
 | Category | Means here | Scenarios |
 | --- | --- | --- |
 | Reliable | Connected until Disconnect, through sleep, moves, renewal, restarts and upgrades | [The whole program](quality-scenarios/program.md), [Renewal](quality-scenarios/renewal.md), [Recovery](quality-scenarios/recovery.md), [Installation](quality-scenarios/installation.md) |
-| Operable | No person needed when the Mac is ready, and the one action named when one is | [Sign-in and SMS codes](quality-scenarios/sign-in.md), [Readiness and Setup](quality-scenarios/readiness.md) |
+| Operable | No person needed when the Mac is ready, and the one action named when one is | [Sign-in and verification codes](quality-scenarios/sign-in.md), [Readiness and Setup](quality-scenarios/readiness.md) |
 | Usable | Every state says what happens and who moves it on, in plain words | [Status and history](quality-scenarios/status.md) |
 | Secure | Secrets never leave their place, and root does only fixed operations | [The whole program](quality-scenarios/program.md), [Network setup](quality-scenarios/network.md) |
 | Safe | The Mac's network is left as it was | [Network setup](quality-scenarios/network.md) |
@@ -26,7 +26,7 @@ judge, or **Not checked yet:** with what would check it. Other pages link a scen
 | Page | Scope |
 | --- | --- |
 | [The whole program](quality-scenarios/program.md) | What holds everywhere. |
-| [Sign-in and SMS codes](quality-scenarios/sign-in.md) | The code exchange, the one step that can need a person. |
+| [Sign-in and verification codes](quality-scenarios/sign-in.md) | The code exchange, the one step that can need a person. |
 | [Renewal](quality-scenarios/renewal.md) | The ten-hour session end, the one planned interruption. |
 | [Recovery](quality-scenarios/recovery.md) | Sleep, network moves and failures, the unplanned interruptions. |
 | [Network setup](quality-scenarios/network.md) | The helper's routes and DNS, which change the Mac's network as root. |

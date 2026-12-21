@@ -10,6 +10,7 @@ extension Machine {
         // Facts first. A helper reply updates what is known about the helper in every state.
         let failureBefore = helper.status?.network.failure
         var effects = observeFacts(event, at: now)
+        if case .codeDeliverySaved(let delivery) = event { codeDelivery = delivery }
         switch connection {
         case .off(let off):
             effects += handleOff(off, event, at: now)
@@ -17,7 +18,12 @@ extension Machine {
             effects += handleDisconnecting(stopping, event, at: now)
         case .requested:
             effects += handleCommon(event, failureBefore: failureBefore, at: now) ?? handlePhase(event, at: now)
-            if case .requested = connection { effects += followRenewal(at: now) }
+            if case .requested = connection {
+                effects += followRenewal(at: now)
+                // A working tunnel needs no sign-in, so an email code asked for before it does not wait for the
+                // next renewal.
+                if tunnel != nil { request.emailOnce = false }
+            }
         }
         return effects
     }
@@ -346,6 +352,7 @@ extension Machine {
         }
         if case .signingIn(let signIn) = phase, signIn.smsRequested { return [] }
         account = saved
+        request.emailOnce = false
         var effects = cancelWork() + endRenewal()
         if passwordGiven {
             request.credential = .held
@@ -402,6 +409,10 @@ extension Machine {
         case .waiting(let wait):
             return waiting(wait, event, at: now)
         case .paused:
+            if event == .sendCodeByEmail, offersEmailCode(at: now) {
+                request.emailOnce = true
+                return retry(at: now)
+            }
             return event == .retryNow ? retry(at: now) : []
         case .needsKeychainPermission:
             return event == .retryNow ? retry(at: now) : []
@@ -644,8 +655,27 @@ extension SessionStatus {
     }
 }
 
+extension Machine {
+    /// Whether Send Code by Email is offered: where a code that KAIST was asked to text did not come, or may not
+    /// have. During a code wait that is once the person is asked to type, at once for a typed code and when the
+    /// text is late for an automatic one. After the sign-in ended it is a pause whose failure followed a code
+    /// request, while the saved delivery is a text, because Request New Code already asks for an email otherwise.
+    func offersEmailCode(at now: Date) -> Bool {
+        switch requestedPhase {
+        case .signingIn(let signIn)?:
+            guard case .awaitingCode(let wait) = signIn.step, !signIn.delivery.byEmail, now < wait.deadline else { return false }
+            return wait.entry != .automatic(late: false)
+        case .paused(let pause)?:
+            guard case .signIn(let failure) = pause.problem else { return false }
+            return failure.followsCodeRequest && !codeDelivery.byEmail
+        default:
+            return false
+        }
+    }
+}
+
 extension SignIn {
-    /// The sign-in failure when sleep or a network change interrupts it after its SMS request.
+    /// The sign-in failure when sleep or a network change interrupts it after its code request.
     var interruption: SignInFailure {
         if case .awaitingConsent = step { return .consentInterrupted }
         return .interruptedAfterSMS
@@ -657,7 +687,8 @@ extension SignIn {
         switch step {
         case .awaitingCode(let wait):
             switch wait.entry {
-            case .manual(let reason): return .signIn(.codeNeeded(unreadable: reason))
+            case .manual(let reason):
+                return delivery.byEmail ? .signIn(.emailCodeNeeded) : .signIn(.codeNeeded(unreadable: reason))
             case .automatic(late: true): return .signIn(.textNotArrived(deadline: wait.deadline))
             case .automatic(late: false): return nil
             }

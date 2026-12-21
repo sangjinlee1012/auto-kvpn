@@ -35,7 +35,7 @@ What each building block keeps on the Mac, and where.
 
 | Location | Owner | Holds |
 | --- | --- | --- |
-| `~/Library/Application Support/auto-kvpn/preferences.json` | App | Account name, realm, the saved Connect choice, the **Automatic SMS** setting and its format version, 2.1. Formats 1 and 2.0 are read. Another major version is refused by name, and unknown or damaged files are kept and reported, never overwritten. |
+| `~/Library/Application Support/auto-kvpn/preferences.json` | App | Account name, realm, the saved Connect choice, the **Verification code** setting and its format version, 2.2. Formats 1, 2.0 and 2.1 are read. Another major version is refused by name, and unknown or damaged files are kept and reported, never overwritten. |
 | `~/Library/Application Support/auto-kvpn/activity.sqlite3` | App | Saved Activity: problems and renewals with their stages, outcomes and KAIST's redacted reply to the code request, for 30 days or 1,000 entries, unresolved entries kept first. One writer on a background queue. A storage error leaves the connection working. |
 | `~/Library/Preferences/local.auto-kvpn.app.plist` | App | Where the app is shown, the icon style, the statistics refresh interval and the status window's frame |
 | Login Keychain | App | The KAIST password |

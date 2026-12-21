@@ -18,7 +18,7 @@ enum PasswordCheck: Equatable {
 struct ReadinessChecks: Equatable {
     /// Whether the saved KAIST password reads without a Keychain dialog.
     var password: PasswordCheck?
-    /// One `kvpn_sms.py --check`. Nil also while Automatic SMS is off, because Messages is then not read.
+    /// One `kvpn_sms.py --check`. Nil also with a typed code delivery, because Messages is then not read.
     var messages: MessagesCheck?
     var notifications = AlertAvailability.checking
 }
@@ -54,14 +54,16 @@ struct Readiness: Equatable {
         case messagesAccess
         case codeDelivery
         case notifications
-        case automaticSMS
+        /// The setting of how the verification code arrives (`CodeDelivery`).
+        case verificationCode
 
         /// The items Setup lists at its first level, in order. Each item is listed once, here or as a part.
-        static let listed: [Item] = [.helper, .password, .notifications, .automaticSMS]
+        static let listed: [Item] = [.helper, .password, .notifications, .verificationCode]
 
-        /// The items this one needs, which Setup shows under it while it is on. Automatic SMS is the one setting, and
-        /// Messages access and SMS code delivery are what it needs, so they are not settings of their own.
-        var parts: [Item] { self == .automaticSMS ? [.messagesAccess, .codeDelivery] : [] }
+        /// The items this one needs, which Setup shows under it while they apply. Verification code is the one
+        /// setting, and Messages access and SMS code delivery are what its automatic SMS choice needs, so they are
+        /// not settings of their own.
+        var parts: [Item] { self == .verificationCode ? [.messagesAccess, .codeDelivery] : [] }
 
         /// The item's name in Setup. A name says what is checked, in the words of the status sentences, such as
         /// "KVPN text" for the SMS that carries KAIST's sign-in code.
@@ -72,7 +74,7 @@ struct Readiness: Equatable {
             case .messagesAccess: return "Messages access"
             case .codeDelivery: return "SMS code delivery"
             case .notifications: return "Notifications"
-            case .automaticSMS: return "Automatic SMS"
+            case .verificationCode: return "Verification code"
             }
         }
 
@@ -84,7 +86,7 @@ struct Readiness: Equatable {
             case .messagesAccess: return "Full Disk Access lets Auto KVPN read the KVPN text with the code in Messages."
             case .codeDelivery: return "The KVPN text with each sign-in code must reach Messages on this Mac."
             case .notifications: return "An alert tells you when Auto KVPN needs you."
-            case .automaticSMS: return "Each sign-in reads its code from Messages, so nobody has to type it."
+            case .verificationCode: return "Each sign-in needs a code from KAIST, read from Messages or typed."
             }
         }
     }
@@ -105,7 +107,7 @@ struct Readiness: Equatable {
         /// Not counted, because that other item already is.
         case unknown(String)
         case problem(Shortfall)
-        /// The person turned Automatic SMS off, so this item is not needed and is not a problem.
+        /// The person chose a typed code, so this item is not needed and is not a problem.
         case offByChoice
     }
 
@@ -163,9 +165,7 @@ struct Readiness: Equatable {
         case .checking: return "Checking. " + item.purpose
         case .ready(let detail), .unknown(let detail): return detail
         case .problem(let shortfall): return shortfall.detail
-        case .offByChoice:
-            return item == .automaticSMS ? "Off by choice. Each sign-in asks you to type the code from the KVPN text."
-                : "Off by choice. Not needed while you type the codes."
+        case .offByChoice: return "Off by choice. Not needed while you type the codes."
         }
     }
 
@@ -183,12 +183,11 @@ struct Readiness: Equatable {
         let password = Self.password(machine, settings: settings, saved: checks.password, unsaved: unsavedPassword)
         states[.password] = password.state
         states[.notifications] = Self.notifications(checks.notifications)
-        if settings.automaticSMS {
-            states[.automaticSMS] = .ready("On. Each sign-in reads the code from Messages on this Mac.")
+        states[.verificationCode] = .ready(settings.codeDelivery.detail)
+        if settings.codeDelivery.readsMessages {
             states[.messagesAccess] = Self.messagesAccess(checks.messages)
             states[.codeDelivery] = Self.codeDelivery(checks.messages, requested: machine.requestedText, now: now)
         } else {
-            states[.automaticSMS] = .offByChoice
             states[.messagesAccess] = .offByChoice
             states[.codeDelivery] = .offByChoice
         }

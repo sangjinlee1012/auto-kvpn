@@ -51,8 +51,8 @@ func machine(_ phase: Phase?, renewal: Bool = false) -> Machine {
     return machine
 }
 
-func signingIn(_ step: SignInStep) -> Phase {
-    .signingIn(SignIn(id: WorkID(value: 7), startedAt: now.addingTimeInterval(-40),
+func signingIn(_ step: SignInStep, delivery: CodeDelivery = .automaticSMS) -> Phase {
+    .signingIn(SignIn(id: WorkID(value: 7), startedAt: now.addingTimeInterval(-40), delivery: delivery,
                       deadline: now.addingTimeInterval(SignIn.attemptLength - 40), step: step))
 }
 
@@ -64,7 +64,7 @@ func readiness(_ problem: (Readiness.Item, Readiness.State)? = nil) -> Readiness
     var states: [Readiness.Item: Readiness.State] = [
         .helper: .ready("Installed and running."), .password: .ready("student, KAIST Members."),
         .messagesAccess: .ready("Full Disk Access is on."), .codeDelivery: .ready("Last KVPN text received 9 h ago."),
-        .notifications: .ready("Alerts on."), .automaticSMS: .ready("On."),
+        .notifications: .ready("Alerts on."), .verificationCode: .ready(CodeDelivery.automaticSMS.detail),
     ]
     if let problem { states[problem.0] = problem.1 }
     return Readiness(states: states)
@@ -275,6 +275,10 @@ struct RenderViews {
             ("status-waiting", snapshot(offline)),
             ("status-code-wait", snapshot(codeWait)),
             ("status-waiting-for-sms-code", snapshot(lateText)),
+            // A sign-in that asked KAIST for an email: the code is typed, and no second email is offered.
+            ("status-email-code", snapshot(machine(signingIn(.awaitingCode(CodeWait(
+                deadline: now.addingTimeInterval(SignIn.attemptLength - 40), prompt: WorkID(value: 8),
+                textDueAt: now.addingTimeInterval(-20), entry: .manual(unreadable: nil))), delivery: .typedEmail)))),
             ("status-helper-stopped", snapshot(helperStopped)),
             ("status-reinstall-needed", snapshot(reinstall)),
             ("status-action-required-widest-row", snapshot(typedWithoutMessages)),
@@ -368,10 +372,10 @@ struct RenderViews {
             try render(SettingsView(model: setup, preferences: preferences, activityStore: store, maxHeight: room),
                        named: "settings-\(tab)", in: folder)
         }
-        // Setup with Automatic SMS off: the switch's two checks are not shown.
+        // Setup with a typed SMS code: the two checks of the automatic code are not shown.
         var typed = AccountSettings(username: "student")
         typed.desired = false
-        typed.automaticSMS = false
+        typed.codeDelivery = .typedSMS
         let typedSetup = standInSetup(standInController(typed),
                                       checks: SetupChecks(password: { _ in .readable }, messages: { $0(.read(lastText: nil)) },
                                                           notifications: { $0(.enabled) }))
@@ -379,6 +383,15 @@ struct RenderViews {
         typedSetup.tab = "setup"
         try render(SettingsView(model: typedSetup, preferences: preferences, activityStore: store, maxHeight: room),
                    named: "settings-setup-typed", in: folder)
+        // Setup with the email code chosen.
+        typed.codeDelivery = .typedEmail
+        let emailSetup = standInSetup(standInController(typed),
+                                      checks: SetupChecks(password: { _ in .readable }, messages: { $0(.read(lastText: nil)) },
+                                                          notifications: { $0(.enabled) }))
+        emailSetup.refresh()
+        emailSetup.tab = "setup"
+        try render(SettingsView(model: emailSetup, preferences: preferences, activityStore: store, maxHeight: room),
+                   named: "settings-setup-email", in: folder)
         // Account after Change Account or Password…: the form under its own heading, with Cancel and Save.
         try render(AccountView(model: setup, editing: true).padding(.horizontal, SettingsLayout.pageMargin)
                        .padding(.vertical, SettingsLayout.pageVerticalMargin).frame(width: SettingsLayout.width),

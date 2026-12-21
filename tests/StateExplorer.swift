@@ -185,7 +185,7 @@ struct StateExplorer {
 
     /// The messages a sign-in worker can send, with deadlines from `now`.
     static func workerMessages(at now: Date) -> [WorkerMessage] {
-        [.smsRequested,
+        [.requestingCode,
          .waitingForCode(automatic: true, unreadable: nil, deadline: nil),
          .waitingForCode(automatic: false, unreadable: nil, deadline: nil),
          .waitingForCode(automatic: false, unreadable: .permission, deadline: nil),
@@ -294,6 +294,7 @@ struct StateExplorer {
             parts.append("requested " + phase(request.phase))
             parts.append("credential:" + credential(request.credential))
             parts.append("renewal:" + (request.renewal.map { "\($0.trigger) action:\($0.neededAction)" } ?? "-"))
+            parts.append("emailOnce:\(request.emailOnce)")
         }
         if let status = machine.helper.status {
             parts.append("helper transport:\(status.transport.id != nil) session:\(status.session.kind) network:\(sanitize("\(status.network)"))")
@@ -315,6 +316,7 @@ struct StateExplorer {
         case .connect: return "connect"
         case .end(let control): return control.title
         case .retryNow: return "retry"
+        case .sendCodeByEmail: return "emailCode"
         case .signInAgain: return "signInAgain"
         case .renewSession: return "renew"
         case .replaceOtherSession: return "replace"
@@ -333,12 +335,13 @@ struct StateExplorer {
             return "recovering \(recovery.cause) request:\(recovery.request != nil) retry:\(recovery.retryAt != nil)"
         case .closingSession(let closing): return "closingSession \(closing.reason) stop:\(closing.stop != nil)"
         case .signingIn(let signIn):
+            let delivery = signIn.delivery.rawValue
             switch signIn.step {
-            case .started: return "signingIn started"
-            case .requestingSMS: return "signingIn requestingSMS"
-            case .awaitingCode(let wait): return "signingIn awaitingCode \(wait.entry)"
-            case .awaitingConsent: return "signingIn awaitingConsent"
-            case .finishing(let after): return "signingIn finishing \(after)"
+            case .started: return "signingIn \(delivery) started"
+            case .requestingSMS: return "signingIn \(delivery) requestingSMS"
+            case .awaitingCode(let wait): return "signingIn \(delivery) awaitingCode \(wait.entry)"
+            case .awaitingConsent: return "signingIn \(delivery) awaitingConsent"
+            case .finishing(let after): return "signingIn \(delivery) finishing \(after)"
             }
         case .startingTunnel(let start): return "startingTunnel request:\(start.request != nil)"
         case .verifying(let verifying): return "verifying inFlight:\(verifying.probe.inFlight != nil) missed:\(verifying.probe.missedOnce)"
@@ -408,7 +411,7 @@ extension SessionStatus {
 /// and the event itself when it reaches the machine.
 struct ExploredControl: Equatable {
     enum Kind: Equatable {
-        case connect, end, retry, renew, replace, enterCode
+        case connect, end, retry, emailCode, renew, replace, enterCode
         /// A fix that opens a setting, a page or a macOS dialog outside the machine.
         case outside(Fix)
     }
@@ -427,6 +430,8 @@ struct ExploredControl: Equatable {
             case .act(.end): return ExploredControl(title: button.title, kind: .end, event: .disconnect(.saved))
             case .act(.retryNow), .act(.signInAgain):
                 return ExploredControl(title: button.title, kind: .retry, event: .retryNow)
+            case .act(.sendCodeByEmail):
+                return ExploredControl(title: button.title, kind: .emailCode, event: .sendCodeByEmail)
             case .act(.renewSession(let times)):
                 return ExploredControl(title: button.title, kind: .renew, event: .renewSession(times))
             case .act(.replaceOtherSession(let id)):
@@ -483,6 +488,15 @@ extension StateExplorer {
         switch event {
         case .worker(_, let message):
             guard case .signingIn(let signIn)? = machine.requestedPhase else { return true }
+            // Only the automatic SMS code reads Messages: a typed delivery's worker never says that Messages
+            // supplies the code, that it cannot, or that it did.
+            if !signIn.delivery.readsMessages {
+                switch message {
+                case .codeRead: return false
+                case .waitingForCode(let automatic, let unreadable, _) where automatic || unreadable != nil: return false
+                default: break
+                }
+            }
             return plausible(message, after: signIn.step)
         case .helperReplied(_, .status(let status)):
             // An incompatible helper answers in this app's version only after a reinstall, which is the person's.
@@ -506,7 +520,7 @@ extension StateExplorer {
     /// read, a changed reason only while reading can resume, and a session only after a code or a consent.
     static func plausible(_ message: WorkerMessage, after step: SignInStep) -> Bool {
         switch (step, message) {
-        case (.started, .smsRequested), (.started, .failed): return true
+        case (.started, .requestingCode), (.started, .failed): return true
         case (.requestingSMS, .waitingForCode), (.requestingSMS, .failed): return true
         case (.awaitingCode(let wait), .codeRead): return !isManual(wait.entry)
         case (.awaitingCode(let wait), .waitingForCode(let automatic, _, _)):

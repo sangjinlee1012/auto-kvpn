@@ -22,10 +22,13 @@ extension Machine {
         case .held:
             let id: WorkID<SignInWork> = ids.next()
             let deadline = now.addingTimeInterval(SignIn.attemptLength)
-            phase = .signingIn(SignIn(id: id, startedAt: now, deadline: deadline, step: .started))
+            // Send Code by Email holds for the one sign-in that starts next.
+            let delivery = request.emailOnce ? CodeDelivery.typedEmail : codeDelivery
+            request.emailOnce = false
+            phase = .signingIn(SignIn(id: id, startedAt: now, delivery: delivery, deadline: deadline, step: .started))
             request.codeRequest = nil
             return milestone(.credentialsReady, at: now) + milestone(.signInStarted, at: now)
-                + [.startSignIn(id, account, deadline: deadline)]
+                + [.startSignIn(id, account, delivery, deadline: deadline)]
         }
     }
 
@@ -123,6 +126,14 @@ extension Machine {
             // A typed code is the person's action, also while Messages was still read.
             return [.submitCode(signIn.id, code)] + renewalNeededAction()
 
+        case .sendCodeByEmail:
+            // The text did not come, so this sign-in ends and a new one asks KAIST for an email. The path is
+            // checked first, as before every sign-in.
+            guard offersEmailCode(at: now) else { return [] }
+            request.emailOnce = true
+            let effects: [Effect] = [.cancelSignIn(signIn.id)] + renewalNeededAction()
+            return effects + checkPath(rechecking: nil)
+
         case .replaceOtherSession(let id) where id == signIn.id:
             guard case .awaitingConsent(let consent) = signIn.step, now < consent.deadline else { return [] }
             signIn.step = .finishing(after: .consent)
@@ -164,7 +175,7 @@ extension Machine {
     private mutating func workerMessage(_ message: WorkerMessage, _ signIn: SignIn, at now: Date) -> [Effect] {
         var signIn = signIn
         switch message {
-        case .smsRequested:
+        case .requestingCode:
             if case .started = signIn.step { signIn.step = .requestingSMS(at: now) }
             phase = .signingIn(signIn)
             return milestone(.smsRequested, at: now)
@@ -277,7 +288,7 @@ extension Machine {
             requestedText = .missing(since: now)
             return .codeTimedOut(unreadable: nil)
         case .manual(nil):
-            // Automatic SMS is off by choice, so no text was expected on this Mac.
+            // The delivery is a typed one by choice, so no code was expected to reach this Mac by itself.
             return .codeNotEntered
         case .manual(let reason?):
             return .codeTimedOut(unreadable: reason)

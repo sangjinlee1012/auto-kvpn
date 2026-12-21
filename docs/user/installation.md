@@ -75,7 +75,7 @@ A failure while replacing the system payload restores the previous app, helper a
 
 If recovery fails, the installer reports the retained staging directory under `/Library/PrivilegedHelperTools/auto-kvpn-install.*`. Do not delete it until recovery is complete. Rerunning the installer is the normal recovery path. If the system payload installed successfully but the login item could not start, fix the reported error and rerun installation. Power loss or a forced process kill cannot run the rollback handler. Those cases may require reinstalling from the checkout or recovering the retained files with administrator assistance.
 
-There is no one-click downgrade. Check the selected tag's settings format and platform requirements, and keep a backup of `preferences.json`. Releases before 1.0.0 cannot read the current settings format, 2.1.
+There is no one-click downgrade. Check the selected tag's settings format and platform requirements, and keep a backup of `preferences.json`. Releases before 1.0.0 cannot read the current settings format, 2.2. Versions 1.0.0 to 1.1.0 read it without the **Verification code** choice, which they take as the automatic SMS code.
 
 ## Uninstall
 
@@ -112,7 +112,7 @@ The signing identity is not the KAIST password. Keep it if you may reinstall. Fi
 | `~/Library/LaunchAgents/local.auto-kvpn.app.plist` | Starts the app after login and unexpected exits |
 | `~/.local/bin/auto-kvpn` | Link to the installed command |
 | `~/Library/Application Support/auto-kvpn/activity.sqlite3` | On-device connection activity. Up to 30 days and 1,000 entries. Clear it from Settings → Activity. |
-| `~/Library/Application Support/auto-kvpn/preferences.json` | Account name, realm, connection choice, the **Automatic SMS** setting and format version. No password, cookie or SMS code. |
+| `~/Library/Application Support/auto-kvpn/preferences.json` | Account name, realm, connection choice, the **Verification code** setting and format version. No password, cookie or SMS code. |
 | `~/Library/Preferences/local.auto-kvpn.app.plist` | Where the app is shown, the status icon style, the display refresh interval, the status window's place and Settings window restoration. No credentials. |
 | Login Keychain | KAIST password and the separate local signing identity |
 

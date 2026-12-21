@@ -388,7 +388,7 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
             alert.alertStyle = .warning
             alert.messageText = "Renew KVPN Session?"
             alert.informativeText = "Starts a new session now. SSH connections and transfers through KVPN may be interrupted. "
-                + "The new sign-in requests a new SMS code."
+                + "The new sign-in requests a new verification code."
             alert.addButton(withTitle: "Cancel")
             alert.addButton(withTitle: "Renew Session")
             guard keepingPanelOpen({ confirmRenewal(alert) }) else { return }

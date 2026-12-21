@@ -86,12 +86,12 @@ stateDiagram-v2
   Waiting --> WaitingFor: end control
   Waiting --> ActionRequired: Connect, end control
   WaitingFor --> Disconnecting: Retry Now, end control
-  WaitingFor --> Connecting: Connect, Enter Verification Code…, Retry Now
-  WaitingFor --> Renewing: Enter Verification Code…, Retry Now
+  WaitingFor --> Connecting: Connect, Enter Verification Code…, Retry Now, Send Code by Email
+  WaitingFor --> Renewing: Enter Verification Code…, Retry Now, Send Code by Email
   WaitingFor --> ActionRequired: Connect, end control
   ActionRequired --> Disconnecting: Retry Now, end control
-  ActionRequired --> Connecting: Allow Keychain Access…, Connect, Enter Verification Code…, Replace Other Session, Request New Code, Retry Now, Save in Account, Sign In Again
-  ActionRequired --> Renewing: Allow Keychain Access…, Connect, Enter Verification Code…, Replace Other Session, Request New Code, Retry Now, Save in Account, Sign In Again
+  ActionRequired --> Connecting: Allow Keychain Access…, Connect, Enter Verification Code…, Replace Other Session, Request New Code, Retry Now, Save in Account, Send Code by Email, Sign In Again
+  ActionRequired --> Renewing: Allow Keychain Access…, Connect, Enter Verification Code…, Replace Other Session, Request New Code, Retry Now, Save in Account, Send Code by Email, Sign In Again
   ActionRequired --> Waiting: Connect, Retry Now
   ActionRequired --> WaitingFor: end control
   Connected --> Disconnecting: end control
@@ -178,7 +178,7 @@ The status panel, the menu bar icon, Settings, notifications and `auto-kvpn stat
 
 The sign-in worker follows KAIST's web sign-in in [`kvpn_gateway.py`](../../signin/kvpn_gateway.py) and reports each step to the app. It announces the SMS request before making it, because the text may arrive even if the reply is lost. From that moment every failure pauses automatic sign-in instead of retrying, so that one problem cannot send many texts, and no control may start another sign-in. It then sends KAIST's redacted reply (`CodeRequestReply`) in `code-requested`, which the app saves with the sign-in's Activity row. A reply that refuses unambiguously ends the sign-in with the error kind `code-refused`.
 
-The code comes from Messages when the app has Full Disk Access: [`kvpn_sms.py`](../../signin/kvpn_sms.py) reads the Messages database read-only every two seconds and takes the newest code from the KVPN sender that arrived after the request. Without access, when the sender is not known, or with **Automatic SMS** off, the app asks the person to type it. A typed code is accepted during the whole wait, also while Messages is read: the worker takes whichever code comes first and announces a code it read with `code-read`, so the app sends no typed code after it. When no text has reached the Mac 20 s after the request (`SignIn.textExpected`), the machine marks the wait late on its one timer, and the panel asks for the code from the iPhone. Automatic reading and typing share one deadline, the end of the whole attempt, five minutes after it started.
+The code comes from Messages when the app has Full Disk Access: [`kvpn_sms.py`](../../signin/kvpn_sms.py) reads the Messages database read-only every two seconds and takes the newest code from the KVPN sender that arrived after the request. Without access, when the sender is not known, or with a typed delivery (`CodeDelivery`), the app asks the person to type it. With the email delivery the worker asks KAIST for an email instead of a text and never opens Messages. **Send Code by Email** ends a sign-in whose text did not come and starts one with the email delivery, once (`Machine.offersEmailCode`, `Requested.emailOnce`). A typed code is accepted during the whole wait, also while Messages is read: the worker takes whichever code comes first and announces a code it read with `code-read`, so the app sends no typed code after it. When no text has reached the Mac 20 s after the request (`SignIn.textExpected`), the machine marks the wait late on its one timer, and the panel asks for the code from the iPhone. Automatic reading and typing share one deadline, the end of the whole attempt, five minutes after it started.
 
 When KAIST reports another active session, the worker stops inside its verified exchange and asks for consent. **Replace Other Session** sends an explicit confirmation through the worker's input and the same sign-in continues without a second SMS. The worker answers the form KAIST showed: it posts the hidden fields, the continue button and the first listed session to the form's own address, which must be the gateway's. A page without such a form stops the sign-in with `confirmation-form` before consent is asked. Consent is never given at worker start, saved, or inferred.
 

@@ -13,7 +13,7 @@ struct WorkerCodeTests {
         sys.path.insert(0, sys.argv[1])
         import auth_worker, kvpn_gateway, kvpn_sms
         print(json.dumps({"steps": kvpn_gateway.GATEWAY_STEPS, "reasons": kvpn_sms.REASONS,
-                          "kinds": auth_worker.ERROR_KINDS}))
+                          "kinds": auth_worker.ERROR_KINDS, "deliveries": auth_worker.DELIVERIES}))
         """
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
@@ -34,5 +34,6 @@ struct WorkerCodeTests {
         #expect(python["steps"] == steps)
         #expect(python["reasons"] == Set(SMSReason.allCases.map(\.rawValue)))
         #expect(python["kinds"] == Set(WorkerErrorKind.allCases.map(\.rawValue)))
+        #expect(python["deliveries"] == Set(CodeDelivery.allCases.map(\.rawValue)))
     }
 }

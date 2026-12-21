@@ -37,7 +37,7 @@ struct ReachableStatesTests {
     }
 
     /// The names of controls a sentence can tell the person to choose.
-    static let controlNames = ["Connect", "Disconnect", "Retry Now", "Request New Code", "Sign In Again", "Stop Trying",
+    static let controlNames = ["Connect", "Disconnect", "Retry Now", "Request New Code", "Send Code by Email", "Sign In Again", "Stop Trying",
                                "Cancel Sign-in", "Keep Other Session", "Replace Other Session", "Enter Verification Code",
                                "Renew Session", "Allow Keychain Access", "Open Account Settings", "Open Network Settings",
                                "Open Full Disk Access Settings", "Restart Helper", "Open Installation Help"]

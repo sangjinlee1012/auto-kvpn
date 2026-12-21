@@ -146,7 +146,8 @@ struct PresencePicker: View {
 }
 
 /// The one readiness list: every item with its state and its fix, then Connect. An item's parts sit
-/// indented under it and show only while it is on, as Messages access and SMS code delivery under Automatic SMS.
+/// indented under it and show only while they apply, as Messages access and SMS code delivery under Verification
+/// code while its choice is the automatic SMS code.
 /// The list's rows and the footer share one trailing edge.
 struct SetupView: View {
     @ObservedObject var model: SetupModel
@@ -158,10 +159,8 @@ struct SetupView: View {
                 Text(readiness.summary).textRole(.sectionHeading).accessibilityAddTraits(.isHeader)
                 ForEach(Readiness.Item.listed, id: \.self) { item in
                     row(item, readiness)
-                    if readiness.state(item) != .offByChoice {
-                        ForEach(item.parts, id: \.self) { part in
-                            row(part, readiness).padding(.leading, SetupView.partIndent)
-                        }
+                    ForEach(item.parts.filter { readiness.state($0) != .offByChoice }, id: \.self) { part in
+                        row(part, readiness).padding(.leading, SetupView.partIndent)
                     }
                 }
             }
@@ -205,7 +204,7 @@ struct SetupView: View {
                     if let fix = readiness.fix(item) { Button(fix.title) { model.perform(fix) }.inlineAction() }
                     actions(item)
                 }.reservesInlineActionHeight()
-                // An item's feedback, the test's result or why Automatic SMS was not saved, stands in its own
+                // An item's feedback, the test's result or why the code's delivery was not saved, stands in its own
                 // sentence for its lifetime, so no row moves and no room waits empty under it.
                 FeedbackSentence(feedback: feedback(item), resting: readiness.detail(item), role: .note)
                     .foregroundStyle(.secondary)
@@ -218,18 +217,19 @@ struct SetupView: View {
     private func feedback(_ item: Readiness.Item) -> Feedback? {
         switch item {
         case .notifications: return model.feedback[.testNotification]
-        case .automaticSMS: return model.feedback[.automaticSMS]
+        case .verificationCode: return model.feedback[.verificationCode]
         default: return nil
         }
     }
 
     @ViewBuilder private func actions(_ item: Readiness.Item) -> some View {
         switch item {
-        case .automaticSMS:
-            // A setting that could not be saved shows why as the item's feedback, and the switch keeps the saved value.
-            Toggle("Automatic SMS", isOn: Binding(get: { model.controller.settings.automaticSMS },
-                                                  set: { try? model.setAutomaticSMS($0) }))
-                .labelsHidden().toggleStyle(.switch).inlineControl()
+        case .verificationCode:
+            // A choice that could not be saved shows why as the item's feedback, and the menu keeps the saved value.
+            Picker("Verification code", selection: Binding(get: { model.controller.settings.codeDelivery },
+                                                           set: { try? model.setCodeDelivery($0) })) {
+                ForEach(CodeDelivery.allCases, id: \.self) { delivery in Text(delivery.title).tag(delivery) }
+            }.labelsHidden().fixedSize().inlineControl()
         case .notifications where model.alertAvailability.canDeliver:
             Button("Send Test Notification", action: model.sendTestNotification).inlineAction()
                 .disabled(model.testNotification == .sending)

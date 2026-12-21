@@ -51,7 +51,7 @@ struct ControllerTests {
         fixture.advance(2)
         #expect(fixture.authentication.starts == 2)
         fixture.now.addTimeInterval(2)
-        fixture.authentication.event?(["event": "sms-requested"])
+        fixture.authentication.event?(["event": "requesting-code"])
         fixture.authentication.event?(["event": "code-requested", "delivery": "sms", "reply": [
             "http_status": 200, "json": true, "length": 16,
             "shape": ["object": [["key": ["string": "result"], "value": ["boolean": true]]]]]])
@@ -688,7 +688,7 @@ struct ControllerTests {
     @Test func automaticCodeWaitOffersTypingAndAsksForItWhenTheTextIsLate() throws {
         let fixture = ControllerFixture()
         fixture.controller.connect()
-        fixture.authentication.event?(["event": "sms-requested"])
+        fixture.authentication.event?(["event": "requesting-code"])
         fixture.authentication.event?(["event": "code", "automatic": true,
                                        "deadline": fixture.now.addingTimeInterval(300).timeIntervalSince1970])
         #expect(fixture.controller.display.connection == .connecting)
@@ -811,7 +811,7 @@ struct ControllerTests {
     @Test func failedSignInAfterSMSPausesAcrossNetworkChangesButCanBeRetriedImmediately() throws {
         let fixture = ControllerFixture()
         fixture.controller.connect()
-        fixture.authentication.event?(["event": "sms-requested"])
+        fixture.authentication.event?(["event": "requesting-code"])
         fixture.authentication.event?(["event": "error", "kind": "network", "reason": "unreachable"])
         #expect(fixture.controller.display.connection == .actionRequired)
         #expect(fixture.controller.display.actions.contains(.retryNow))
@@ -824,14 +824,14 @@ struct ControllerTests {
         // User retries are never held behind an hourly quota, even after repeated failures.
         for _ in 0..<4 {
             fixture.controller.retryNow()
-            fixture.authentication.event?(["event": "sms-requested"])
+            fixture.authentication.event?(["event": "requesting-code"])
             fixture.authentication.event?(["event": "error", "kind": "network", "reason": "unreachable"])
         }
         #expect(fixture.authentication.starts == 5)
         #expect(fixture.controller.display.actions.contains(.retryNow))
         // A later attempt's reply to its code request is saved on the problem's open Activity row.
         fixture.controller.retryNow()
-        fixture.authentication.event?(["event": "sms-requested"])
+        fixture.authentication.event?(["event": "requesting-code"])
         fixture.authentication.event?(["event": "code-requested", "delivery": "sms",
                                        "reply": ["http_status": 200, "json": false, "length": 5, "shape": NSNull()]])
         let added = fixture.activityChanges.compactMap { change -> UUID? in
@@ -848,7 +848,7 @@ struct ControllerTests {
     func disruptionAfterSMSRequiresANewExplicitAttempt(change: String) {
         let fixture = ControllerFixture()
         fixture.controller.connect()
-        fixture.authentication.event?(["event": "sms-requested"])
+        fixture.authentication.event?(["event": "requesting-code"])
         if change == "sleep" { fixture.controller.setSleeping(true); fixture.controller.setSleeping(false) }
         else { fixture.controller.networkChanged(false); fixture.controller.networkChanged(true) }
         fixture.controller.networkChanged(true)
@@ -1100,7 +1100,7 @@ struct ControllerTests {
     func savingTheAccountDuringAnSMSRequestStartsNoSignIn(control: String) throws {
         let fixture = ControllerFixture()
         fixture.controller.connect()
-        fixture.authentication.event?(["event": "sms-requested"])
+        fixture.authentication.event?(["event": "requesting-code"])
         fixture.authentication.event?(["event": "code", "automatic": false,
                                        "deadline": fixture.now.addingTimeInterval(300).timeIntervalSince1970])
         let before = fixture.controller.display
@@ -1146,7 +1146,7 @@ struct ControllerTests {
     @Test func aPauseAfterAnSMSRequestStaysVisibleOffline() {
         let fixture = ControllerFixture()
         fixture.controller.connect()
-        fixture.authentication.event?(["event": "sms-requested"])
+        fixture.authentication.event?(["event": "requesting-code"])
         fixture.authentication.event?(["event": "error", "kind": "network", "reason": "unreachable"])
         fixture.controller.networkChanged(false)
         #expect(fixture.controller.display.connection == .actionRequired)
@@ -1161,7 +1161,7 @@ struct ControllerTests {
     func theCodeDeadlinePausesWithTheNoTextProblem(automatic: Bool) throws {
         let fixture = ControllerFixture()
         fixture.controller.connect()
-        fixture.authentication.event?(["event": "sms-requested"])
+        fixture.authentication.event?(["event": "requesting-code"])
         fixture.authentication.event?(["event": "code-requested", "delivery": "sms",
                                        "reply": ["http_status": 200, "json": false, "length": 0, "shape": NSNull()]])
         fixture.authentication.event?(["event": "code", "automatic": automatic,

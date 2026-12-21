@@ -76,7 +76,7 @@ struct MachineBench {
     mutating func awaitCode(automatic: Bool, unreadable: SMSReason? = nil) {
         startSignIn()
         guard let signIn else { return }
-        send(.worker(signIn.id, .smsRequested))
+        send(.worker(signIn.id, .requestingCode))
         send(.worker(signIn.id, .waitingForCode(automatic: automatic, unreadable: unreadable, deadline: signIn.deadline)))
     }
 
@@ -96,7 +96,7 @@ struct MachineBench {
     mutating func awaitConsent(until deadline: Date) {
         startSignIn()
         guard let signIn else { return }
-        send(.worker(signIn.id, .smsRequested))
+        send(.worker(signIn.id, .requestingCode))
         send(.worker(signIn.id, .consentNeeded(deadline: deadline)))
     }
 

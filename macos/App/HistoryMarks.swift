@@ -92,7 +92,7 @@ struct HistoryMark: Equatable {
 
 /// The person's controls that a tick records.
 enum PersonAction: Equatable {
-    case connect, renewSession, replaceOtherSession, codeEntered, accountSaved, keychainAllowed
+    case connect, renewSession, replaceOtherSession, codeEntered, emailCodeRequested, accountSaved, keychainAllowed
     /// Retry Now, by the name the display showed, such as Request New Code or Sign In Again.
     case retry(String)
     /// Disconnect, by the end control's name the display showed, such as Cancel Sign-in.
@@ -105,6 +105,7 @@ enum PersonAction: Equatable {
         // `auto-kvpn disconnect` and Disconnect while nothing is requested keep the command's name.
         case .disconnect: self = .end(shown.end ?? .disconnect)
         case .retryNow: self = .retry(shown.retryTitle ?? (shown.actions.contains(.signInAgain) ? Fix.restartReplacement.title : "Retry Now"))
+        case .sendCodeByEmail: self = .emailCodeRequested
         case .renewSession: self = .renewSession
         case .replaceOtherSession: self = .replaceOtherSession
         case .submitCode: self = .codeEntered
@@ -121,7 +122,8 @@ enum PersonAction: Equatable {
         case .retry(let name): return "You chose \(name)"
         case .renewSession: return "You chose Renew Session"
         case .replaceOtherSession: return "You chose Replace Other Session"
-        case .codeEntered: return "You entered the SMS code"
+        case .codeEntered: return "You entered the verification code"
+        case .emailCodeRequested: return "You chose Send Code by Email"
         case .accountSaved: return "You saved the account"
         case .keychainAllowed: return "You allowed Keychain access"
         }

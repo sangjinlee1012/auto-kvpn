@@ -121,7 +121,7 @@ struct StatusPresenterTests {
             confirmations += 1
             #expect(alert.buttons.map(\.title) == ["Cancel", "Renew Session"])
             // Every sign-in requests a code, so the confirmation says so, not that it may.
-            #expect(alert.informativeText.hasSuffix("The new sign-in requests a new SMS code."))
+            #expect(alert.informativeText.hasSuffix("The new sign-in requests a new verification code."))
             // The panel does not close for its own confirmation.
             behaviors.append(panelBehavior())
             if replaceWhileConfirming { current = replacement }
@@ -170,7 +170,11 @@ struct StatusPresenterTests {
     /// is accepted.
     @Test @MainActor func theCodeDialogShowsWhatIsTyped() {
         _ = NSApplication.shared
-        let dialog = CodeDialog(deadline: Deadline(kind: .typedCode, date: DisplayTests.codeDeadline), now: DisplayTests.now)
+        let dialog = CodeDialog(byEmail: false, deadline: Deadline(kind: .typedCode, date: DisplayTests.codeDeadline), now: DisplayTests.now)
+        #expect(dialog.alert.informativeText.contains("KVPN text"))
+        // A sign-in that asked for an email names the email, and never a text.
+        let email = CodeDialog(byEmail: true, deadline: nil, now: DisplayTests.now)
+        #expect(email.alert.informativeText.contains("email") && !email.alert.informativeText.contains("text"))
         #expect(!(dialog.field is NSSecureTextField))
         #expect(dialog.alert.accessoryView === dialog.field)
         #expect(dialog.alert.informativeText.hasSuffix(dialog.deadline) && dialog.deadline.hasPrefix(" Enter by "))

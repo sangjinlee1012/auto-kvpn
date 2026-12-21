@@ -11,7 +11,7 @@ final class FakeAuthentication: AuthenticationSession {
     var cancellations = 0
     var event: (([String: Any]) -> Void)?
     var note: ((String) -> Void)?
-    /// The settings of the last start, which carry the Automatic SMS setting to the worker.
+    /// The settings of the last start, which carry the code delivery to the worker.
     var settings: AccountSettings?
     func start(settings: AccountSettings, password: String, expiresAt: Date,
                event: @escaping ([String: Any]) -> Void, note: @escaping (String) -> Void) throws {

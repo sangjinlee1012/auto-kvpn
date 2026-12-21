@@ -87,11 +87,11 @@ class CodeRequestRefused(GatewayError):
 
 
 # How much of KAIST's reply to a code request is kept. The reply is kept so that a text that never came can
-# be traced to what KAIST answered, but KAIST's replies are not documented and may hold the phone number,
-# the code or a token, which never leave the worker. So only the reply's shape is kept: key names,
-# booleans, nulls, integers of at most three digits, and strings short enough and without a run of digits long
-# enough to be one of those. A longer string, or one with such a run, keeps only its length. A key is a string
-# too, because a reply could be keyed by a phone number.
+# be traced to what KAIST answered, but KAIST's replies are not documented and may hold the phone number, the
+# email address, the code or a token, which never leave the worker. So only the reply's shape is kept: key
+# names, booleans, nulls, integers of at most three digits, and strings short enough, without a run of digits
+# long enough to be one of those and without an at sign. A longer string, or one with such a run or sign, keeps
+# only its length. A key is a string too, because a reply could be keyed by a phone number.
 REPLY_TEXT_CHARACTERS = 40
 REPLY_DIGIT_RUN = re.compile(r"[0-9]{4}")
 # The shape's length as the worker prints it, in characters, and its nesting depth, so that the event stays
@@ -142,8 +142,9 @@ def _refuses(value):
 
 
 def _redact_text(string):
-    """A text as {"string": s}, or {"hidden": length} when it could hold a phone number, a code or a token."""
-    if len(string) <= REPLY_TEXT_CHARACTERS and not REPLY_DIGIT_RUN.search(string):
+    """A text as {"string": s}, or {"hidden": length} when it could hold a phone number, an email address, a
+    code or a token."""
+    if len(string) <= REPLY_TEXT_CHARACTERS and not REPLY_DIGIT_RUN.search(string) and "@" not in string:
         return {"string": string}
     return {"hidden": len(string)}
 

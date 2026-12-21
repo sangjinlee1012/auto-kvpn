@@ -29,7 +29,7 @@ def clock(*values):
 def failure_event(error):
     """Run the worker until `error` stops its sign-in, and return the error event it emits."""
     request = {"username": "u", "password": "p", "realm": "KAIST Members", "expires_at": time.time() + 300,
-               "automatic_sms": True}
+               "delivery": "automatic-sms"}
     with patch.object(auth_worker.sys, "stdin", io.StringIO(json.dumps(request) + "\n")), \
          patch.object(auth_worker, "emit") as emit, patch.object(auth_worker, "sign_in", side_effect=error):
         auth_worker.main()
@@ -86,7 +86,7 @@ class CodeWaitTests(unittest.TestCase):
         reply = {"http_status": 200, "json": True, "length": 16,
                  "shape": {"object": [{"key": {"string": "result"}, "value": {"boolean": True}}]}}
         self.assertEqual([call.args[0] for call in emit.call_args_list],
-                         [{"event": "sms-requested"}, {"event": "code-requested", "delivery": "sms", "reply": reply},
+                         [{"event": "requesting-code"}, {"event": "code-requested", "delivery": "sms", "reply": reply},
                           {"event": "code", "automatic": True, "deadline": EXPIRES_AT}, {"event": "code-read"}])
 
     def test_a_typed_code_counts_while_messages_is_read_and_wins_a_tie(self):
@@ -111,14 +111,14 @@ class CodeWaitTests(unittest.TestCase):
             with self.assertRaises(CodeRequestRefused):
                 auth_worker.obtain_code(sender, EXPIRES_AT)
         sender.assert_called_once_with("sms")
-        self.assertEqual([call.args[0]["event"] for call in emit.call_args_list], ["sms-requested", "code-requested"])
+        self.assertEqual([call.args[0]["event"] for call in emit.call_args_list], ["requesting-code", "code-requested"])
 
     def test_uncertain_sms_delivery_is_reported_before_the_request_fails(self):
         events = []
 
         def send(delivery):
             self.assertEqual(delivery, "sms")
-            self.assertEqual(events, [{"event": "sms-requested"}])
+            self.assertEqual(events, [{"event": "requesting-code"}])
             raise OSError("Response lost after sending")
 
         with patch.object(auth_worker, "SMSReader"), \
@@ -140,17 +140,55 @@ class CodeWaitTests(unittest.TestCase):
         self.assertEqual(emit.call_args.args[0], {"event": "code", "automatic": False, "reason": "permission",
                                                   "deadline": EXPIRES_AT})
 
-    def test_with_automatic_sms_off_messages_is_never_opened(self):
-        """A person who turned Automatic SMS off types the code, and Messages is not read."""
+    def test_a_typed_sms_code_never_opens_messages(self):
+        """A person who chose to type the SMS code types it, and Messages is not read."""
         incoming = io.StringIO('{"code":"654321"}\n')
         with patch.object(auth_worker, "SMSReader") as reader, \
              patch.object(auth_worker, "emit") as emit, patch.object(auth_worker.sys, "stdin", incoming), \
              patch.object(auth_worker.time, "time", return_value=NOW), \
              patch.object(auth_worker.select, "select", return_value=([incoming], [], [])):
-            self.assertEqual(auth_worker.obtain_code(Mock(return_value=ACCEPTED), EXPIRES_AT, automatic=False), "654321")
+            sender = Mock(return_value=ACCEPTED)
+            self.assertEqual(auth_worker.obtain_code(sender, EXPIRES_AT, "typed-sms"), "654321")
         reader.assert_not_called()
+        sender.assert_called_once_with("sms")
         # No reason: nothing is wrong with Messages, the person chose to type.
         self.assertEqual(emit.call_args.args[0], {"event": "code", "automatic": False, "deadline": EXPIRES_AT})
+
+    def test_an_email_code_asks_kaist_for_email_once_and_never_opens_messages(self):
+        """The whole worker with the email delivery: one request for an email, a typed code, and no recipient
+        in any event."""
+        request = {"username": "u", "password": "p", "realm": "KAIST Members", "expires_at": EXPIRES_AT,
+                   "delivery": "typed-email"}
+        incoming = io.StringIO(json.dumps(request) + '\n{"code":"123456"}\n')
+        send = Mock(return_value=CodeRequestReply.read(200, '{"email":"someone@example.invalid","result":true}'))
+        events = []
+
+        def sign_in(account, obtain_code, allow_replacement):
+            self.assertEqual(obtain_code(send), "123456")
+            return SimpleNamespace(dsid="synthetic-cookie", authenticated_at=NOW, max_session_seconds=36000)
+
+        with patch.object(auth_worker, "SMSReader") as reader, patch.object(auth_worker.sys, "stdin", incoming), \
+             patch.object(auth_worker, "sign_in", side_effect=sign_in), \
+             patch.object(auth_worker, "emit", side_effect=events.append), \
+             patch.object(auth_worker.time, "time", return_value=NOW), \
+             patch.object(auth_worker.select, "select", return_value=([incoming], [], [])):
+            auth_worker.main()
+        send.assert_called_once_with("email")
+        reader.assert_not_called()
+        self.assertEqual([event["event"] for event in events], ["requesting-code", "code-requested", "code", "session"])
+        self.assertEqual(events[1]["delivery"], "email")
+        self.assertNotIn("example.invalid", json.dumps(events))
+        self.assertEqual(events[2], {"event": "code", "automatic": False, "deadline": EXPIRES_AT})
+
+    def test_an_unknown_delivery_requests_no_code(self):
+        """The worker never falls back to another channel: a delivery it does not know ends before any request."""
+        request = {"username": "u", "password": "p", "realm": "KAIST Members", "expires_at": time.time() + 300,
+                   "delivery": "email"}
+        with patch.object(auth_worker.sys, "stdin", io.StringIO(json.dumps(request) + "\n")), \
+             patch.object(auth_worker, "emit") as emit, patch.object(auth_worker, "sign_in") as sign_in:
+            auth_worker.main()
+        sign_in.assert_not_called()
+        self.assertEqual(emit.call_args.args[0], {"event": "error", "kind": "unexpected", "error_type": "ValueError"})
 
     def test_code_typed_after_two_minutes_is_accepted_until_the_attempts_end(self):
         """The code event carries the attempt's end, which the app shows."""
@@ -259,7 +297,7 @@ class ExistingSessionTests(unittest.TestCase):
     def test_confirmation_resumes_one_verified_sign_in_without_another_sms(self):
         expiry = time.time() + 300
         request = {"username": "u", "password": "p", "realm": "KAIST Members", "expires_at": expiry,
-                   "automatic_sms": True}
+                   "delivery": "automatic-sms"}
         incoming = io.StringIO(json.dumps(request) + '\n{"replace":true}\n')
         send = Mock()
         events = []
@@ -271,10 +309,10 @@ class ExistingSessionTests(unittest.TestCase):
             self.assertEqual(events[-1]["event"], "replacement")
             return SimpleNamespace(dsid="synthetic-cookie", authenticated_at=100, max_session_seconds=36000)
 
-        def obtain_code(sender, expires_at, automatic):
+        def obtain_code(sender, expires_at, delivery):
             # A code is accepted until the attempt's end.
             self.assertEqual(expires_at, expiry)
-            self.assertTrue(automatic)
+            self.assertEqual(delivery, "automatic-sms")
             sender("sms")
             return "123456"
 

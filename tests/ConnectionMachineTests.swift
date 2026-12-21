@@ -56,7 +56,7 @@ struct ConnectionMachineTests {
             switch self {
             case .requestingSMS:
                 bench.startSignIn()
-                if let signIn = bench.signIn { bench.send(.worker(signIn.id, .smsRequested)) }
+                if let signIn = bench.signIn { bench.send(.worker(signIn.id, .requestingCode)) }
             case .automaticCode: bench.awaitCode(automatic: true)
             case .typedCode: bench.awaitCode(automatic: false)
             case .consent: bench.awaitConsent(until: bench.now.addingTimeInterval(120))
@@ -256,7 +256,7 @@ struct ConnectionMachineTests {
         var bench = MachineBench()
         bench.startSignIn()
         let signIn = try #require(bench.signIn)
-        bench.send(.worker(signIn.id, .smsRequested))
+        bench.send(.worker(signIn.id, .requestingCode))
         let requestedAt = bench.now
         bench.now.addTimeInterval(3)
         bench.send(.worker(signIn.id, .waitingForCode(automatic: true, unreadable: nil, deadline: signIn.deadline)))
@@ -302,7 +302,7 @@ struct ConnectionMachineTests {
         var bench = MachineBench()
         bench.startSignIn()
         let signIn = try #require(bench.signIn)
-        bench.send(.worker(signIn.id, .smsRequested))
+        bench.send(.worker(signIn.id, .requestingCode))
         bench.send(.worker(signIn.id, .waitingForCode(automatic: true, unreadable: nil, deadline: signIn.deadline)))
         bench.send(.submitCode(try #require(bench.display.codePrompt), SMSCode("123456")!))
         #expect(bench.signIn?.step == .finishing(after: .code))
@@ -344,7 +344,7 @@ struct ConnectionMachineTests {
         var bench = MachineBench()
         bench.startSignIn()
         let signIn = try #require(bench.signIn)
-        bench.send(.worker(signIn.id, .smsRequested))
+        bench.send(.worker(signIn.id, .requestingCode))
         let reply = try #require(CodeRequestReply(worker: ["http_status": 200, "json": true, "length": 16,
             "shape": ["object": [["key": ["string": "result"], "value": ["boolean": false]]]]]))
         #expect(bench.send(.worker(signIn.id, .codeRequested(reply))).isEmpty)
@@ -356,7 +356,7 @@ struct ConnectionMachineTests {
         #expect(bench.display.actions.contains(.retryNow))
         // Retry Now starts a sign-in that requests another code, and its name says so.
         #expect(bench.display.retryTitle == "Request New Code")
-        #expect(bench.display.sentence == "KAIST did not accept the request for an SMS code. Request a new one, or check the "
+        #expect(bench.display.sentence == "KAIST did not accept the request for a verification code. Request a new one, or check the "
             + "KAIST VPN web page.")
         #expect(!bench.advance(to: bench.now.addingTimeInterval(3600)).startsSignIn)
         #expect(!bench.send(.networkChanged(.online)).startsSignIn)

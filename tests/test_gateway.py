@@ -250,6 +250,13 @@ class CodeRequestReplyTests(unittest.TestCase):
         self.assertIn('{"key": {"hidden": 11}, "value": {"boolean": true}}', shape)
         self.assertIn('{"key": {"string": "pin"}, "value": {"number": true}}', shape)
 
+    def test_an_email_address_keeps_only_its_length(self):
+        """The reply to a request for an email code may name the recipient, also masked or as a key."""
+        body = json.dumps({"email": "ab***@example.invalid", "c@example.invalid": True})
+        shape = json.dumps(self.request_code(body).event())
+        self.assertNotIn("example.invalid", shape)
+        self.assertIn('{"key": {"string": "email"}, "value": {"hidden": 21}}', shape)
+
     def test_only_an_unambiguous_reply_is_a_refusal(self):
         """An explicit false flag or a present error refuses. Every other reply proceeds."""
         for body, refused in [('{"result": false}', True), ('{"success": false, "message": "synthetic"}', True),

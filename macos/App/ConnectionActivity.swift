@@ -88,7 +88,7 @@ enum RenewalMilestone: String, Codable, CaseIterable {
         case .credentialsReady: return "Credentials ready"
         case .previousSessionStopped: return "Previous session stopped"
         case .signInStarted: return "Sign-in started"
-        case .smsRequested: return "SMS request began"
+        case .smsRequested: return "Code request began"
         case .sessionAccepted: return "Sign-in session accepted"
         case .tunnelConfigured: return "Tunnel configured"
         }
@@ -157,7 +157,7 @@ enum RenewalIssue: Equatable, Codable {
         case .signInStartFailed: return "Could not start sign-in"
         case .signInNetwork: return "Sign-in service did not answer"
         case .signInAccount: return "Sign-in reported an account error"
-        case .codeRequestRefused: return "KAIST refused the SMS code request"
+        case .codeRequestRefused: return "KAIST refused the verification code request"
         case .signInCode(let reason):
             return "SMS verification timed out" + (reason.map { " (\($0.title))" } ?? "")
         case .signInSession: return "Sign-in reported a session conflict"

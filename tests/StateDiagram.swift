@@ -36,7 +36,7 @@ enum StateDiagram {
     static let automatic: Set<String> = ["helper", "network change", "path check", "sign-in worker", "sleep", "wake",
                                          "timer", "KAIST check"]
     /// The person's causes, by the names the diagram uses.
-    static let chosen: Set<String> = ["Connect", "end control", "Retry Now", "Request New Code", "Sign In Again",
+    static let chosen: Set<String> = ["Connect", "end control", "Retry Now", "Request New Code", "Send Code by Email", "Sign In Again",
                                       "Enter Verification Code…", "Replace Other Session", "Renew Session…",
                                       "Allow Keychain Access…", "Save in Account"]
 

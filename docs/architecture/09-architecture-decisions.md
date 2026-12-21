@@ -11,3 +11,4 @@ The decisions that are expensive to reverse, each a record in [decisions/](decis
 | 0004 | [Renew only when KAIST ends the session](decisions/0004-renew-only-when-kaist-ends-the-session.md) | Accepted, reconstructed | 2026-12-07 |
 | 0005 | [Decide in one pure connection machine](decisions/0005-decide-in-one-pure-connection-machine.md) | Accepted, reconstructed | 2026-12-09 |
 | 0006 | [Document the architecture with arc42](decisions/0006-document-the-architecture-with-arc42.md) | Accepted | 2026-12-10 |
+| 0007 | [Offer the email code as a delivery and a one-time recovery](decisions/0007-offer-the-email-code-as-a-delivery-and-a-one-time-recovery.md) | Accepted | 2026-12-22 |

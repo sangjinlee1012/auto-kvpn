@@ -100,9 +100,9 @@ enum Mover: Equatable {
 /// machine, so that the panel, the Dock menu, Settings and every sentence that names it agree. Each sends the
 /// same event, Disconnect, which `auto-kvpn disconnect` also sends and which keeps its name for scripts.
 enum EndControl: CaseIterable {
-    /// The helper holds a session, or may: ending logs it out, and the next Connect signs in with a new SMS code.
+    /// The helper holds a session, or may: ending logs it out, and the next Connect signs in with a new code.
     case disconnect
-    /// The sign-in requested an SMS code and has not finished: ending wastes that code.
+    /// The sign-in requested a verification code and has not finished: ending wastes that code.
     case cancelSignIn
     /// KAIST asks whether to replace another session of this account: ending declines and keeps that session.
     case keepOtherSession
@@ -152,9 +152,9 @@ enum EndControl: CaseIterable {
 /// What quitting the app costs, decided from the end control, so the footer's quit control, the question it asks
 /// and the Dock's Quit say the same thing.
 enum QuitCost: CaseIterable {
-    /// A session is held: quitting logs out, and the next Connect signs in with a new SMS code.
+    /// A session is held: quitting logs out, and the next Connect signs in with a new verification code.
     case disconnects
-    /// A sign-in has requested or used an SMS code and has not finished: quitting wastes that code.
+    /// A sign-in has requested or used a verification code and has not finished: quitting wastes that code.
     case cancelsSignIn
     /// Nothing is held or requested: quitting costs nothing.
     case nothing
@@ -180,8 +180,8 @@ enum QuitCost: CaseIterable {
     /// What the question explains.
     var explanation: String {
         switch self {
-        case .disconnects: return "Auto KVPN keeps KVPN connected only while it runs. The next Connect needs a new SMS code. To keep the connection, close the window instead."
-        case .cancelsSignIn: return "The SMS code that was requested is not used. The next Connect requests a new one."
+        case .disconnects: return "Auto KVPN keeps KVPN connected only while it runs. The next Connect needs a new verification code. To keep the connection, close the window instead."
+        case .cancelsSignIn: return "The verification code that was requested is not used. The next Connect requests a new one."
         case .nothing: return "Auto KVPN stays off until you open it again."
         }
     }
@@ -194,13 +194,15 @@ enum Action: Hashable {
     /// The end control, which sends Disconnect whatever its name.
     case end(EndControl)
     case retryNow
+    /// Send Code by Email: a new sign-in whose code KAIST sends by email, this once, where a text did not come.
+    case sendCodeByEmail
     /// Retry Now after an expired or refused consent, which starts a new sign-in.
     case signInAgain
     case renewSession(SessionTimes)
     case replaceOtherSession(WorkID<SignInWork>)
     case enterCode(WorkID<PromptWork>)
     case compareRoutes
-    /// Save of another account in Settings. Absent while a sign-in waits for its SMS code.
+    /// Save of another account in Settings. Absent while a sign-in waits for its verification code.
     /// Save of the same account and Allow Keychain Access are always available, because they never start a
     /// sign-in.
     case changeAccount
@@ -252,6 +254,8 @@ struct Display: Equatable {
     /// Whether Retry Now starts a sign-in that requests an SMS code: from a pause, whose sign-in waits for the person
     /// so that no text is sent without a click, while no session is held, because a held session is resumed instead.
     private let requestsCode: Bool
+    /// Whether the code the person may type now comes by email, which the code dialog says.
+    let codeByEmail: Bool
     let problem: Problem?
     let sentence: String
     /// The one action the panel offers for the problem. A control of the machine (Enter Code, Replace Other
@@ -291,6 +295,7 @@ struct Display: Equatable {
         case .person(let need): title = need.headline
         }
         if case .paused? = machine.requestedPhase { requestsCode = EndControl(machine) == .stopTrying } else { requestsCode = false }
+        if case .signingIn(let signIn)? = machine.requestedPhase { codeByEmail = signIn.delivery.byEmail } else { codeByEmail = false }
         problem = shown.problem
         sentence = shown.sentence
         warning = shown.warning
@@ -344,12 +349,15 @@ struct Display: Equatable {
         return requestsCode ? "Request New Code" : "Retry Now"
     }
 
-    /// Why Save of another account is disabled while a sign-in waits for its SMS code, with the end control
+    /// Send Code by Email's name, or nil when it is not offered.
+    var emailCodeTitle: String? { actions.contains(.sendCodeByEmail) ? "Send Code by Email" : nil }
+
+    /// Why Save of another account is disabled while a sign-in waits for its verification code, with the end control
     /// that would let it through. Nil while another account can be saved.
     var accountChangeRefusal: String? {
         guard !actions.contains(.changeAccount) else { return nil }
         let end = self.end.map { ", or choose \($0.title) first" } ?? ""
-        return "A sign-in is waiting for its SMS code. Save the new account after it finishes\(end)."
+        return "A sign-in is waiting for its verification code. Save the new account after it finishes\(end)."
     }
 
     /// The code prompt the person may answer.
@@ -489,9 +497,9 @@ private struct Shown {
             case .awaitingCode:
                 self.init(.connecting, "Waiting for the SMS code from KAIST. Auto KVPN reads it by itself when it reaches "
                           + "this Mac, usually within \(Int(SignIn.textExpected)) s. You can also type it.")
-            case .finishing(after: .code), .finishing(after: .lateTextTyped): self.init(.connecting, "Verifying the SMS code.")
+            case .finishing(after: .code), .finishing(after: .lateTextTyped): self.init(.connecting, "Verifying the code.")
             case .finishing(after: .consent):
-                self.init(.connecting, "Finishing the verified sign-in and replacing the other session. No new SMS is needed.")
+                self.init(.connecting, "Finishing the verified sign-in and replacing the other session. No new code is needed.")
             case .started, .requestingSMS, .awaitingConsent: self.init(.connecting, "Signing in to KAIST.")
             }
         case .startingTunnel:
@@ -592,6 +600,7 @@ extension Display {
         default:
             break
         }
+        if machine.offersEmailCode(at: now) { actions.insert(.sendCodeByEmail) }
         if case .signingIn(let signIn)? = phase, signIn.smsRequested {} else { actions.insert(.changeAccount) }
         return actions
     }
