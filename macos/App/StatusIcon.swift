@@ -162,10 +162,10 @@ enum StatusLook: CaseIterable {
             }
             image = NSImage(systemSymbolName: symbol, accessibilityDescription: description)?.withSymbolConfiguration(configuration)
         } else {
-            // The circle of a system symbol is as wide as its point size, with a margin around it.
-            let side = pointSize * Self.canvas
+            // As large as a system symbol of a filled circle, in whole points, so its edges stay sharp.
+            let side = (pointSize * Self.canvas).rounded()
             image = NSImage(size: NSSize(width: side, height: side), flipped: false) { bounds in
-                let margin = (bounds.width - bounds.width / Self.canvas) / 2
+                let margin = bounds.width * (1 - Self.circle) / 2
                 sign.draw(connected: self == .connected, in: bounds.insetBy(dx: margin, dy: margin),
                           body: color ?? Palette.Drawing.monochromeIcon, inner: color == nil ? nil : Palette.Drawing.iconSign)
                 return true
@@ -176,8 +176,10 @@ enum StatusLook: CaseIterable {
         return image
     }
 
-    /// The side of a drawn icon's canvas, as a multiple of its circle's width.
-    private static let canvas: CGFloat = 1.16
+    /// The canvas of `link.circle.fill` as a multiple of its point size, and its circle as a part of that canvas,
+    /// measured on the system's drawing.
+    private static let canvas: CGFloat = 1.19
+    private static let circle: CGFloat = 0.852
 
     /// The look's color in the menu bar and on the Dock badge.
     var iconColor: NSColor {

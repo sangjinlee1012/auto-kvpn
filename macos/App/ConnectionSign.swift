@@ -1,5 +1,6 @@
-// The Connection Symbol choice: the pair of icons that show Connected and Off. One pair uses macOS's own symbols, and
-// the others are drawn here, because macOS has no pair that shows a connection joined and apart.
+// The Connection Symbol choice: the pair of icons that show Connected and Off. macOS's own symbols are used where they
+// exist, the chain link and the power symbol, and the others are drawn here, because macOS has no pair that shows a
+// connection joined and apart.
 import AppKit
 
 /// How Connected and Off are drawn, in the menu bar, beside the status headline and on the Dock badge. Stored in the
@@ -25,10 +26,14 @@ enum ConnectionSign: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The system symbol of the pair, or nil for a pair drawn by `draw`.
+    /// The system symbol of Connected or Off, or nil for one drawn by `draw`. Both chain choices show Connected with
+    /// the same symbol.
     func symbol(connected: Bool) -> String? {
-        guard self == .chainAndPower else { return nil }
-        return connected ? "link.circle.fill" : "power.circle.fill"
+        switch self {
+        case .chainAndPower: return connected ? "link.circle.fill" : "power.circle.fill"
+        case .chain: return connected ? "link.circle.fill" : nil
+        case .points, .pointsInCircle, .plug, .plugInCircle: return nil
+        }
     }
 
     /// Draws the sign in the square `box`. `body` colors the circle, or the whole sign without one, and `inner` the
@@ -40,7 +45,7 @@ enum ConnectionSign: String, CaseIterable, Identifiable {
         case .chainAndPower: break
         case .chain:
             pen.circle()
-            pen.chain(joined: connected, scale: 0.72)
+            pen.brokenChain()
         case .points: pen.points(joined: connected, scale: 1.12, inside: false)
         case .pointsInCircle:
             pen.circle()
@@ -101,41 +106,29 @@ private struct SignPen {
         }
     }
 
-    /// Two chain links on the rising diagonal, passing through each other or apart. Where one link passes over the
-    /// other, a wider stroke in the circle's color parts them.
-    func chain(joined: Bool, scale: CGFloat) {
+    /// Two chain links apart on the rising diagonal, inside the circle. The links' width and line are those of the
+    /// system's `link.circle.fill` at the same weight, measured on its drawing, so that Off matches Connected. Each link
+    /// is a little shorter, which leaves room for the gap.
+    func brokenChain() {
+        let line: CGFloat = 0.059
+        let width: CGFloat = 0.226
+        let length: CGFloat = 0.3
+        let gap: CGFloat = 0.075
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         let transform = NSAffineTransform()
         transform.translateX(by: box.midX, yBy: box.midY)
         transform.rotate(byDegrees: 45)
-        transform.scale(by: box.width * scale)
+        transform.scale(by: box.width)
         transform.concat()
-        let offset: CGFloat = joined ? 0.17 : 0.31
-        link(at: -offset, joined: joined)
-        guard joined else { link(at: offset, joined: false); return }
-        clipped(to: NSRect(x: -1, y: -1, width: 2, height: 1)) { link(at: offset, joined: true, parting: true) }
-        link(at: offset, joined: true)
-        clipped(to: NSRect(x: 0.02, y: 0, width: 0.3, height: 1)) {
-            link(at: -offset, joined: true, parting: true)
-            link(at: -offset, joined: true)
+        paint(inside: true) {
+            for start in [-(gap + line) / 2 - length, (gap + line) / 2] {
+                let link = NSBezierPath(roundedRect: NSRect(x: start, y: -width / 2, width: length, height: width),
+                                        xRadius: width / 2, yRadius: width / 2)
+                link.lineWidth = line
+                link.stroke()
+            }
         }
-    }
-
-    private func link(at x: CGFloat, joined: Bool, parting: Bool = false) {
-        let width: CGFloat = joined ? 0.52 : 0.46
-        let height: CGFloat = 0.32
-        let path = NSBezierPath(roundedRect: NSRect(x: x - width / 2, y: -height / 2, width: width, height: height),
-                                xRadius: height / 2, yRadius: height / 2)
-        path.lineWidth = parting ? 0.24 : 0.115
-        paint(inside: !parting) { path.stroke() }
-    }
-
-    private func clipped(to area: NSRect, _ drawing: () -> Void) {
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(rect: area).addClip()
-        drawing()
-        NSGraphicsContext.restoreGraphicsState()
     }
 
     private func line(_ start: (CGFloat, CGFloat), _ end: (CGFloat, CGFloat), width: CGFloat, _ scale: CGFloat) {

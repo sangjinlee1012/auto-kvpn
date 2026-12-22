@@ -44,6 +44,7 @@ macOS's chain link and power symbol, differs most between the two states. See
 
 - Good: no difference between two states rests on color alone, in any choice, which a test checks on the drawn icons.
 - Good: the headline, the Dock badge, the list in General and the history read the same `StatusLook` names and colors.
-- Bad: five of the six pairs are drawn in the app's own code (`ConnectionSign`), which must be kept legible by hand.
+- Bad: four of the six pairs, and the broken chain of a fifth, are drawn in the app's own code (`ConnectionSign`),
+  which must be kept legible by hand.
 - Bad: the menu bar icon no longer repeats the shield of the app's own icon.
 - Bad: the symbols differ in width, so the menu bar item has a fixed square width.
