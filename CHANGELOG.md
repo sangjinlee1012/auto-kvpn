@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.2.0 — 2026-12-22
+
 - **New state icons.** The menu bar, the status headline and the Dock badge show a sign for each state: a chain link when connected, a power symbol when off, three dots for connecting, a circular arrow for renewing, a clock for waiting, a question mark where you can help and a triangle with an exclamation mark where you must act. Blue now marks the states Auto KVPN moves on alone. Every state has its own symbol, also in **Monochrome**, and the menu bar icon is larger and keeps one width.
 - **Settings → General → Connection Symbol** chooses how Connected and Off look, from six pairs, and General shows every state's icon with its name in the chosen colors and symbols.
 - The history bar uses the icon's colors: time that Auto KVPN recovered alone is blue, and time that you could have helped with is amber and named **You can help**. **Awaiting your action** is now **Action required**, as in the headline.

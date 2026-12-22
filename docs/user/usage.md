@@ -6,7 +6,7 @@ Choose **Connect** once. Auto KVPN restores and renews the requested connection 
 
 The first time Auto KVPN runs, and after each installation, it opens **Settings → Setup**, the one list of what Auto KVPN needs from this Mac and your iPhone. Its heading reads **Ready**, **1 problem: …** or **N problems**, and each item shows its state and, with a problem, the button that fixes it:
 
-![Settings, Setup tab headed "1 problem: Full Disk Access off": System helper checking, KAIST password, Notifications and Automatic SMS ready, Messages access with the button Open Full Disk Access Settings…, and SMS code delivery unknown](images/settings-setup.png)
+![Settings, Setup tab headed "1 problem: Full Disk Access off": System helper checking, KAIST password and Notifications ready, Verification code set to SMS, Automatic, Messages access with the button Open Full Disk Access Settings…, and SMS code delivery unknown](images/settings-setup.png)
 
 | Item | Ready when |
 | --- | --- |

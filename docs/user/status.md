@@ -48,7 +48,7 @@ The panel shows the path to KAIST as **Network › Internet › KVPN server › 
 | Sign-in failed or was interrupted after a code request | Choose **Request New Code** when ready. | Automatic sign-in pauses so that codes are not requested again and again. **Request New Code** is available at once. |
 | Account, installation or unexpected error | Follow the named action. For a repeated unexpected error, inspect **Settings → Activity → Recent Diagnostic Messages** and report it at [GitHub Issues](https://github.com/sangjinlee1012/auto-kvpn/issues). | Account errors pause automatic sign-in. Retry is available once the attempt ends. |
 
-![Status panel: an amber question mark and Waiting for the SMS code, the deadline with time left, and the buttons Enter Verification Code… and Cancel Sign-in](images/status-waiting-for-sms-code.png)
+![Status panel: an amber question mark and Waiting for the SMS code, the deadline with time left, and the buttons Enter Verification Code…, Send Code by Email and Cancel Sign-in](images/status-waiting-for-sms-code.png)
 
 **Replace Other Session** confirms the pending sign-in and may end a connection on another device. If KAIST lists several sessions, it ends the first one listed. It uses the time left in the five-minute sign-in attempt, and the panel counts down to that deadline. If it expires, the other session stays active and **Sign In Again** starts a fresh sign-in. Disconnect, account changes, sleep, a network change or an app restart ends the pending confirmation.
 
