@@ -77,9 +77,10 @@ func history() -> Statistics {
     // One observation every 30 s, as the app's status poll gives: a gap of more than 90 s stays blank.
     for minute in stride(from: -55.0, through: 0, by: 0.5) {
         let recovering = (-55.0 ..< -54).contains(minute) || (-31.0 ..< -30).contains(minute)
+        let canHelp = (-20.0 ..< -18).contains(minute)
         let needsAction = (-12.0 ..< -10).contains(minute)
-        statistics.update(connected: !recovering && !needsAction, requested: true, awake: true,
-                          needsAttention: needsAction, at: at(minute))
+        statistics.update(connected: !recovering && !canHelp && !needsAction, requested: true, awake: true,
+                          mover: needsAction ? .person(.action) : canHelp ? .appOrPerson(.smsCode) : .app, at: at(minute))
     }
     statistics.recordMarks([
         HistoryMark(time: at(-55), kind: .action(.connect)),
@@ -429,28 +430,54 @@ struct RenderViews {
         }
         try FileManager.default.removeItem(at: folder.appendingPathComponent("example-activity"))
 
-        // The menu bar shield of every state, in color and monochrome, as the menu bar draws it in each appearance.
-        let looks = ShieldLook.allCases
-        let shields = VStack(alignment: .leading, spacing: 12) {
+        // The menu bar icon of every state, in color and monochrome, as the menu bar draws it in each appearance.
+        let looks = StatusLook.allCases
+        let icons = VStack(alignment: .leading, spacing: 12) {
             ForEach([StatusIconStyle.color, .monochrome]) { style in
                 HStack(spacing: 16) {
                     ForEach(looks, id: \.self) { look in
-                        if let image = ShieldStatus(look: look).menuBarImage(style: style) {
+                        if let image = StatusIcon(look: look).menuBarImage(style: style, sign: .chainAndPower) {
                             Image(nsImage: image)
                         }
                     }
                 }
             }
         }.padding(12)
-        try render(shields, size: NSSize(width: 200, height: 70), named: "menu-bar-shields", in: folder)
+        try render(icons, named: "menu-bar-icons", in: folder)
+
+        // Every choice of General's Connection Symbol, one per line, in color and monochrome.
+        let signs = VStack(alignment: .leading, spacing: 10) {
+            ForEach(ConnectionSign.allCases) { sign in
+                HStack(spacing: 18) {
+                    ForEach([StatusIconStyle.color, .monochrome]) { style in
+                        ForEach([StatusLook.off, .connected], id: \.self) { look in
+                            if let image = StatusIcon(look: look).menuBarImage(style: style, sign: sign) { Image(nsImage: image) }
+                        }
+                    }
+                    Text(sign.title).textRole(.sentence)
+                }
+            }
+        }.padding(12)
+        try render(signs, named: "menu-bar-connection-symbols", in: folder)
+        for sign in ConnectionSign.allCases {
+            let shown = DisplayPreferences(defaults: UserDefaults(suiteName: "local.auto-kvpn.render-icons")!)
+            shown.connectionSign = sign
+            shown.iconStyle = sign == .chain ? .monochrome : .color
+            try render(GeneralView(preferences: shown).padding(SettingsLayout.pageMargin).frame(width: SettingsLayout.width),
+                       named: "settings-general-symbol-\(sign.rawValue)", in: folder)
+            var status = snapshot(machine(connected))
+            status.connectionSign = sign
+            try render(statusView(status, layout: .panel, preferences: preferences), named: "status-symbol-\(sign.rawValue)", in: folder)
+        }
+        UserDefaults(suiteName: "local.auto-kvpn.render-icons")!.removePersistentDomain(forName: "local.auto-kvpn.render-icons")
 
         // The Dock icon's state badge on the app icon, in color and monochrome. The badge ignores the appearance.
         let icon = NSImage(contentsOfFile: "macos/App/AppIcon.icns") ?? NSImage(size: NSSize(width: 512, height: 512))
-        for (name, look, style) in [("dock-connected-color", ShieldLook.connected, StatusIconStyle.color),
+        for (name, look, style) in [("dock-connected-color", StatusLook.connected, StatusIconStyle.color),
                                     ("dock-waiting-for-you-color", .helpPossible, .color),
                                     ("dock-action-required-color", .actionRequired, .color),
                                     ("dock-action-required-monochrome", .actionRequired, .monochrome)] {
-            let image = ShieldStatus(look: look).dockImage(base: icon, style: style)
+            let image = StatusIcon(look: look).dockImage(base: icon, style: style, sign: .chainAndPower)
             try render(Image(nsImage: image).resizable().frame(width: 256, height: 256), size: NSSize(width: 256, height: 256),
                        named: name, in: folder)
         }

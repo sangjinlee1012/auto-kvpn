@@ -6,11 +6,11 @@ import Darwin
 
 /// The **Show Auto KVPN in** choice. There is no choice with neither, so the app is always reachable.
 enum AppPresence: String, CaseIterable, Identifiable {
-    /// A shield in the menu bar that opens the status panel. No Dock icon. The default.
+    /// An icon in the menu bar that opens the status panel. No Dock icon. The default.
     case menuBar
-    /// A Dock icon and the status window, without the menu bar shield.
+    /// A Dock icon and the status window, without the menu bar icon.
     case dockAndWindow
-    /// The menu bar shield and its panel, and the Dock icon and the window.
+    /// The menu bar icon and its panel, and the Dock icon and the window.
     case both
 
     /// Stored in the display preferences by its raw value, which never changes with the label.
@@ -24,7 +24,7 @@ enum AppPresence: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Whether the menu bar shows the shield.
+    /// Whether the menu bar shows the icon.
     var showsStatusItem: Bool { self != .dockAndWindow }
 
     /// Whether the Dock shows the app. The status window belongs to the Dock icon: it is the window the Dock
@@ -48,7 +48,7 @@ enum AppPresence: String, CaseIterable, Identifiable {
     }
 
     /// Where a notification click shows the current status: the window when the app has one, otherwise
-    /// the panel at the menu bar shield.
+    /// the panel at the menu bar icon.
     var statusSurface: StatusSurface { showsDock ? .window : .panel }
 
     /// Whether the window opens once the first check round has answered after a launch. A launch the
@@ -197,7 +197,7 @@ final class PresenceApplier {
         self.baseIcon = baseIcon.flatMap { $0.copy() as? NSImage }
     }
 
-    /// Sets the activation policy and the shield's visibility. Returns what the status window must do, which
+    /// Sets the activation policy and the menu bar icon's visibility. Returns what the status window must do, which
     /// the caller carries out because it owns the window.
     @discardableResult
     func apply(_ presence: AppPresence) -> AppPresence.WindowChange {
@@ -212,13 +212,13 @@ final class PresenceApplier {
         return change
     }
 
-    /// The state in the menu bar shield and, while the app is in the Dock, on the Dock icon.
-    func show(_ shield: ShieldStatus, detail: String, style: StatusIconStyle) {
-        item.button?.image = shield.menuBarImage(style: style)
-        item.button?.toolTip = "\(shield.label). \(detail)"
-        item.button?.setAccessibilityLabel(shield.label)
+    /// The state in the menu bar icon and, while the app is in the Dock, on the Dock icon.
+    func show(_ icon: StatusIcon, detail: String, style: StatusIconStyle, sign: ConnectionSign) {
+        item.button?.image = icon.menuBarImage(style: style, sign: sign)
+        item.button?.toolTip = "\(icon.label). \(detail)"
+        item.button?.setAccessibilityLabel(icon.label)
         if presence?.showsDock == true, let baseIcon {
-            NSApp.applicationIconImage = shield.dockImage(base: baseIcon, style: style)
+            NSApp.applicationIconImage = icon.dockImage(base: baseIcon, style: style, sign: sign)
         }
     }
 }

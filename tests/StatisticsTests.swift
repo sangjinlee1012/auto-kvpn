@@ -21,7 +21,7 @@ struct StatisticsTests {
     @Test func historyInspectionMapsThePointerAndPreservesUnknownSpans() {
         var stats = Statistics(startedAt: time)
         stats.update(connected: true, requested: true, awake: true, at: time)
-        stats.update(connected: false, requested: true, awake: true, needsAttention: true, at: time.addingTimeInterval(60))
+        stats.update(connected: false, requested: true, awake: true, mover: .person(.action), at: time.addingTimeInterval(60))
         let end = time.addingTimeInterval(120)
         #expect(HistoryPoint.time(at: 0.5, endingAt: end, period: .hour) == end.addingTimeInterval(-1800))
         #expect(HistoryPoint.time(at: -1, endingAt: end, period: .hour) == end.addingTimeInterval(-3600))
@@ -102,7 +102,7 @@ struct StatisticsTests {
         stats.update(connected: true, requested: true, awake: true, at: time.addingTimeInterval(3635))
         #expect(stats.automaticRecoveries == 1)
         #expect(stats.lastRecovery?.seconds == 25)
-        stats.update(connected: false, requested: true, awake: true, needsAttention: true, at: time.addingTimeInterval(3640))
+        stats.update(connected: false, requested: true, awake: true, mover: .person(.action), at: time.addingTimeInterval(3640))
         stats.update(connected: true, requested: true, awake: true, at: time.addingTimeInterval(3660))
         #expect(stats.automaticRecoveries == 1)
         #expect(stats.recoveriesNeedingAttention == 1)

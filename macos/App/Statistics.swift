@@ -58,17 +58,20 @@ struct RouteComparison: Equatable {
 /// The state the history draws for a stretch of time.
 enum ObservedState: String {
     case connected
+    /// Without a tunnel, while Auto KVPN moves on alone.
     case recovering
+    /// Without a tunnel, in a state that may end by itself and that the person can help with.
+    case helpPossible
     case needsAttention
     case inactive
 
-    /// Whether a requested, awake stretch without a tunnel awaits the person, from the mover. Only the person counts:
-    /// the middle kind may still end by itself, so it draws as recovering, amber like its headline, and a recovery
-    /// from it counts as after your action only when the person acted.
-    static func awaitsPerson(_ mover: Mover) -> Bool {
+    /// The state of a requested, awake stretch without a tunnel, by who moves it on, so the history has the colors of
+    /// the state icon.
+    init(withoutTunnel mover: Mover) {
         switch mover {
-        case .person: return true
-        case .settled, .app, .appOrPerson: return false
+        case .settled, .app: self = .recovering
+        case .appOrPerson: self = .helpPossible
+        case .person: self = .needsAttention
         }
     }
 }
@@ -274,9 +277,9 @@ struct Statistics {
     /// Called on every controller state change. A tunnel that comes back after being lost counts as one
     /// interruption, including reconnection after wake. A renewal without a problem
     /// remains visible on the timeline without counting as an interruption or recovery.
-    mutating func update(connected: Bool, requested: Bool, awake: Bool, needsAttention: Bool = false,
+    mutating func update(connected: Bool, requested: Bool, awake: Bool, mover: Mover = .app,
                          recordsRecovery: Bool = true, at time: Date) {
-        recordState(!requested || !awake ? .inactive : connected ? .connected : needsAttention ? .needsAttention : .recovering, at: time)
+        recordState(!requested || !awake ? .inactive : connected ? .connected : ObservedState(withoutTunnel: mover), at: time)
         let midnight = Calendar.current.startOfDay(for: time)
         let today = Calendar.current.dateComponents([.year, .month, .day], from: time)
         if today != day {
@@ -285,7 +288,9 @@ struct Statistics {
             longestGapToday = 0
             gapAwakeSecondsToday = 0
         }
-        if needsAttention && hadTunnel { gapNeededAttention = true }
+        // Only the person counts: the middle kind may still end by itself, and a recovery from it counts as after your
+        // action only when the person acted.
+        if case .person = mover, hadTunnel { gapNeededAttention = true }
         if connected {
             if firstConnectedAt == nil { firstConnectedAt = time }
             if recordsRecovery, let gapBeganAt, gapStart != nil || gapAwakeSeconds > 0 {

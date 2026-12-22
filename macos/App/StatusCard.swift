@@ -15,6 +15,8 @@ struct StatusSnapshot {
     var capturedAt = Date()
     /// The readiness list Setup shows, of which the panel shows the problems' summary.
     var readiness: Readiness?
+    /// How Connected and Off are drawn beside the headline.
+    var connectionSign = ConnectionSign.chainAndPower
     var requested = false
     var recentProblems = RecentProblems.loading
 
@@ -23,13 +25,13 @@ struct StatusSnapshot {
         self.capturedAt = capturedAt
     }
 
-    var shield: ShieldStatus { ShieldStatus(display, missingSetup: readiness?.connectBlocker != nil) }
+    var icon: StatusIcon { StatusIcon(display, missingSetup: readiness?.connectBlocker != nil) }
 
     /// The Setup item whose problem the connection's state already shows, with its fix in the action row: the
     /// blocker of Setup required, or the item of the state's problem, such as KAIST password for a renewal that
     /// needs Keychain access.
     var stateSetupItem: Readiness.Item? {
-        shield.needsSetup ? readiness?.connectBlocker?.item : display.problem?.setupItem
+        icon.needsSetup ? readiness?.connectBlocker?.item : display.problem?.setupItem
     }
 
     /// Setup's group in the status, or nil when it would ask nothing: every item ready or still checking, or the
@@ -122,10 +124,12 @@ struct StatusCard: View {
 
     private var connectionSection: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Label(snapshot.shield.title, systemImage: snapshot.shield.symbol)
-                .textRole(.stateTitle).foregroundStyle(snapshot.shield.tint)
+            Label { Text(snapshot.icon.title) } icon: {
+                StatusSymbol(look: snapshot.icon.look, sign: snapshot.connectionSign, pointSize: TextRole.Drawing.stateTitleSize)
+            }
+                .textRole(.stateTitle).foregroundStyle(snapshot.icon.tint)
             VStack(alignment: .leading, spacing: 5) {
-                if snapshot.shield.needsSetup, let blocker = snapshot.readiness?.connectBlocker {
+                if snapshot.icon.needsSetup, let blocker = snapshot.readiness?.connectBlocker {
                     Text(blocker.shortfall.detail).textRole(.sentence).fixedSize(horizontal: false, vertical: true)
                 } else if display.connection == .connected {
                     if let expiry = snapshot.renewsAt {
@@ -323,7 +327,7 @@ extension StatusSnapshot {
             // A fix that is a control of the machine sends its action, so it acts on the state the person saw.
             row.leading.append(ConnectionButton(title: fix.title, command: display.action(for: fix).map(StatusCommand.act) ?? .fix(fix),
                                                 prominent: true))
-        } else if shield.needsSetup, let blocker = readiness?.connectBlocker, let blockerFix = blocker.shortfall.fix {
+        } else if icon.needsSetup, let blocker = readiness?.connectBlocker, let blockerFix = blocker.shortfall.fix {
             // Setup required names its blocker as the state, so the blocker's fix is the state's fix.
             row.leading.append(ConnectionButton(title: blockerFix.title, command: .readinessFix(blocker.item, blockerFix),
                                                 prominent: true))
@@ -332,7 +336,7 @@ extension StatusSnapshot {
         if let prompt = display.codePrompt, fix != .enterCode {
             row.leading.append(ConnectionButton(title: Fix.enterCode.title, command: .act(.enterCode(prompt)), prominent: false))
         }
-        if let retry = display.retryTitle, !shield.needsSetup {
+        if let retry = display.retryTitle, !icon.needsSetup {
             row.leading.append(ConnectionButton(title: retry, command: .act(.retryNow), prominent: false))
         }
         // Where a text did not come, the code can be asked for by email, this once.

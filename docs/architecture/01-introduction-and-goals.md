@@ -12,7 +12,7 @@ The essential tasks, each explained for users in the [usage guide](../user/usage
 | --- | --- |
 | Stay connected | After **Connect** it signs in, restores the connection after sleep and network moves, and renews the session at KAIST's ten-hour limit, until **Disconnect**. |
 | Supply the SMS code | It reads the code that the iPhone forwards to Messages on this Mac, and accepts a typed code at any time. |
-| Show what is happening | The menu bar shield, the status panel or window, notifications and the history say what the connection does and who must act. |
+| Show what is happening | The menu bar icon, the status panel or window, notifications and the history say what the connection does and who must act. |
 | Serve scripts and agents | The `auto-kvpn` command connects, disconnects and reports the status as JSON. |
 | Install, upgrade and remove | One installer builds and installs the app. An upgrade keeps the KAIST session. |
 

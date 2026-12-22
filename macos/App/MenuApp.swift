@@ -1,4 +1,4 @@
-// The app delegate: the menu bar shield, the Dock icon, the status panel and window, and the windows they open.
+// The app delegate: the menu bar icon, the Dock icon, the status panel and window, and the windows they open.
 // Closing the panel or the window does not stop renewal.
 //
 // launchd owns the running app: the login item `local.auto-kvpn.app` restarts it after any exit that the
@@ -28,7 +28,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     private let displayPreferences = DisplayPreferences()
     private let activityStore = ActivityStore()
     private var activityUpdates: AnyCancellable?
-    private var iconStyleUpdates: AnyCancellable?
+    private var iconUpdates: AnyCancellable?
     private var presenceUpdates: AnyCancellable?
     private var appearanceUpdates: AnyCancellable?
     /// Whether this launch is the person's, from Finder or Spotlight, rather than a login or launchd's restart.
@@ -69,7 +69,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             setup.showStatus = { [weak self] in self?.showStatusFromSettings() }
             setup.remove = { [weak self] in self?.remove() }
             setup.checked = { [weak self] in self?.setupChecked() }
-            item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+            // The symbols differ in width by up to 4 points. A square item keeps its width, so a change of state does
+            // not move the icons beside it.
+            item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
             presence = PresenceApplier(item: item)
             presence.apply(displayPreferences.presence)
             status = StatusPresenter(preferences: displayPreferences, readSnapshot: { [unowned self] in
@@ -89,9 +91,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
                 // The publisher fires before its value is assigned.
                 DispatchQueue.main.async { self?.status.update() }
             }
-            iconStyleUpdates = displayPreferences.$iconStyle.dropFirst().sink { [weak self] style in
-                guard let self, item != nil else { return }
-                updateShield(style: style)
+            iconUpdates = displayPreferences.$iconStyle.combineLatest(displayPreferences.$connectionSign).dropFirst().sink { [weak self] _ in
+                // The publisher fires before its value is assigned.
+                DispatchQueue.main.async {
+                    self?.updateIcon()
+                    self?.status.update()
+                }
             }
             // The choice applies at once, without a restart.
             presenceUpdates = displayPreferences.$presence.dropFirst().sink { [weak self] choice in
@@ -252,7 +257,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
 
     /// The first run and each installation open Setup once its first check round has answered. In the
     /// Dock, a login launch opens the window only when something needs the person. Login and renewal
-    /// update the shield.
+    /// update the menu bar icon.
     private var checkedOnce = false
     private func setupChecked() {
         update()
@@ -269,38 +274,40 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         var snapshot = StatusSnapshot(controller)
         snapshot.readiness = setup.readiness
         snapshot.recentProblems = activityStore.recentProblems
+        snapshot.connectionSign = displayPreferences.connectionSign
         return snapshot
     }
 
-    private func updateShield(style: StatusIconStyle) {
+    private func updateIcon() {
         let blocker = setup.readiness.connectBlocker
         let display = controller.display
-        let shield = ShieldStatus(display, missingSetup: blocker != nil)
-        presence.show(shield, detail: shield.needsSetup ? blocker?.shortfall.detail ?? "" : display.sentence, style: style)
+        let icon = StatusIcon(display, missingSetup: blocker != nil)
+        presence.show(icon, detail: icon.needsSetup ? blocker?.shortfall.detail ?? "" : display.sentence,
+                      style: displayPreferences.iconStyle, sign: displayPreferences.connectionSign)
     }
 
-    /// Applies a new Show Auto KVPN in choice: the policy and the shield, then the window and the Dock icon.
+    /// Applies a new Show Auto KVPN in choice: the policy and the menu bar icon, then the window and the Dock icon.
     private func applyPresence(_ choice: AppPresence) {
         switch presence.apply(choice) {
         case .show: status.showWindow()
         case .close: status.closeWindow()
         case .keep: break
         }
-        updateShield(style: displayPreferences.iconStyle)
+        updateIcon()
     }
 
     /// The one place the Appearance setting takes effect: every window and alert through the app, and the panel.
-    /// The menu bar shield keeps the menu bar's appearance (see Palette).
+    /// The menu bar icon keeps the menu bar's appearance (see Palette).
     private func applyAppearance(_ choice: AppearanceChoice) {
         NSApp.appearance = choice.appearance
-        // The panel hangs from the shield, so without its own appearance it could take the menu bar's.
+        // The panel hangs from the menu bar icon, so without its own appearance it could take the menu bar's.
         status.popover.appearance = choice.appearance
     }
 
     private func update() {
         guard item != nil else { return }
         status?.update()
-        updateShield(style: displayPreferences.iconStyle)
+        updateIcon()
         let display = controller.display
         let alert = notificationPolicy.alert(display, requested: controller.settings.desired, now: Date())
         notifier?.show(alert, availability: setup.alertAvailability) { [weak self] detail in
@@ -473,7 +480,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         if checkedOnce { setup.refresh() }
     }
 
-    /// The current status in the window when the app has one, otherwise in the panel at the shield.
+    /// The current status in the window when the app has one, otherwise in the panel at the menu bar icon.
     private func showConnectionStatus() {
         guard let button = item?.button else { return }
         switch displayPreferences.presence.statusSurface {

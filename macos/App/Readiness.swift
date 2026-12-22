@@ -154,7 +154,7 @@ struct Readiness: Equatable {
     /// Connect needs the helper and the password. The other items only decide whether the work is unattended.
     var readyToConnect: Bool { isReady(.helper) && isReady(.password) }
 
-    /// The first problem that stops Connect, for the Setup-required shield.
+    /// The first problem that stops Connect, for the Setup-required icon.
     var connectBlocker: (item: Item, shortfall: Shortfall)? {
         problems.first { $0.item == .helper || $0.item == .password }
     }

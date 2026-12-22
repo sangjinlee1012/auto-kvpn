@@ -83,7 +83,7 @@ private struct SettingsPage<Content: View>: View {
     }
 }
 
-/// The General tab: where the app shows itself, its appearance, the icon style and the refresh interval.
+/// The General tab: where the app shows itself, its appearance, the icon's colors and symbols and the refresh interval.
 struct GeneralView: View {
     @ObservedObject var preferences: DisplayPreferences
 
@@ -98,7 +98,7 @@ struct GeneralView: View {
                     ForEach(AppearanceChoice.allCases) { choice in Text(choice.rawValue).tag(choice) }
                 }.labelsHidden().frame(width: 180)
             }
-            Text("For the windows, the status panel and alerts. System follows macOS. The menu bar shield follows the menu bar.")
+            Text("For the windows, the status panel and alerts. System follows macOS. The menu bar icon follows the menu bar.")
                 .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             HStack {
@@ -108,7 +108,15 @@ struct GeneralView: View {
                     ForEach(StatusIconStyle.allCases) { style in Text(style.rawValue).tag(style) }
                 }.labelsHidden().frame(width: 180)
             }
-            Text("Color uses green when connected and amber when action is required, in the menu bar and on the Dock icon. Monochrome follows the macOS menu bar appearance.")
+            HStack {
+                Text("Connection Symbol")
+                Spacer()
+                Picker("Connection Symbol", selection: $preferences.connectionSign) {
+                    ForEach(ConnectionSign.allCases) { sign in Text(sign.title).tag(sign) }
+                }.labelsHidden().frame(width: 180)
+            }
+            StatusIconKey(style: preferences.iconStyle, sign: preferences.connectionSign)
+            Text("For the menu bar and the Dock icon. In Color, blue means that Auto KVPN is working and you can wait. Monochrome follows the menu bar. Connection Symbol changes how Connected and Off look.")
                 .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             HStack {
@@ -139,7 +147,7 @@ struct PresencePicker: View {
                     ForEach(AppPresence.allCases) { presence in Text(presence.title).tag(presence) }
                 }.labelsHidden().frame(width: 180)
             }
-            Text("Menu Bar shows a shield that opens the status panel. Dock and Window shows a Dock icon and a status window instead. Both shows all of them.")
+            Text("Menu Bar shows an icon that opens the status panel. Dock and Window shows a Dock icon and a status window instead. Both shows all of them.")
                 .textRole(.sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

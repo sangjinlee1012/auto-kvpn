@@ -15,12 +15,16 @@ import SwiftUI
 enum Palette {
     // MARK: States, as text and as marks
 
-    /// Connected: the state's title and shield, a ready readiness item, and connected time in the history.
+    /// Connected: the state's title and icon, a ready readiness item, and connected time in the history.
     static let connected = Color(nsColor: Drawing.connected)
-    /// Needs attention: Action required, a readiness problem, a warning line, and recovering time in the history.
+    /// Needs attention: a state the person can help with, a readiness problem and a warning line.
     static let attention = Color(nsColor: Drawing.attention)
+    /// Time in the history that the person could have helped with, in the state icon's amber.
+    static let attentionMark = Color(nsColor: Drawing.attentionMark)
     /// Awaiting the person's action in the history.
     static let failure = Color(nsColor: Drawing.failure)
+    /// Auto KVPN is working and waiting is enough: Connecting, Renewing and Waiting.
+    static let progress = Color(nsColor: Drawing.progress)
     /// A state without a color of its own, such as Off or a readiness item still checking.
     static let neutral = Color(nsColor: Drawing.neutral)
     /// Off or asleep in the history.
@@ -51,6 +55,7 @@ enum Palette {
         static let connected = adaptive(light: 0x1A7230, dark: 0x30D158)
         static let attention = adaptive(light: 0x8F5200, dark: 0xFF9230)
         static let failure = adaptive(light: 0xC4161C, dark: 0xFF453A)
+        static let progress = adaptive(light: 0x0A5FC4, dark: 0x5EB0FF)
         static let neutral = adaptive(light: 0x5E5E62, dark: 0xAEAEB2)
         static let inactive = adaptive(light: 0x7A7A7E, dark: 0x8E8E93)
         static let panelFill = adaptive(light: 0x000000, lightAlpha: 0.04, dark: 0xFFFFFF, darkAlpha: 0.05)
@@ -60,23 +65,27 @@ enum Palette {
         /// Secondary text drawn by AppKit, such as the About panel's credits.
         static let secondaryText = NSColor.secondaryLabelColor
 
-        // The menu bar shield is not changed by the Appearance setting: it follows the menu bar, whose light or
+        // The menu bar icon is not changed by the Appearance setting: it follows the menu bar, whose light or
         // dark look macOS chooses, also by the wallpaper. Its colors are the state roles above, resolved for the
         // menu bar's appearance, so they stay readable on both.
 
-        /// The lock on the filled green shield: white on the light role's dark green, black on the dark role's
-        /// bright green, so it stands out in both.
-        static let shieldLock = adaptive(light: 0xFFFFFF, dark: 0x000000)
+        /// The amber of the state icon and of the history. Each is a filled mark and needs 3:1, not a text's 4.5:1, so
+        /// its light amber is brighter than `attention` and further from the red one.
+        static let attentionMark = adaptive(light: 0xB35C00, dark: 0xFF9F0A)
 
-        // The Dock badge is not changed by the Appearance setting either: it is white on every Dock, so the shield
-        // keeps one look on any Dock background, and its shield is drawn with the light roles.
+        /// The sign inside a filled state icon, such as an exclamation mark: white on the light roles, black on the
+        /// brighter dark roles, so it stands out in both.
+        static let iconSign = adaptive(light: 0xFFFFFF, dark: 0x000000)
+
+        // The Dock badge is not changed by the Appearance setting either: it is white on every Dock, so the icon
+        // keeps one look on any Dock background, and is drawn with the light roles.
 
         /// The Dock badge's disc.
         static let dockBadge = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
         /// The Dock badge's edge, which separates the white disc from a light icon.
         static let dockBadgeOutline = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.15)
-        /// The shield on the Dock badge in Monochrome.
-        static let dockMonochrome = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
+        /// The state icon in Monochrome: on the Dock badge, and in a template image, of which only the opacity counts.
+        static let monochromeIcon = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
         /// The appearance the Dock badge is drawn in, so the light roles hold on its white disc.
         static let dockAppearance = NSAppearance(named: .aqua)!
     }

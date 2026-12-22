@@ -340,6 +340,21 @@ struct ControllerTests {
         #expect(completedAt == fixture.now)
     }
 
+    /// The history tells the time the person could have helped with from the time that needed only waiting, as the
+    /// state icon does.
+    @Test func theHistoryFollowsWhoMovesTheConnectionOn() throws {
+        let fixture = ControllerFixture()
+        fixture.controller.connect()
+        fixture.authentication.event?(["event": "requesting-code"])
+        fixture.authentication.event?(["event": "code", "automatic": true, "deadline": fixture.now.addingTimeInterval(200).timeIntervalSince1970])
+        fixture.advance(10)
+        #expect(fixture.controller.statistics.intervals(at: fixture.now).last?.state == .recovering)
+        // The text is late: the person can type the code, and Messages is still read.
+        fixture.advance(15)
+        fixture.advance(10)
+        #expect(fixture.controller.statistics.intervals(at: fixture.now).last?.state == .helpPossible)
+    }
+
     @Test func aPausedAuthenticationRemainsObservedWhileHeartbeatRepliesArrive() throws {
         let fixture = ControllerFixture()
         fixture.controller.connect()

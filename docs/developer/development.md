@@ -89,13 +89,15 @@ Each picture has the size the app gives the view: its content's own size, within
 | `history-hover-*.png` | The history bar with the pointer on the renewal's tick: the tick highlighted, the state there and its events under the bar |
 | `history-events-folded-*.png`, `history-events-all-*.png` | A selected mark of six events: two listed with **Show all 6 events**, and all six with **Show fewer** |
 | `history-hover-merged-*.png` | The pointer on a merged mark while the recovery is selected: the lines preview the mark, not the selection |
-| `settings-setup-*.png`, `settings-general-*.png`, `settings-account-*.png`, `settings-activity-*.png` | Each tab at the height the window takes for it: Setup with mixed readiness states and its inline item actions, General with **Show Auto KVPN in** and **Appearance**, Account with a saved account, and Activity at its stated height with twenty saved entries, whose list scrolls with its scroller beside the entries |
+| `settings-setup-*.png`, `settings-general-*.png`, `settings-account-*.png`, `settings-activity-*.png` | Each tab at the height the window takes for it: Setup with mixed readiness states and its inline item actions, General with every state's icon as set, Account with a saved account, and Activity at its stated height with twenty saved entries, whose list scrolls with its scroller beside the entries |
 | `settings-setup-typed-*.png` | Setup with **Verification code** set to **SMS, Typed**: the two checks of the automatic code, **Messages access** and **SMS code delivery**, are not shown |
 | `settings-setup-email-*.png` | Setup with **Verification code** set to **Email, Typed** |
 | `settings-account-change-*.png` | Account after **Change Account or Password…**: the form under **Change the account or password**, with **Cancel** and **Save** |
 | `settings-account-keychain-*.png` | Account when the saved password needs permission: **Allow Keychain Access…** leads, and **Change Account or Password…** follows |
 | `settings-account-allowed-*.png` | Account after **Allow Keychain Access…**, one picture per outcome (`lasting`, `this-run-only`, `not-saved`, `denied`, `cancelled`, `missing`, `failed`), with its one sentence |
-| `menu-bar-shields-*.png` | The menu bar shield of every state, in color and monochrome, as a light or a dark menu bar draws it |
+| `menu-bar-icons-*.png` | The menu bar icon of every state, in color and monochrome, as a light or a dark menu bar draws it |
+| `menu-bar-connection-symbols-*.png` | Off and Connected in each choice of **Connection Symbol**, in color and monochrome |
+| `settings-general-symbol-*.png`, `status-symbol-*.png` | General and the status panel with each choice of **Connection Symbol**, **Chain** in monochrome |
 | `dock-*.png` | The Dock icon's state badge in color and monochrome, which looks the same in both appearances |
 
 The views are drawn in an offscreen `NSHostingView` with `cacheDisplay`, because SwiftUI's `ImageRenderer` draws no AppKit-backed controls, such as buttons and tab views. An offscreen window is never key, so prominent buttons draw gray, and the dark pictures' Settings tab bar draws blank. The pictures are evidence for review. They do not show that the installed app runs.

@@ -46,7 +46,7 @@ The installer asks once for your Mac administrator password, in Terminal. Auto K
 
 ## Limits
 
-- A green shield means the tunnel is up and a KAIST DNS check through it answered. It does not prove that your SSH host is reachable.
+- A green icon means the tunnel is up and a KAIST DNS check through it answered. It does not prove that your SSH host is reachable.
 - Sleep, network moves, renewals and upgrades can break open SSH sessions and transfers, even when the tunnel comes back.
 - It cannot renew while the Mac is asleep or logged out. A renewal takes the VPN offline for about a minute.
 - There is no automatic updater. You upgrade by pulling the repository and running the installer again.

@@ -1,5 +1,5 @@
-// Presentation-only preferences: where the app shows itself, its appearance, the icon style and the statistics
-// refresh. They are kept in the app's user defaults, never change connection management or network probing, and
+// Presentation-only preferences: where the app shows itself, its appearance, the icon's colors and symbols and the
+// statistics refresh. They are kept in the app's user defaults, never change connection management or network probing, and
 // carry no format version: a value this app does not know reads as the default and is not overwritten until the
 // person chooses.
 import AppKit
@@ -17,7 +17,7 @@ enum DisplayRefreshInterval: Int, CaseIterable, Identifiable {
     var title: String { "Every \(rawValue) seconds" }
 }
 
-/// The colors of the menu bar shield and the Dock icon's badge. Stored by its raw value.
+/// The colors of the menu bar icon and the Dock icon's badge. Stored by its raw value.
 enum StatusIconStyle: String, CaseIterable, Identifiable {
     case color = "Color"
     case monochrome = "Monochrome"
@@ -26,7 +26,7 @@ enum StatusIconStyle: String, CaseIterable, Identifiable {
 }
 
 /// Light or dark for Auto KVPN's windows, status panel and alerts, or the system's choice. Stored by its
-/// raw value. The menu bar shield and the Dock badge do not follow it (see Palette).
+/// raw value. The menu bar icon and the Dock badge do not follow it (see Palette).
 enum AppearanceChoice: String, CaseIterable, Identifiable {
     case system = "System"
     case light = "Light"
@@ -52,6 +52,9 @@ final class DisplayPreferences: ObservableObject {
     @Published var iconStyle: StatusIconStyle {
         didSet { defaults.set(iconStyle.rawValue, forKey: Self.iconKey) }
     }
+    @Published var connectionSign: ConnectionSign {
+        didSet { defaults.set(connectionSign.rawValue, forKey: Self.signKey) }
+    }
     @Published var appearance: AppearanceChoice {
         didSet { defaults.set(appearance.rawValue, forKey: Self.appearanceKey) }
     }
@@ -62,6 +65,7 @@ final class DisplayPreferences: ObservableObject {
     private let defaults: UserDefaults
     private static let refreshKey = "statisticsRefreshSeconds"
     private static let iconKey = "menuBarIconStyle"
+    private static let signKey = "connectionSymbol"
     private static let presenceKey = "presence"
     private static let appearanceKey = "appearance"
 
@@ -69,6 +73,7 @@ final class DisplayPreferences: ObservableObject {
         self.defaults = defaults
         refreshInterval = DisplayRefreshInterval(rawValue: defaults.integer(forKey: Self.refreshKey)) ?? .fiveSeconds
         iconStyle = defaults.string(forKey: Self.iconKey).flatMap(StatusIconStyle.init(rawValue:)) ?? .color
+        connectionSign = defaults.string(forKey: Self.signKey).flatMap(ConnectionSign.init(rawValue:)) ?? .chainAndPower
         presence = defaults.string(forKey: Self.presenceKey).flatMap(AppPresence.init(rawValue:)) ?? .menuBar
         appearance = defaults.string(forKey: Self.appearanceKey).flatMap(AppearanceChoice.init(rawValue:)) ?? .system
     }

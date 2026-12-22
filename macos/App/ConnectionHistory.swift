@@ -50,7 +50,8 @@ extension ObservedState {
         switch self {
         case .connected: return "Connected"
         case .recovering: return "Recovering"
-        case .needsAttention: return "Awaiting your action"
+        case .helpPossible: return StatusLook.helpPossible.name
+        case .needsAttention: return StatusLook.actionRequired.name
         case .inactive: return "Off or asleep"
         }
     }
@@ -58,7 +59,8 @@ extension ObservedState {
     var color: Color {
         switch self {
         case .connected: return Palette.connected
-        case .recovering: return Palette.attention
+        case .recovering: return Palette.progress
+        case .helpPossible: return Palette.attentionMark
         case .needsAttention: return Palette.failure
         case .inactive: return Palette.inactive
         }
@@ -182,8 +184,9 @@ struct ConnectionTimeline: View {
                 HStack(spacing: 12) {
                     legend(.connected)
                     legend(.recovering)
+                    legend(.helpPossible)
                     legend(.needsAttention)
-                    legend(.inactive)
+                    legend(.inactive, StatusLook.off.name)
                 }
                 HStack(spacing: 12) {
                     ForEach(HistoryMark.Sign.allCases, id: \.self) { key($0) }
@@ -236,10 +239,11 @@ struct ConnectionTimeline: View {
         return lines
     }
 
-    private func legend(_ state: ObservedState) -> some View {
+    /// One entry of the color legend, by the state's title or a shorter name that lets the five share one line.
+    private func legend(_ state: ObservedState, _ name: String? = nil) -> some View {
         HStack(spacing: 4) {
             Circle().fill(state.color).frame(width: 6, height: 6)
-            Text(state.title).textRole(.chartLabel)
+            Text(name ?? state.title).textRole(.chartLabel)
         }
     }
 

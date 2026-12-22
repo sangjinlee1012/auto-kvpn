@@ -18,7 +18,7 @@ The first time Auto KVPN runs, and after each installation, it opens **Settings 
 | ↳ **SMS code delivery** | The KVPN text, KAIST's SMS with each sign-in code, reaches Messages on this Mac: "Last one arrived 9 h ago" is normal between renewals. Red when a requested text missed the sign-in's deadline, because it was not forwarded, or KAIST did not send it or it has not arrived yet, until a later one arrives, or when Messages here has no texts. |
 
 1. Under **KAIST password**, choose **Open Account Settings…**. Enter your KAIST ID, KAIST password and realm (KAIST Members, Visitors or Graduates), then choose **Save**. The password stays in your login Keychain. Account then shows what is saved, with no field to fill in. To use another KAIST ID or realm, or a changed password, choose **Change Account or Password…** there. Credentials saved by a `kvpn` command-line tool, such as choidjkaist/kvpn or Auto KVPN 0.1, are not imported.
-2. Back in **Setup**, choose **Connect**. The status opens, in the panel at the menu bar shield or in the status window, and shows sign-in progress and any required action. If **System helper** has a problem, follow its repair or installation instructions first.
+2. Back in **Setup**, choose **Connect**. The status opens, in the panel at the menu bar icon or in the status window, and shows sign-in progress and any required action. If **System helper** has a problem, follow its repair or installation instructions first.
 3. If the app asks for the verification code, choose **Enter Verification Code…** and type the current code. The field shows what you type, so a typo is seen before it costs the sign-in. Once connected, Auto KVPN renews and restores the connection until you disconnect.
 
 For automatic SMS codes, turn on **Text Message Forwarding** for this Mac in the iPhone's Messages settings. Under **System Settings → Privacy & Security → Full Disk Access**, enable Auto KVPN, adding `/Applications/AutoKVPN.app` if needed. Choose **Quit & Reopen** if offered, then **Check Again** in Setup. If Setup cannot identify the KVPN sender, enter the next code manually. **Verification code** in Setup chooses how each sign-in's code arrives, from the next sign-in or renewal:
@@ -45,11 +45,11 @@ The app keeps the KAIST password in memory while a connection is requested, incl
 
 | Choice | Menu bar | Dock and window |
 | --- | --- | --- |
-| **Menu Bar** (the default) | The shield, which opens the status panel | None |
+| **Menu Bar** (the default) | The state's icon, which opens the status panel | None |
 | **Dock and Window** | None | The Dock icon and the status window |
-| **Both** | The shield and its panel | The Dock icon and the status window |
+| **Both** | The state's icon and its panel | The Dock icon and the status window |
 
-The status window shows the same status as the panel, with the same controls. Its title names the state, such as "Auto KVPN: Connected", and the Dock icon carries the state's shield on a white badge, green or amber as in the menu bar. The window stays open while you work in other apps, keeps its place and width between launches, and can be made wider, up to 800 points, for a wider history bar. Its height follows its content: opening a section makes it taller below the heading you clicked and closing one makes it shorter, so the heading stays under the pointer. Where the screen is too short for everything, the window stops at the screen's bottom and scrolls. A notification click shows the status in the window when there is one, otherwise in the panel.
+The status window shows the same status as the panel, with the same controls. Its title names the state, such as "Auto KVPN: Connected", and the Dock icon carries the state's icon on a white badge, in the same color as in the menu bar. The window stays open while you work in other apps, keeps its place and width between launches, and can be made wider, up to 800 points, for a wider history bar. Its height follows its content: opening a section makes it taller below the heading you clicked and closing one makes it shorter, so the heading stays under the pointer. Where the screen is too short for everything, the window stops at the screen's bottom and scrolls. A notification click shows the status in the window when there is one, otherwise in the panel.
 
 Closing the window keeps the app and the connection running, and the Dock icon keeps showing the state. Click the Dock icon, or open Auto KVPN from Finder or Spotlight, to show the window again. The Dock icon's menu offers **Connect** or the status's button that ends the request, named as there, **Renew Session…** and **Settings…**, enabled as in the status. **Quit** from the Dock or ⌘Q asks first, as the status's quit control does. Logging out or shutting down the Mac does not ask.
 
@@ -57,7 +57,7 @@ At login, with the Dock icon shown, the window opens only when action is require
 
 ## Reading the status
 
-Click the shield in the menu bar to open the status. It shows the connection's state, what happens next, and the
+Click Auto KVPN's icon in the menu bar to open the status. It shows the connection's state, what happens next, and the
 one button that fixes a problem, if there is one. [Reading the status](status.md) explains every part, state,
 message and button.
 
@@ -129,7 +129,7 @@ When reporting a problem, include the app, helper and runtime versions, the macO
 ## Limits
 
 - Existing SSH sessions, transfers and downloads may break across sleep, network moves or upgrades. Restoring the tunnel cannot restore every application connection.
-- A lost path may take about seventy seconds to notice: two checks ten seconds apart, after up to a minute. The shield is a periodically checked indication, not continuous proof of reachability.
+- A lost path may take about seventy seconds to notice: two checks ten seconds apart, after up to a minute. The icon is a periodically checked indication, not continuous proof of reachability.
 - The tunnel carries IPv4 only: excluded routes and IPv6 tunnel addresses are refused, and IPv6 traffic bypasses it. The network outside may also be IPv6-only with NAT64, as Korean carriers' phone hotspots are. There is no kill switch: if the tunnel fails, traffic follows whatever routes remain.
 - The gateway supplies routes. Split routing sends only the supplied networks through KVPN and uses KAIST DNS for KAIST names: the status says "Only KAIST sites use the VPN". Full routing sends IPv4 traffic and DNS through KAIST: "All internet traffic uses the VPN, except over IPv6".
 - Captive portals need a browser. The KVPN server must be reachable before sign-in.

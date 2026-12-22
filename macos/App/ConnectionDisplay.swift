@@ -31,7 +31,7 @@ enum Connection: String, Codable {
 }
 
 /// Who moves the connection forward from the state it is in. The one classification the headline, its color, the
-/// shield, the history, notifications and `status --json` derive from. A state's kind is what the reachable
+/// icon, the history, notifications and `status --json` derive from. A state's kind is what the reachable
 /// states show: `ReachableStatesTests` checks each against the causes that leave it.
 enum Mover: Equatable {
     /// Nothing is to move: Connected, or Off with nothing to fix.
@@ -244,10 +244,10 @@ struct Deadline: Equatable {
 /// Everything the panel, the menu, Settings, notifications and the command show for one machine at one time.
 struct Display: Equatable {
     let connection: Connection
-    /// Who moves the connection forward, from which the headline, its color, the shield, the history and
+    /// Who moves the connection forward, from which the headline, its color, the icon, the history and
     /// notifications derive.
     let mover: Mover
-    /// The state's headline in the panel, the window's title and the shield's label, from the mover: the connection's
+    /// The state's headline in the panel, the window's title and the icon's label, from the mover: the connection's
     /// title, "Disconnecting…" while the helper has not confirmed a stop, what the middle kind awaits, such as
     /// "Waiting for the SMS code", or what only the person can do, such as "Reinstall needed".
     let title: String

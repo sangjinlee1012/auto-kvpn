@@ -23,7 +23,7 @@ enum StatusCommand: Equatable {
 }
 
 /// How a host frames the status view: both take the height of their content up to the screen's room. The
-/// panel has a fixed width under the menu bar shield, and the window can be made wider, which widens the history bar.
+/// panel has a fixed width under the menu bar icon, and the window can be made wider, which widens the history bar.
 enum StatusLayout: Equatable {
     case panel
     case window
@@ -39,7 +39,7 @@ enum StatusLayout: Equatable {
     /// The margin between the panel's or the window's edge and the status, in points, on the leading and trailing
     /// sides. A scroller sits inside it.
     static let margin: CGFloat = 20
-    /// The room the panel leaves on the screen, in points: its arrow below the menu bar shield and a gap above the
+    /// The room the panel leaves on the screen, in points: its arrow below the menu bar icon and a gap above the
     /// screen's bottom edge.
     static let panelScreenInset: CGFloat = 70
     /// The panel's or the window's tallest height is at least this, in points, so a very short screen, or a window
@@ -266,7 +266,7 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
         window.contentView = host
         window.isReleasedWhenClosed = false
         window.hidesOnDeactivate = false
-        window.title = model.snapshot.shield.label
+        window.title = model.snapshot.icon.label
         window.delegate = self
         window.center()
         // Restores the saved frame, if any, so the person's place and width win, and saves each change. The saved
@@ -344,7 +344,7 @@ final class StatusPresenter: NSObject, NSPopoverDelegate, NSWindowDelegate {
         guard isOpen else { return }
         let snapshot = readSnapshot()
         model.snapshot = snapshot
-        window?.title = snapshot.shield.label
+        window?.title = snapshot.icon.label
     }
 
     private func scheduleRefresh(_ interval: DisplayRefreshInterval) {

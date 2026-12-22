@@ -65,7 +65,7 @@ struct PaletteTests {
     /// lighter or darker control background a panel or list uses.
     @Test func textRolesReachTheTextContrastInBothAppearances() {
         let roles: [(String, NSColor)] = [("connected", Palette.Drawing.connected), ("attention", Palette.Drawing.attention),
-                                          ("neutral", Palette.Drawing.neutral)]
+                                          ("progress", Palette.Drawing.progress), ("neutral", Palette.Drawing.neutral)]
         for name in Self.appearances {
             for (role, color) in roles {
                 for background in [NSColor.windowBackgroundColor, .controlBackgroundColor] {
@@ -80,8 +80,8 @@ struct PaletteTests {
     /// tick's symbol on the window.
     @Test func historyMarksReachTheMarkContrastInBothAppearances() {
         let onTrack: [(String, NSColor)] = [
-            ("connected", Palette.Drawing.connected), ("attention", Palette.Drawing.attention),
-            ("failure", Palette.Drawing.failure), ("inactive", Palette.Drawing.inactive),
+            ("connected", Palette.Drawing.connected), ("progress", Palette.Drawing.progress),
+            ("attention mark", Palette.Drawing.attentionMark), ("failure", Palette.Drawing.failure), ("inactive", Palette.Drawing.inactive),
             ("history tick", Palette.Drawing.historyTick), ("highlighted tick", Palette.Drawing.highlightedTick),
             ("selection", .labelColor),
         ]
@@ -97,17 +97,21 @@ struct PaletteTests {
         }
     }
 
-    /// The lock stands out on the green shield in the menu bar's either appearance, and the Dock badge's shield,
-    /// drawn in the badge's own appearance, on its white disc.
-    @Test func shieldColorsReachTheMarkContrastOnTheirBackgrounds() {
-        for name in Self.appearances {
-            let lock = Self.contrast(Palette.Drawing.shieldLock, on: Palette.Drawing.connected, in: name)
-            #expect(lock >= Self.mark, "lock on the shield in \(name.rawValue): \(lock)")
-        }
+    /// Every state icon stands out on the menu bar in either appearance, for which the window background stands in,
+    /// and so does the sign inside it. The Dock badge's icon, drawn in the badge's own appearance, stands out on its
+    /// white disc.
+    @Test func stateIconsReachTheMarkContrastOnTheirBackgrounds() {
         let badge = Palette.Drawing.dockAppearance.name
-        for color in [Palette.Drawing.connected, Palette.Drawing.attention, Palette.Drawing.dockMonochrome] {
-            let ratio = Self.contrast(color, on: Palette.Drawing.dockBadge, in: badge)
-            #expect(ratio >= Self.mark, "\(color) on the Dock badge: \(ratio)")
+        for look in StatusLook.allCases {
+            for name in Self.appearances {
+                let body = Self.contrast(look.iconColor, on: .windowBackgroundColor, in: name)
+                #expect(body >= Self.mark, "\(look) in \(name.rawValue): \(body)")
+                let sign = Self.contrast(Palette.Drawing.iconSign, on: look.iconColor, in: name)
+                #expect(sign >= Self.mark, "the sign in \(look) in \(name.rawValue): \(sign)")
+            }
+            let onBadge = Self.contrast(look.iconColor, on: Palette.Drawing.dockBadge, in: badge)
+            #expect(onBadge >= Self.mark, "\(look) on the Dock badge: \(onBadge)")
         }
+        #expect(Self.contrast(Palette.Drawing.monochromeIcon, on: Palette.Drawing.dockBadge, in: badge) >= Self.mark)
     }
 }

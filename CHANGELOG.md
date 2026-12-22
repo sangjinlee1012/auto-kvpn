@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **New state icons.** The menu bar, the status headline and the Dock badge show a sign for each state: a chain link when connected, a power symbol when off, three dots for connecting, a circular arrow for renewing, a clock for waiting, a question mark where you can help and a triangle with an exclamation mark where you must act. Blue now marks the states Auto KVPN moves on alone. Every state has its own symbol, also in **Monochrome**, and the menu bar icon is larger and keeps one width.
+- **Settings → General → Connection Symbol** chooses how Connected and Off look, from six pairs, and General shows every state's icon with its name in the chosen colors and symbols.
+- The history bar uses the icon's colors: time that Auto KVPN recovered alone is blue, and time that you could have helped with is amber and named **You can help**. **Awaiting your action** is now **Action required**, as in the headline.
 - **Email codes.** **Settings → Setup → Verification code** replaces the **Automatic SMS** switch with one choice: **SMS, Automatic**, **SMS, Typed** (the switch turned off) or **Email, Typed**, with which KAIST sends each code to your KAIST account's email address and you type it. Auto KVPN reads no mail. The choice applies from the next sign-in or renewal. Based on a contribution by Dongju Choi. Not yet confirmed against KAIST.
 - **Send Code by Email.** Where a text did not come, during the code wait once you are asked to type and after a sign-in that ended on its code request, the status offers **Send Code by Email**: one new sign-in whose code comes by email. The setting stays as it is. Not yet confirmed against KAIST.
 - Sentences that hold for a code by text or by email say "code" or "verification code" instead of "SMS", such as "Verifying the code." and Activity's "Code request began".

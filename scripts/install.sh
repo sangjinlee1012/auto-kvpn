@@ -145,9 +145,9 @@ PLIST
     printf '  Command:  ~/.local/bin/auto-kvpn\n'
     printf '  Log:      %s\n\n' "$log"
     if [[ -n $installation_notice ]]; then
-        printf 'Auto KVPN opens Setup or its status. Check the shield or the status window for any action it needs.\n'
+        printf 'Auto KVPN opens Setup or its status. Check the menu bar icon or the status window for any action it needs.\n'
     else
-        printf 'Open Auto KVPN from the menu bar shield or the Dock to see Setup or its status.\n'
+        printf 'Open Auto KVPN from the menu bar icon or the Dock to see Setup or its status.\n'
     fi
 }
 

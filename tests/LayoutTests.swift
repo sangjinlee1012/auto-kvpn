@@ -420,7 +420,7 @@ struct LayoutTests {
         var noRecovery = connected
         var calm = Statistics(startedAt: now.addingTimeInterval(-70 * 60))
         for minute in stride(from: -55.0, through: 0, by: 0.5) {
-            calm.update(connected: true, requested: true, awake: true, needsAttention: false, at: now.addingTimeInterval(minute * 60))
+            calm.update(connected: true, requested: true, awake: true, at: now.addingTimeInterval(minute * 60))
         }
         noRecovery.statistics = calm
         // Two groups: Setup ready or still checking, and Setup with a problem, whose button is a fix or Open Setup.
@@ -513,8 +513,9 @@ struct LayoutTests {
         var history = Statistics(startedAt: now.addingTimeInterval(-70 * 60))
         for minute in stride(from: -55.0, through: 0, by: 0.5) {
             let recovering = (-31.0 ..< -30).contains(minute)
+            let canHelp = (-20.0 ..< -18).contains(minute)
             let needsAction = (-12.0 ..< -10).contains(minute)
-            history.update(connected: !recovering && !needsAction, requested: true, awake: true, needsAttention: needsAction,
+            history.update(connected: !recovering && !canHelp && !needsAction, requested: true, awake: true, mover: needsAction ? .person(.action) : canHelp ? .appOrPerson(.smsCode) : .app,
                            at: now.addingTimeInterval(minute * 60))
         }
         history.recordMarks([HistoryMark(time: now.addingTimeInterval(-31 * 60), kind: .problem(.kaistSilent))], at: now)

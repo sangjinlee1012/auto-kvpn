@@ -31,14 +31,14 @@ The machine holds the connection in exactly one of three regions:
 
 ### Who moves a state forward
 
-Every state is of one kind, `Mover` in [`ConnectionDisplay.swift`](../../macos/App/ConnectionDisplay.swift), and `Machine.mover` is the one place that decides it. The headline, its color, the shield, the history's color, the notification's title and `status --json`'s `mover` field read it.
+Every state is of one kind, `Mover` in [`ConnectionDisplay.swift`](../../macos/App/ConnectionDisplay.swift), and `Machine.mover` is the one place that decides it. The headline, its color, the icon, the history's color, the notification's title and `status --json`'s `mover` field read it.
 
 | Kind | Meaning | Headlines | Color | History |
 | --- | --- | --- | --- | --- |
 | Settled | Connected, or Off with nothing to fix | Connected, Off | Green, grey | Connected, Off or asleep |
-| Auto KVPN alone | It moves on by itself. The person can at most hurry it, with **Retry Now** or a typed code | Connecting, Renewing, Waiting, Disconnecting… | Grey | Recovering |
-| Auto KVPN or the person | It may move on by itself, and the person can help or may have to | What it awaits: Waiting for the SMS code, Helper stopped, Waiting for the helper, Waiting for network sign-in, Waiting for network settings, Waiting for DNS | Amber | Recovering, because it may end without the person |
-| Only the person | Nothing moves without the person | Action required, Reinstall needed | Red | Awaiting your action |
+| Auto KVPN alone | It moves on by itself. The person can at most hurry it, with **Retry Now** or a typed code | Connecting, Renewing, Waiting, Disconnecting… | Blue | Recovering |
+| Auto KVPN or the person | It may move on by itself, and the person can help or may have to | What it awaits: Waiting for the SMS code, Helper stopped, Waiting for the helper, Waiting for network sign-in, Waiting for network settings, Waiting for DNS | Amber | You can help |
+| Only the person | Nothing moves without the person | Action required, Reinstall needed | Red | Action required |
 
 A pause and a refused Keychain read are only the person whatever their problem, so no text is sent without a click. A failure that only the person fixes, waiting after **Retry Now** sent its stop, is Auto KVPN alone, because the helper's answer moves it on. [`ReachableStatesTests`](../../tests/ReachableStatesTests.swift) checks each reachable state's kind against the causes that leave it. *Progress* there is a move to a higher rank along the way to Connected, or from Disconnecting to Off, by a cause that is not the person's and that the real worker or helper can send in that state. Only the person has no such cause. The other two have progress, or a pending step of their own work that moves them.
 

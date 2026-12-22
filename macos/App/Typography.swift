@@ -17,7 +17,7 @@ import SwiftUI
 
 /// Every text role of the app. See the file's purpose above.
 enum TextRole {
-    /// The connection's state beside its shield, such as Connected.
+    /// The connection's state beside its icon, such as Connected.
     case stateTitle
     /// A figure that stands alone above its label, such as a count of recoveries or a route comparison's result.
     case figure
@@ -70,6 +70,8 @@ enum TextRole {
     enum Drawing {
         /// The About panel's credits, at the size of AppKit's small system font.
         static let credits = NSFont.preferredFont(forTextStyle: .subheadline)
+        /// The size of `stateTitle`, for a state icon drawn beside it.
+        static let stateTitleSize = NSFont.preferredFont(forTextStyle: .title3).pointSize
     }
 }
 

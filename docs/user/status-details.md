@@ -9,9 +9,10 @@ Choose **15 min**, **1 h**, **6 h** or **24 h**. The three counts right under th
 | Reading | Meaning |
 | --- | --- |
 | Connected | A configured tunnel whose latest KAIST check succeeded. |
-| Recovering | A requested connection was connecting or retrying, including the first attempt. |
-| Awaiting your action | The connection needed you, such as for account details or a code. |
-| Off or asleep | No connection was requested, or macOS had reported sleep. |
+| Recovering, blue | A requested connection was connecting, renewing or retrying by itself, including the first attempt. |
+| You can help, amber | The connection was down in a state that could end by itself and that you could help with, such as a late SMS code. |
+| Action required, red | The connection needed you, such as for account details or a code. |
+| Off or asleep | No connection was requested, or macOS had reported sleep. The color legend shortens it to **Off**. |
 | Blank span | No observation is available. It is not counted as healthy time. |
 | Marks above the bar | A hand for your action, a key for a sign-in start, arrows for a renewal's outcome, a triangle for a problem, a number for several close together. The key under the color legend names each symbol. Click or point at one to see the state then and its events under the bar, such as "Renewal at expiry · completed in 58 s". The mark under the pointer is highlighted. |
 | Recovered automatically | A lost connection returned without any action or manual retry. |

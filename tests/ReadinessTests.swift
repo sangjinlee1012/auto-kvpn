@@ -324,7 +324,7 @@ struct ReadinessTests {
         off.connection = .off(Off())
         var setupRequired = StatusSnapshot(display: Display(off, at: Self.now))
         setupRequired.readiness = Readiness(states: [.password: .problem(missing)])
-        #expect(setupRequired.shield.needsSetup)
+        #expect(setupRequired.icon.needsSetup)
         #expect(setupRequired.setupGroup == nil)
         #expect(setupRequired.actionRow.leading.first?.title == Fix.account.title)
     }

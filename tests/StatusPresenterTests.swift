@@ -236,32 +236,32 @@ struct StatusPresenterTests {
         // The traffic line says what each routing means for the person.
         #expect(RouteScope.trafficLine(.split) == "Only KAIST sites use the VPN")
         #expect(RouteScope.trafficLine(.full) == "All internet traffic uses the VPN, except over IPv6")
-        let connected = ShieldStatus(look: .connected)
-        let blocked = ShieldStatus(connection: .off, mover: .settled, missingSetup: true)
+        let connected = StatusIcon(look: .connected)
+        let blocked = StatusIcon(connection: .off, mover: .settled, missingSetup: true)
         #expect(blocked.title == "Setup required")
-        #expect(blocked.symbol != connected.symbol)
-        #expect(connected.menuBarImage(style: .color)?.isTemplate == false)
-        #expect(blocked.menuBarImage(style: .color)?.isTemplate == false)
-        #expect(blocked.menuBarImage(style: .monochrome)?.isTemplate == true)
-        #expect(ShieldStatus(look: .waiting).menuBarImage(style: .color)?.isTemplate == true)
-        // Every look has its own symbol, except the middle kind, which shares Waiting's and differs by color.
-        // Renewing is not a warning, so it keeps its meaning without color.
-        let looks = ShieldLook.allCases.filter { $0 != .helpPossible }
-        #expect(Set(looks.map(\.symbol)).count == looks.count)
-        #expect(ShieldLook.helpPossible.statusColor != ShieldLook.actionRequired.statusColor)
-        #expect(ShieldStatus(look: .helpPossible).menuBarImage(style: .color)?.isTemplate == false)
+        // Setup required reads as only the person, not as Off.
+        #expect(blocked.look == .actionRequired)
+        // Every state draws in color, and in Monochrome as a template that macOS colors.
+        for look in StatusLook.allCases {
+            for sign in ConnectionSign.allCases {
+                #expect(StatusIcon(look: look).menuBarImage(style: .color, sign: sign)?.isTemplate == false, "\(look), \(sign)")
+                #expect(StatusIcon(look: look).menuBarImage(style: .monochrome, sign: sign)?.isTemplate == true, "\(look), \(sign)")
+            }
+        }
+        // One color per kind of mover: the three states Auto KVPN moves on alone share theirs, and no other kind does.
+        let working: [StatusLook] = [.connecting, .renewing, .waiting]
+        #expect(Set(working.map(\.iconColor)).count == 1)
+        #expect(Set(StatusLook.allCases.map(\.iconColor)).count == StatusLook.allCases.count - working.count + 1)
         // The look follows the mover, not the connection value alone.
-        #expect(ShieldLook(connection: .waiting, mover: .appOrPerson(.smsCode)) == .helpPossible)
-        #expect(ShieldLook(connection: .waiting, mover: .app) == .waiting)
-        #expect(ShieldLook(connection: .actionRequired, mover: .person(.reinstall)) == .actionRequired)
-        let renewing = ShieldStatus(look: .renewing)
+        #expect(StatusLook(connection: .waiting, mover: .appOrPerson(.smsCode)) == .helpPossible)
+        #expect(StatusLook(connection: .waiting, mover: .app) == .waiting)
+        #expect(StatusLook(connection: .actionRequired, mover: .person(.reinstall)) == .actionRequired)
+        let renewing = StatusIcon(look: .renewing)
         #expect(renewing.title == "Renewing")
-        #expect(renewing.menuBarImage(style: .color)?.isTemplate == true)
-        #expect(renewing.menuBarImage(style: .monochrome)?.isTemplate == true)
         // The Dock icon carries the same state and says it to VoiceOver.
-        let dock = connected.dockImage(base: NSImage(size: NSSize(width: 512, height: 512)), style: .color)
+        let dock = connected.dockImage(base: NSImage(size: NSSize(width: 512, height: 512)), style: .color, sign: .plug)
         #expect(dock.accessibilityDescription == "Auto KVPN: Connected")
-        #expect(blocked.dockImage(base: NSImage(), style: .monochrome).accessibilityDescription == "Auto KVPN: Setup required")
+        #expect(blocked.dockImage(base: NSImage(), style: .monochrome, sign: .plug).accessibilityDescription == "Auto KVPN: Setup required")
     }
 
     @Test func controllerDeadlinesRunDuringMenuTrackingAndCanBeCancelled() {

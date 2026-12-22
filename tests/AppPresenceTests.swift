@@ -4,9 +4,9 @@ import Testing
 @testable import KVPNCore
 
 struct AppPresenceTests {
-    /// Each choice gives its activation policy, menu bar shield and window, and none hides both. The choice
+    /// Each choice gives its activation policy, menu bar icon and window, and none hides both. The choice
     /// persists, an unknown stored value reads as Menu Bar, and changing it opens or closes the window at once.
-    @Test func eachChoiceGivesItsPolicyShieldAndWindowAndPersists() throws {
+    @Test func eachChoiceGivesItsPolicyIconAndWindowAndPersists() throws {
         #expect(AppPresence.allCases.map(\.title) == ["Menu Bar", "Dock and Window", "Both"])
         #expect(AppPresence.allCases.map(\.activationPolicy) == [.accessory, .regular, .regular])
         #expect(AppPresence.allCases.map(\.showsStatusItem) == [true, false, true])
